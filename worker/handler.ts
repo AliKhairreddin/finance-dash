@@ -17,7 +17,7 @@ import { fetchAppShell, isPublicTopUpPath } from "./appShell";
 import { receiveStatementEmail } from "./statements";
 import { handlePublicTopUps, handleTopUpApi, handleTopUpTelegram, refreshTopUpButtons, sendTopUpNotification, testWagnerNotice, topUpSetup, WagnerNoticeError } from "./topUps";
 import { prepareTopUpDraft } from "./topUpDrafts";
-import { handleOwnerReview, sendOwnerReviewEmail } from "./ownerReview";
+import { handleOwnerReview, sendOwnerReviewEmail, sendOwnerReviewTest } from "./ownerReview";
 import { ownerReviewAccess, topUpReviewerCanAccess } from "../shared/dashboardAccess";
 import { replaceMeritInvoice, replacementRequest } from "./meritReplacement";
 import { readQuinStreetMonthly, syncQuinStreetMonthly } from "../shared/quinstreetMonthly";
@@ -9303,6 +9303,7 @@ export default {
       await syncStatementRevolutLmd(env); return json({checked:true});
     }
     if (new URL(request.url).pathname === "/api/internal/revolut/authorize") return handleRevolutAuthorization(request, env);
+    if (new URL(request.url).pathname === "/api/internal/owner-review/test") return sendOwnerReviewTest(request, env);
     if (new URL(request.url).pathname === "/api/internal/owner-review/email") return sendOwnerReviewEmail(request, env);
     const publicTopUpResponse = await handlePublicTopUps(request, env);
     if (publicTopUpResponse) return publicTopUpResponse;

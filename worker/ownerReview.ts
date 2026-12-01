@@ -7,8 +7,9 @@ import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import type { DashboardSession } from "../shared/types";
 import { canPreviewAmin, financeReviewAccess, ownerReviewAccess } from "../shared/dashboardAccess";
-import { monthLabel, ownerForLogin, owners, type ReviewAddresses } from "../shared/ownerReview";
+import { monthLabel, ownerForLogin, owners, type ReviewAddresses, type ReviewSummary } from "../shared/ownerReview";
 import { boundedBytes, secureHeaderMatches } from "./documentIntake";
+import { parseTelegramAuthUsers, sendPrivateTelegramNotice } from "./telegram";
 
 type Env = BankConnectionIdentityEnvironment & Pick<WorkerEnv, "CONVEX_URL" | "CONVEX_SERVICE_TOKEN" | "OWNER_REVIEW_EMAIL">;
 function json(data: unknown, status = 200) {
@@ -82,6 +83,47 @@ export async function handleOwnerReview(request: Request, env: Env, session: Das
   }
 }
 
+function signOffInvitation(period: string, revision: number) {
+  const month = monthLabel(period);
+  return {
+    subject: month + " is ready for your sign-off",
+    body: "Finance has published " + month + " (version " + revision + ") for your review. Sign in to review the figures, approve the month, or request changes.",
+    linkLabel: "Review " + month
+  };
+}
+
+export async function sendOwnerReviewTest(request: Request, env: Pick<WorkerEnv, "CONVEX_SERVICE_TOKEN" | "CONVEX_URL" | "TELEGRAM_AUTH_USERS_JSON" | "TELEGRAM_BOT_TOKEN">) {
+  if (request.method !== "POST" || !env.CONVEX_SERVICE_TOKEN || !await secureHeaderMatches(request.headers.get("Authorization"), "Bearer " + env.CONVEX_SERVICE_TOKEN)) return json({ message: "Unauthorized" }, 401);
+  const input = await readInput(request).catch(() => null);
+  const recipient = input?.recipient;
+  if (recipient !== "Ali" && recipient !== "Ali M") return json({ message: "Choose Ali or Ali M." }, 400);
+  const target = parseTelegramAuthUsers(env.TELEGRAM_AUTH_USERS_JSON)?.find(user => user.normalizedUsername === recipient.toLowerCase());
+  if (!target) return json({ message: "Private Telegram recipient is unavailable." }, 503);
+  try {
+    const { rows } = await new ConvexHttpClient(env.CONVEX_URL).query(api.ownerReviews.list, { serviceToken: env.CONVEX_SERVICE_TOKEN, finance: false, cursor: null });
+    const review = (rows as ReviewSummary[]).find(row => row.current);
+    if (!review) return json({ message: "No published review is available to preview." }, 409);
+    const invitation = signOffInvitation(review.period, review.revision);
+    const url = new URL("https://finance.thatcanadian.dev/");
+    url.search = new URLSearchParams({ page: "amin-preview", testReview: review.id }).toString();
+    const text = [
+      "[TEST] Partner sign-off preview for " + recipient,
+      "Email the partners received\n[TEST] Monthly finance sign-off",
+      "This is a test of the monthly finance sign-off email. When a month is ready, Finance will email you a link to review the figures and either approve them or request changes. No action is needed for this test.",
+      "Example of the email a partner receives when Finance publishes a month:",
+      invitation.subject,
+      "Hi Amin,",
+      invitation.body,
+      invitation.linkLabel + "\n" + url.href,
+      "For this test, sign in with your own Finance account and open Sign-off. Try Approve or Request changes, then Reset test to try the other. Both choices stay in your browser."
+    ].join("\n\n");
+    const messageId = await sendPrivateTelegramNotice(env, target.chatId, text);
+    return json({ recipient, messageId, url: url.href });
+  } catch {
+    return json({ message: "Test delivery could not be confirmed." }, 502);
+  }
+}
+
 export async function sendOwnerReviewEmail(request: Request, env: Env) {
   if (request.method !== "POST" || !env.CONVEX_SERVICE_TOKEN || !await secureHeaderMatches(request.headers.get("Authorization"), "Bearer " + env.CONVEX_SERVICE_TOKEN)) return json({ message: "Unauthorized" }, 401);
   if (!env.OWNER_REVIEW_EMAIL) return json({ message: "Email sending is not configured" }, 503);
@@ -90,13 +132,11 @@ export async function sendOwnerReviewEmail(request: Request, env: Env) {
     if (!owners.some(name => name === owner) || typeof id !== "string" || !/^[a-zA-Z0-9]+$/.test(id)
       || typeof email !== "string" || typeof period !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(period)
       || typeof revision !== "number" || !Number.isInteger(revision)) return json({ message: "Invalid publication" }, 400);
-    const month = monthLabel(period);
+    const invitation = signOffInvitation(period, revision);
     const link = "https://finance.thatcanadian.dev/?page=owner&review=" + encodeURIComponent(id);
-    const intro = "Finance has published " + month + " (version " + revision + ") for your review.";
-    const action = "Sign in to review the figures, approve the month, or request changes.";
-    await env.OWNER_REVIEW_EMAIL.send({ from: "reviews@finance.thatcanadian.dev", to: email, subject: month + " is ready for your sign-off",
-      text: "Hi " + owner + ",\n\n" + intro + " " + action + "\n\n" + link,
-      html: "<p>Hi " + owner + ",</p><p>" + intro + " " + action + '</p><p><a href="' + link.replaceAll("&", "&amp;") + '">Review ' + month + "</a></p>" });
+    await env.OWNER_REVIEW_EMAIL.send({ from: "reviews@finance.thatcanadian.dev", to: email, subject: invitation.subject,
+      text: "Hi " + owner + ",\n\n" + invitation.body + "\n\n" + link,
+      html: "<p>Hi " + owner + ",</p><p>" + invitation.body + '</p><p><a href="' + link.replaceAll("&", "&amp;") + '">' + invitation.linkLabel + "</a></p>" });
     return json({ accepted: true });
   } catch (e) {
     const code = e && typeof e === "object" && "code" in e && typeof e.code === "string" && /^E_[A-Z_]+$/.test(e.code) ? e.code : null;

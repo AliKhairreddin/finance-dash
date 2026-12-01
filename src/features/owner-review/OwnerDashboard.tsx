@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Banknote, ChevronDown, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useUrlState } from "@/lib/url-state";
-import { monthLabel, needsOwnerReview, ownerForLogin, reviewStatus, type Owner, type OwnerReport, type OwnerTransaction, type ReviewSummary } from "../../../shared/ownerReview";
+import { monthLabel, needsOwnerReview, ownerForLogin, reviewStatus, type Owner, type OwnerReport, type OwnerTransaction, type ReviewDecision, type ReviewSummary } from "../../../shared/ownerReview";
 import { reportMetricLabels } from "../../../shared/managementReportBreakdown";
 import { ReviewStatus, ReviewTable, Signers } from "./ReviewDetails";
 import { reviewApi, usd, useReviewData } from "./reviewApi";
@@ -18,6 +18,8 @@ function publishedMonth(review: ReviewSummary): MonthChoice {
 export function OwnerDashboard({ apiBase, username, previewAmin, themeToggle }: { apiBase: string; username: string; previewAmin: boolean; themeToggle: ReactNode }) {
   const owner = previewAmin ? "Amin" : ownerForLogin(username)!;
   const [selected, setSelected] = useUrlState("review", "", { history: "push" });
+  const [testReviewId] = useUrlState("testReview", "");
+  const requestedReview = testReviewId || selected;
   const [refresh, setRefresh] = useState(0);
   const list = useReviewData<ReviewSummary[]>(apiBase, previewAmin ? "list?preview=Amin" : "list", refresh, true);
   const imported = useReviewData<{ importId: string; periods: string[] }>(apiBase, previewAmin ? "imported?preview=Amin" : "imported", refresh);
@@ -31,21 +33,22 @@ export function OwnerDashboard({ apiBase, username, previewAmin, themeToggle }: 
     }
   }
   choices.sort((a, b) => b.period.localeCompare(a.period));
-  const selectedReview = list.data?.find(r => r.id === selected);
+  const selectedReview = list.data?.find(r => r.id === requestedReview);
   const selectedChoice = choices.find(item => item.id === selected) ?? choices.find(item => "pending-" + item.period === selected);
-  const choice = selectedReview ? publishedMonth(selectedReview) : selected
+  const choice = selectedReview ? publishedMonth(selectedReview) : testReviewId ? undefined : selected
     ? selectedChoice
     : choices.find(item => item.review && needsOwnerReview(item.review, owner)) ?? choices[0];
   const latest = current.find(r => r.period === choice?.period);
   const query = choice && choice.query + (previewAmin ? "&preview=Amin" : "");
   const detail = useReviewData<{ report: OwnerReport; review: ReviewSummary | null }>(apiBase, query ? "report?" + query : null, refresh);
   const error = list.error || imported.error || detail.error;
+  if (testReviewId && !previewAmin) return <main><p>This sign-off test is for Ali and Ali M.</p><a href="/">Open Finance</a></main>;
   return <main className="transaction-reviewer-shell owner-shell">
-    <header className="transaction-reviewer-header"><div className="transaction-reviewer-brand"><Banknote size={20} /><strong>Finance</strong>{previewAmin && <span>Read-only preview · Amin</span>}</div>
+    <header className="transaction-reviewer-header"><div className="transaction-reviewer-brand"><Banknote size={20} /><strong>Finance</strong>{previewAmin && <span>{testReviewId ? "Sign-off test as Amin · decisions stay in this tab" : "Read-only preview · Amin"}</span>}</div>
       <div className="transaction-reviewer-account"><span>{previewAmin ? username : owner}</span>{themeToggle}{previewAmin ? <a className="secondary-button" href="/?page=management">Exit preview</a> : <a className="secondary-button" href="/logout"><LogOut size={15} /> Log out</a>}</div></header>
     <div className="transaction-reviewer-content"><header className="owner-heading"><div><h1>Owner dashboard</h1>
       {choice && <p>{monthLabel(choice.period)}{choice.review && ` · Version ${choice.review.revision}`}</p>}</div>
-      {choices.length > 0 && <label>Report month<select value={choice?.id ?? ""} onChange={e => setSelected(e.target.value)}>
+      {!testReviewId && choices.length > 0 && <label>Report month<select value={choice?.id ?? ""} onChange={e => setSelected(e.target.value)}>
         {!choice && <option value="">Choose a month</option>}
         {choice?.review && !choice.review.current && <option value={choice.id}>{monthLabel(choice.period)} · v{choice.review.revision} (superseded)</option>}
         {choices.map(({ id, period, review }) => {
@@ -55,17 +58,17 @@ export function OwnerDashboard({ apiBase, username, previewAmin, themeToggle }: 
       <OwnerBankCards apiBase={apiBase} preview={previewAmin} />
       {error ? <div role="alert">{error} <Button variant="outline" onClick={() => setRefresh(n => n + 1)}>Retry</Button></div>
         : !list.data || !imported.data ? <p role="status">Loading report months…</p>
-        : !choice || !query ? <section className="panel owner-panel"><h2>{selected ? "Report month unavailable" : "No monthly figures available yet"}</h2>
-          <p>{selected ? "Choose an available month to continue." : "Monthly figures appear here after finance imports a report."}</p></section>
+        : !choice || !query ? <section className="panel owner-panel"><h2>{requestedReview ? "Report month unavailable" : "No monthly figures available yet"}</h2>
+          <p>{testReviewId ? "Reopen the test link for the report you want to review." : selected ? "Choose an available month to continue." : "Monthly figures appear here after finance imports a report."}</p></section>
         : !detail.data ? <p role="status">Loading report…</p>
-        : <MonthlyReport key={query} query={query} apiBase={apiBase} owner={owner} previewAmin={previewAmin} report={detail.data.report} review={detail.data.review}
+        : <MonthlyReport key={query + testReviewId} query={query} apiBase={apiBase} owner={owner} mode={testReviewId ? "test" : previewAmin ? "read-only" : "owner"} report={detail.data.report} review={detail.data.review}
           showLatest={latest ? () => setSelected(latest.id) : undefined}
           onDecision={() => { setSelected(choice.id); setRefresh(n => n + 1); }} />}
     </div></main>;
 }
 
-function MonthlyReport({ query, apiBase, owner, previewAmin, report, review, showLatest, onDecision }: {
-  query: string; apiBase: string; owner: Owner; previewAmin: boolean; report: OwnerReport; review: ReviewSummary | null; showLatest?: () => void; onDecision: () => void;
+function MonthlyReport({ query, apiBase, owner, mode, report, review: publishedReview, showLatest, onDecision }: {
+  query: string; apiBase: string; owner: Owner; mode: "owner" | "read-only" | "test"; report: OwnerReport; review: ReviewSummary | null; showLatest?: () => void; onDecision: () => void;
 }) {
   const [tab, setTab] = useUrlState<"results" | "transactions" | "sign-off">("ownerView", "results", { allowedValues: ["results", "transactions", "sign-off"] });
   const [activeCategory, setActiveCategory] = useUrlState("ownerCategory", "");
@@ -73,6 +76,10 @@ function MonthlyReport({ query, apiBase, owner, previewAmin, report, review, sho
   const [filter, setFilter] = useUrlState("ownerTxnFilter", "");
   const [segment, setSegment] = useUrlState("ownerTxnSegment", "");
   const [attempt, setAttempt] = useState(0);
+  const [testDecision, setTestDecision] = useState<ReviewDecision | null>(null);
+  const review = mode === "test" && publishedReview
+    ? { ...publishedReview, current: true, priorConfirmation: undefined, decisions: testDecision ? [testDecision] : [] }
+    : publishedReview;
   const [showComment, setShowComment] = useState(false);
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
@@ -88,7 +95,12 @@ function MonthlyReport({ query, apiBase, owner, previewAmin, report, review, sho
   const associated = (row: OwnerTransaction, label: string) => matches(row.segment, label) || matches(row.nature, label);
   function openTransactions(label: string) { setFilter(label); setSegment(unitSegment); setTab("transactions"); }
   async function decide(state: "changes" | "approved") {
-    if (previewAmin || !review || !canDecide) return;
+    if (mode === "read-only" || !review || !canDecide) return;
+    if (mode === "test") {
+      setTestDecision({ owner, state, comment: state === "changes" ? comment.trim() : "", at: Date.now() });
+      setComment(""); setShowComment(false);
+      return;
+    }
     setBusy(true); setError("");
     try {
       await reviewApi(apiBase, "decision", { id: review.id, state, comment: state === "changes" ? comment.trim() : "" });
@@ -132,7 +144,8 @@ function MonthlyReport({ query, apiBase, owner, previewAmin, report, review, sho
       {review ? <Signers review={review} /> : <p>Finance will email you when this month is ready to approve or request changes.</p>}
       {review && canDecide && <div className="owner-actions">{showComment && <label>What should finance change?<textarea autoFocus maxLength={2000} value={comment} onChange={e => setComment(e.target.value)} /></label>}
         <div>{showComment ? <><Button disabled={busy || !comment.trim()} onClick={() => decide("changes")}>Send change request</Button> <Button variant="outline" disabled={busy} onClick={() => setShowComment(false)}>Cancel</Button></>
-          : <><Button disabled={previewAmin || busy} onClick={() => decide("approved")}>Approve {monthLabel(review.period)}</Button> <Button variant="outline" disabled={previewAmin || busy} onClick={() => setShowComment(true)}>Request changes</Button></>}</div></div>}
+          : <><Button disabled={mode === "read-only" || busy} onClick={() => decide("approved")}>Approve {monthLabel(review.period)}</Button> <Button variant="outline" disabled={mode === "read-only" || busy} onClick={() => setShowComment(true)}>Request changes</Button></>}</div></div>}
+      {mode === "test" && testDecision && <Button variant="outline" onClick={() => setTestDecision(null)}>Reset test</Button>}
       {error && <p role="alert">{error} <button onClick={onDecision}>Reload report</button></p>}</section>}
   </>;
 }

@@ -12,7 +12,7 @@ import { buildManagementReport } from "../shared/managementReport";
 import { syntheticManagementReportSheets } from "../shared/testFixtures/managementReport";
 import { canPublishPeriod, needsOwnerReview, owners, ownerForLogin, reviewStatus } from "../shared/ownerReview";
 import { dashboardHomePage, dashboardPageAllowed, ownerReviewAccess } from "../shared/dashboardAccess";
-import { handleOwnerReview, sendOwnerReviewEmail } from "./ownerReview";
+import { handleOwnerReview, sendOwnerReviewEmail, sendOwnerReviewTest } from "./ownerReview";
 
 const auth = { serviceToken: "owner-review-test-token" };
 process.env.CONVEX_SERVICE_TOKEN = auth.serviceToken;
@@ -151,6 +151,39 @@ test("review emails link to the precise signed-in version and require the proces
   assert.equal((await sendOwnerReviewEmail(request(auth.serviceToken), env)).status, 200);
   assert.match(JSON.stringify(mail), /page=owner&review=review01/);
   assert.match(JSON.stringify(mail), /May 2026 \(version 2\)/);
+});
+
+test("sign-off tests send private previews only to the two configured admins", async () => {
+  const env = { CONVEX_SERVICE_TOKEN: auth.serviceToken, CONVEX_URL: "https://fixture.convex.cloud", TELEGRAM_BOT_TOKEN: "test",
+    TELEGRAM_AUTH_USERS_JSON: JSON.stringify({ Ali: "101", "Ali M": "202", Amin: "303" }) };
+  const request = (recipient: string, token = auth.serviceToken) => new Request("https://finance.test/api/internal/owner-review/test", {
+    method: "POST", headers: { Authorization: "Bearer " + token }, body: JSON.stringify({ recipient })
+  });
+  const original = globalThis.fetch;
+  const deliveries: string[] = [];
+  try {
+    globalThis.fetch = async (input, init) => {
+      const payload = JSON.parse(String(init?.body));
+      if (String(input).startsWith(env.CONVEX_URL)) {
+        assert.equal(payload.path, "ownerReviews:list");
+        return Response.json({ status: "success", value: { rows: [{ id: "abc", current: true, period, revision: 2 }], next: null } });
+      }
+      assert.equal(String(input), "https://api.telegram.org/bottest/sendMessage");
+      assert.match(payload.text, /^\[TEST\]/);
+      assert.match(payload.text, /May 2026 is ready for your sign-off/);
+      assert.match(payload.text, /page=amin-preview&testReview=abc/);
+      deliveries.push(payload.chat_id);
+      return Response.json({ ok: true, result: { chat: { id: Number(payload.chat_id), type: "private" }, message_id: 7 } });
+    };
+    assert.equal((await sendOwnerReviewTest(request("Ali", "wrong"), env)).status, 401);
+    assert.equal((await sendOwnerReviewTest(request("Amin"), env)).status, 400);
+    for (const name of ["Ali", "Ali M"]) {
+      const response = await sendOwnerReviewTest(request(name), env);
+      assert.equal(response.status, 200);
+      assert.equal((await response.json() as { messageId: number }).messageId, 7);
+    }
+    assert.deepEqual(deliveries, ["101", "202"]);
+  } finally { globalThis.fetch = original; }
 });
 
 test("historical sign-off records only the confirmed workbook atomically without owner decisions or email", async () => {
