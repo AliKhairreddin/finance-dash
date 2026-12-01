@@ -48,6 +48,8 @@ import type * as meritReplacements from "../meritReplacements.js";
 import type * as ownerReviewMail from "../ownerReviewMail.js";
 import type * as ownerReviewSchema from "../ownerReviewSchema.js";
 import type * as ownerReviews from "../ownerReviews.js";
+import type * as partnerBalanceSync from "../partnerBalanceSync.js";
+import type * as partnerBalances from "../partnerBalances.js";
 import type * as paymentForecasts from "../paymentForecasts.js";
 import type * as receivables from "../receivables.js";
 import type * as receivablesCore from "../receivablesCore.js";
@@ -128,6 +130,8 @@ declare const fullApi: ApiFromModules<{
   ownerReviewMail: typeof ownerReviewMail;
   ownerReviewSchema: typeof ownerReviewSchema;
   ownerReviews: typeof ownerReviews;
+  partnerBalanceSync: typeof partnerBalanceSync;
+  partnerBalances: typeof partnerBalances;
   paymentForecasts: typeof paymentForecasts;
   receivables: typeof receivables;
   receivablesCore: typeof receivablesCore;

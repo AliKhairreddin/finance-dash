@@ -45,6 +45,8 @@ export async function handleOwnerReview(request: Request, env: Env, session: Das
   const cursor = url.searchParams.get("cursor");
   try {
     switch (url.pathname) {
+      case "/api/monthly-review/partner-balances":
+        return json(await db.query(api.partnerBalances.current, { ...auth, viewer: finance ? "finance" : owner! }));
       case "/api/monthly-review/bank-balances": {
         const configured = await Promise.all(bankSources.filter(bank => isActiveBalanceSource(bank.id)).map(async ({ id: source }) => {
           const connectionKey = await bankConnectionKey(env, source);

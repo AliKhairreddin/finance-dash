@@ -94,3 +94,16 @@ button.owner-drill-card:hover, .owner-drill-card[aria-expanded="true"] { backgro
   .owner-banks .total-pill { white-space: normal; }
   .owner-metrics .owner-drill-card, .owner-drill-card { padding: .65rem; }
 }
+
+.partner-balances { display: grid; min-width: 0; gap: .6rem; }
+.partner-balances .owner-heading h2 { margin: 0; font-size: 1rem; }
+.partner-headline { font-size: clamp(1.4rem, 3vw, 2rem); font-variant-numeric: tabular-nums; }
+.partner-sync { color: var(--muted-foreground); }
+.partner-equation { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; margin: .4rem 0; }
+.partner-equation dt { color: var(--muted-foreground); font-size: .8rem; }
+.partner-equation dd { margin: .1rem 0; font-variant-numeric: tabular-nums; }
+.partner-payments summary, .partner-history > summary { cursor: pointer; padding: .5rem 0; font-weight: 600; }
+.partner-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+.partner-balances .data-table td:has(.partner-note) { white-space: normal; min-width: 12rem; }
+.partner-payment-entry { padding-bottom: .5rem; }
+.partner-mobile-select { width: 100%; background: none; border: 0; color: inherit; text-align: left; cursor: pointer; }

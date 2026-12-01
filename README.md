@@ -16,6 +16,12 @@ The system follows three rules:
 2. Keep exact native-currency totals visible and label converted USD totals as approximate.
 3. Keep external accounting state separate from local review decisions.
 
+## Partner balances
+
+Management Report → Ownership shows the four partners in the bordered Ali table. Existing partner logins receive their own statement, native-currency payment amounts and source notes. The server-side Convex setting `PARTNER_BALANCE_SPREADSHEET_ID` selects the workbook. Convex checks the three 2026 workbook tabs daily at 07:15 UTC and keeps a verified snapshot per reporting cutoff. The cutoff comes from the crypto valuation date and the coverage label identifies the profit and expense periods.
+
+After a correction to the current source table, operators can run `npx convex run --prod partnerBalanceSync:sync '{}'`. The same 15-minute minimum interval, source rate limits and reconciliation checks apply. A failed refresh retains the previous statement.
+
 ## Core Workflows
 
 - Import Wise statement CSVs and deduplicate overlapping uploads by transaction ID.

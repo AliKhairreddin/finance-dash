@@ -6,6 +6,7 @@ import { monthLabel, needsOwnerReview, ownerForLogin, reviewStatus, type Owner, 
 import { reportMetricLabels } from "../../../shared/managementReportBreakdown";
 import { ReviewStatus, ReviewTable, Signers } from "./ReviewDetails";
 import { reviewApi, usd, useReviewData } from "./reviewApi";
+import { PartnerBalances } from "./PartnerBalances";
 import { OwnerBankCards } from "./OwnerBankCards";
 import { OwnerProfitCards } from "./OwnerProfitCards";
 import "./ownerReview.css";
@@ -55,6 +56,7 @@ export function OwnerDashboard({ apiBase, username, previewAmin, themeToggle }: 
           const status = review && needsOwnerReview(review, owner) ? "Needs your review" : review ? reviewStatus(review) : "Pending finance review";
           return <option key={id} value={id}>{monthLabel(period)} · {status}</option>;
         })}</select></label>}</header>
+      <PartnerBalances apiBase={apiBase} preview={previewAmin} />
       <OwnerBankCards apiBase={apiBase} preview={previewAmin} />
       {error ? <div role="alert">{error} <Button variant="outline" onClick={() => setRefresh(n => n + 1)}>Retry</Button></div>
         : !list.data || !imported.data ? <p role="status">Loading report months…</p>
@@ -118,7 +120,7 @@ function MonthlyReport({ query, apiBase, owner, mode, report, review: publishedR
   }
   return <>{review && !review.current && <div role="status" className="owner-panel panel">This version was superseded. <Button variant="outline" onClick={showLatest}>Open current version</Button></div>}
     <div className="owner-metrics">{headline.map(m => <button key={m.key} type="button" className="owner-drill-card" aria-label={reportMetricLabels[m.key] + " " + usd(m.value) + ", view breakdown"} onClick={() => drillTo(report.company.id, m.key)}><span>{reportMetricLabels[m.key]}</span><ChevronDown size={14} aria-hidden="true" /><strong>{usd(m.value)}</strong></button>)}
-      <div><span>My partner balance</span><strong>{usd(report.balance)}</strong><small>As of {report.balanceAsOf}</small></div></div>
+    </div>
     <div className="owner-nav"><nav className="segmented-control" aria-label="Owner views">
       {(["results", "transactions", "sign-off"] as const).map((key, i) => <button key={key} className={tab === key ? "active" : ""} aria-current={tab === key ? "page" : undefined} onClick={() => setTab(key)}>{["Monthly results", "Transactions", "Sign-off"][i]}</button>)}</nav>
       <button className="owner-status-button" aria-label="View month sign-off" onClick={() => setTab("sign-off")}><ReviewStatus review={review} /></button></div>

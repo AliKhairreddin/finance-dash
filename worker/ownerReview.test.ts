@@ -250,3 +250,41 @@ test("owners and the Amin preview receive saved balances only, with debt outside
   assert.equal((await handleOwnerReview(new Request(url, { method: "POST" }), env, { username: "Ben", role: "owner" })).status, 403);
   assert.equal(reads.mock.callCount(), 10);
 });
+
+test("partner statements use the signed-in identity and keep Ishan finance-only", async t => {
+  const env = { CONVEX_URL: "https://fixture.convex.cloud", CONVEX_SERVICE_TOKEN: auth.serviceToken };
+  const request = new Request("https://finance.test/api/monthly-review/partner-balances?viewer=finance&owner=Ishan");
+  t.mock.method(ConvexHttpClient.prototype, "query", async (_fn: unknown, args: { viewer: string }) => ({ viewer: args.viewer }));
+  for (const [username, viewer] of [["Amin","Amin"],["Beno","Ben"],["Sani","Sanjin"]]) {
+    assert.deepEqual(await (await handleOwnerReview(request, env, { username, role: "owner" })).json(), { viewer });
+  }
+  assert.equal((await handleOwnerReview(request, env, { username: "Ishan", role:"owner" })).status, 403);
+  assert.deepEqual(await (await handleOwnerReview(request, env, { username: "Ali", role:"finance-operator" })).json(), { viewer: "finance" });
+  const preview = new Request(request.url + "&preview=Amin");
+  assert.deepEqual(await (await handleOwnerReview(preview, env, { username: "Ali", role:"administrator" })).json(), { viewer: "Amin" });
+});
+
+test("Convex scopes payment notes, serializes refreshes and preserves verified balances on failure", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-01T12:00Z") });
+  const db = convexTest(schema, { ...modules, "../convex/partnerBalances.ts": () => import("../convex/partnerBalances") });
+  const partners = (["Amin","Sanjin","Ben","Ishan"] as const).map(name => ({
+    name, opening: 100, movement: -10, crypto: 20, owed: 110, salaryRemaining: 0, distributionRemaining: -10,
+    paid: { Salary:10, Expenses:0, Distributions:0 }, payments:[{ id:"1",kind:"Salary" as const,date:"2026-01-12",amount:10,currency:"USD" as const,note:name + " private payment" }]
+  }));
+  const snapshot = { asOf:"2026-11-30",coverage:"2026 Includes October profit and Nov expenses",openingPeriod:"2024-2025",total:440,partners };
+  const query = (viewer: "Amin" | "finance") => db.query(api.partnerBalances.current, { ...auth, viewer });
+  assert.equal((await query("Amin")).snapshot,null);
+  assert.equal(await db.mutation(internal.partnerBalances.claim,{leaseId:"first"}),true);
+  assert.equal(await db.mutation(internal.partnerBalances.claim,{leaseId:"second"}),false);
+  await db.mutation(internal.partnerBalances.save,{leaseId:"first",snapshot});
+  assert.deepEqual((await query("finance")).snapshot?.partners.map(p => p.name), ["Amin","Sanjin","Ben","Ishan"]);
+  const own = (await query("Amin")).snapshot!;
+  assert.equal(own.total,null);
+  assert.deepEqual(own.partners,[partners[0]]);
+  assert.doesNotMatch(JSON.stringify(own), /Sanjin|Ishan|Ben/);
+  t.mock.timers.tick(16*60_000);
+  await db.mutation(internal.partnerBalances.claim,{leaseId:"second"});
+  await db.mutation(internal.partnerBalances.failed,{leaseId:"second",retryAt:0});
+  assert.equal((await query("finance")).failed,true);
+  assert.deepEqual((await query("finance")).snapshot,snapshot);
+});

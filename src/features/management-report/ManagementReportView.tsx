@@ -1,3 +1,4 @@
+import { PartnerBalances } from "../owner-review/PartnerBalances";
 import { FinanceReview } from "../owner-review/FinanceReview";
 import { BreakdownLink, ManagementBreakdown, ReportValueLink } from "./ManagementBreakdown";
 import { platformSpendRows, type BusinessReportMetric, type ReportBreakdownTarget } from "../../../shared/managementReportBreakdown";
@@ -1070,19 +1071,21 @@ export function ManagementReportView({ apiBase }: ManagementReportViewProps) {
   }
 
   if (error) {
-    return (
+    return (<>
+      {section === "ownership" && <PartnerBalances apiBase={apiBase} finance />}
       <section className="management-report-state error" role="alert">
         <div className="management-report-state-content"><span className="management-report-state-icon"><AlertCircle size={22} aria-hidden="true" /></span><h2>Management report unavailable</h2><p>{error}</p><Button type="button" variant="outline" onClick={() => setRequestVersion((version) => version + 1)}><RefreshCw size={15} aria-hidden="true" /> Try again</Button>{uploadControl}</div>
       </section>
-    );
+    </>);
   }
 
   if (!dashboard) {
-    return (
+    return (<>
+      <PartnerBalances apiBase={apiBase} finance />
       <section className="management-report-state">
         <div className="management-report-state-content"><span className="management-report-state-icon"><FileSpreadsheet size={22} aria-hidden="true" /></span><h2>No management report imported</h2>{uploadControl}</div>
       </section>
-    );
+    </>);
   }
 
   return (
@@ -1120,7 +1123,12 @@ export function ManagementReportView({ apiBase }: ManagementReportViewProps) {
         {section === "breakdown" && <ManagementBreakdown dashboard={dashboard} period={selectedPeriod} />}
         {section === "performance" && <PerformanceTab dashboard={dashboard} />}
         {section === "ledger" && <LedgerTab dashboard={dashboard} />}
-        {section === "ownership" && <OwnershipTab dashboard={dashboard} />}
+        {section === "ownership" && <>
+          <PartnerBalances apiBase={apiBase} finance />
+          <details className="partner-history"><summary>Period-end ownership report · {dashboard.ownership.reportLabel}</summary>
+            <OwnershipTab dashboard={dashboard} />
+          </details>
+        </>}
       </div>
     </section>
   );

@@ -9,4 +9,5 @@ crons.interval("Research queued statement merchants", { minutes: 1 }, internal.s
 crons.interval("Process approved statement automation",{minutes:1},internal.statementAutomation.pump,{});
 crons.interval("Import saved Revolut activity into Statements", {minutes:5}, internal.statementRevolut.pump, {});
 crons.interval("Synchronize MZS Bouw accounting", {minutes:15}, internal.rompslompSync.pump, {});
+crons.daily("Refresh Ali partner balances", { hourUTC: 7, minuteUTC: 15 }, internal.partnerBalanceSync.sync, {});
 export default crons;
