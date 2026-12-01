@@ -23,6 +23,12 @@
 .owner-publish summary { cursor: pointer; font-weight: 600; padding: .8rem 1.1rem; }
 .owner-publish-content { padding-top: .35rem; }
 .owner-publish-content section { display: grid; gap: .75rem; }
+.owner-recipients { display: grid; justify-items: start; gap: .6rem; min-width: 0; border: 0; margin: 0; padding: 0; }
+.owner-recipients legend { font-size: .85rem; font-weight: 600; margin-bottom: .35rem; }
+.owner-recipients > div { display: flex; flex-wrap: wrap; gap: .35rem 1.1rem; }
+.owner-publish .owner-recipients label { display: inline-flex; align-items: center; gap: .4rem; min-height: 2rem; }
+.owner-recipients input[type="checkbox"] { width: 1rem; height: 1rem; accent-color: var(--primary); }
+.owner-recipients small { color: var(--muted-foreground); }
 .owner-contacts { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; }
 .owner-shell button:focus-visible, .owner-publish summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 

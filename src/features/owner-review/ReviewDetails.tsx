@@ -7,7 +7,7 @@ export function Signers({ review }: { review: ReviewSummary }) {
   if (review.priorConfirmation) return <p>Prior sign-off recorded by {review.priorConfirmation.by} on {new Date(review.priorConfirmation.at).toLocaleDateString()}.</p>;
   return <div className="review-signers">{owners.map(owner => {
     const decision = review.decisions.find(d => d.owner === owner);
-    return <div key={owner}><strong>{owner}</strong><span>{decision?.state === "approved" ? "Approved" : decision ? "Changes requested" : "Pending"}</span>
+    return <div key={owner}><strong>{owner}</strong><span>{decision?.state === "approved" ? "Approved" : decision ? "Changes requested" : review.invitedOwners.includes(owner) ? "Pending" : "Not invited"}</span>
       {decision && <small>{new Date(decision.at).toLocaleString()}</small>}{decision?.comment && <p>{decision.comment}</p>}</div>;
   })}</div>;
 }

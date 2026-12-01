@@ -17,7 +17,7 @@ export type ReviewDecision = { owner: Owner; state: "approved" | "changes"; at: 
 export type MailState = "queued" | "sending" | "sent" | "failed" | "unconfirmed";
 export type ReviewSummary = {
   id: string; period: string; revision: number; current: boolean; publishedAt: number;
-  decisions: ReviewDecision[]; importId: string;
+  decisions: ReviewDecision[]; invitedOwners: Owner[]; importId: string;
   priorConfirmation?: { by: string; at: number };
   mail?: { owner: Owner; state: MailState; error: string }[];
 };
@@ -30,7 +30,7 @@ export function reviewStatus({ decisions, priorConfirmation }: Pick<ReviewSummar
 }
 
 export function needsOwnerReview(review: ReviewSummary, owner: Owner) {
-  return review.current && !review.priorConfirmation && !review.decisions.some(d => d.owner === owner);
+  return review.current && !review.priorConfirmation && review.invitedOwners.includes(owner) && !review.decisions.some(d => d.owner === owner);
 }
 
 function unitReport(dashboard: ManagementReportDashboard, unit: ManagementReportBusinessUnit, period: string) {

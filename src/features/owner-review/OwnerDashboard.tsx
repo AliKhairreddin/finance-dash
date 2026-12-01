@@ -80,7 +80,7 @@ function MonthlyReport({ query, apiBase, owner, mode, report, review: publishedR
   const [attempt, setAttempt] = useState(0);
   const [testDecision, setTestDecision] = useState<ReviewDecision | null>(null);
   const review = mode === "test" && publishedReview
-    ? { ...publishedReview, current: true, priorConfirmation: undefined, decisions: testDecision ? [testDecision] : [] }
+    ? { ...publishedReview, current: true, priorConfirmation: undefined, invitedOwners: [owner], decisions: testDecision ? [testDecision] : [] }
     : publishedReview;
   const [showComment, setShowComment] = useState(false);
   const [comment, setComment] = useState("");

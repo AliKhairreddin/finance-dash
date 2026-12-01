@@ -88,7 +88,7 @@ export function topUpReviewerCanAccess(request: Request): boolean {
 export function financeReviewAccess(request: Request): boolean {
   const path = new URL(request.url).pathname;
   if (request.method === "GET") return ["/api/monthly-review/list", "/api/monthly-review/contacts", "/api/monthly-review/partner-balances"].includes(path);
-  return request.method === "POST" && ["publish", "contacts", "retry-email"].some(action => path === "/api/monthly-review/" + action);
+  return request.method === "POST" && ["publish", "invite", "contacts", "retry-email"].some(action => path === "/api/monthly-review/" + action);
 }
 
 export function ownerReviewAccess(request: Request): boolean {

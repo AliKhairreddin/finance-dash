@@ -7,7 +7,7 @@ import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import type { DashboardSession } from "../shared/types";
 import { canPreviewAmin, financeReviewAccess, ownerReviewAccess } from "../shared/dashboardAccess";
-import { monthLabel, ownerForLogin, owners, type ReviewAddresses, type ReviewSummary } from "../shared/ownerReview";
+import { monthLabel, ownerForLogin, owners, type Owner, type ReviewAddresses, type ReviewSummary } from "../shared/ownerReview";
 import { boundedBytes, secureHeaderMatches } from "./documentIntake";
 import { parseTelegramAuthUsers, sendPrivateTelegramNotice } from "./telegram";
 
@@ -64,9 +64,16 @@ export async function handleOwnerReview(request: Request, env: Env, session: Das
       case "/api/monthly-review/contacts":
         if (request.method === "GET") return json(await db.query(api.ownerReviews.contacts, auth));
         return json(await db.mutation(api.ownerReviews.saveContacts, { ...auth, addresses: input.addresses as ReviewAddresses }));
-      case "/api/monthly-review/publish":
+      case "/api/monthly-review/invite":
+      case "/api/monthly-review/publish": {
+        const recipients = input.recipients;
+        if (!Array.isArray(recipients) || !recipients.length || recipients.some((name: unknown) => !owners.includes(name as Owner))) {
+          return json({ message: "Select at least one valid partner." }, 400);
+        }
+        if (url.pathname.endsWith("/invite")) return json(await db.mutation(api.ownerReviews.invite, { ...auth, id, recipients }));
         return json(await db.mutation(api.ownerReviews.publish, { ...auth, period: String(input.period), actor: session.username,
-          importId: String(input.importId), expectedRevision: Number(input.expectedRevision) }));
+          importId: String(input.importId), expectedRevision: Number(input.expectedRevision), recipients }));
+      }
       case "/api/monthly-review/report": return json(await db.query(api.ownerReviews.report, { ...auth, id: target, owner: owner! }));
       case "/api/monthly-review/transactions": return json(await db.query(api.ownerReviews.transactions, { ...auth, id: target, cursor }));
       case "/api/monthly-review/decision":

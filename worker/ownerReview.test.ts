@@ -51,11 +51,12 @@ test("publication pins the import, redacts unrelated data, requires three distin
   await assert.rejects(t.query(api.ownerReviews.report, { ...auth, id: { ...draft, period: "2026-06-30" }, owner: "Amin" }));
   await assert.rejects(t.mutation(api.ownerReviews.decide, { ...auth, id: draft.importId as Id<"ownerReviews">, owner: "Amin", state: "approved", comment: "" }));
   assert.deepEqual((await t.query(api.ownerReviews.list, { ...auth, finance: true, cursor: null })).rows, []);
-  const publish = { ...auth, importId: "first", period, actor: "Finance", expectedRevision: 0 };
+  const publish = { ...auth, importId: "first", period, actor: "Finance", expectedRevision: 0, recipients: ["Amin" as const] };
   await assert.rejects(t.mutation(api.ownerReviews.publish, publish), /email/);
   const addresses = { Amin: "amin@example.com", Sanjin: "sanjin@example.com", Ben: "ben@example.com" };
   await t.mutation(api.ownerReviews.saveContacts, { ...auth, addresses });
   await assert.rejects(t.mutation(api.ownerReviews.publish, { ...publish, period: "2026-10-31" }));
+  await assert.rejects(t.mutation(api.ownerReviews.publish, { ...publish, recipients: [] }), /Select at least one/);
   const id = await t.mutation(api.ownerReviews.publish, publish);
   assert.equal(await t.mutation(api.ownerReviews.publish, publish), id);
   const first = await t.query(api.ownerReviews.report, { ...auth, id, owner: "Amin" });
@@ -63,10 +64,30 @@ test("publication pins the import, redacts unrelated data, requires three distin
   assert.equal(first.report.units.find((u: { id: string }) => u.id === "acp")?.metrics[0].value, 30);
   assert.ok(first.review);
   assert.equal(first.review.mail, undefined);
+  assert.deepEqual(first.review.invitedOwners, ["Amin"]);
+  assert.equal(needsOwnerReview(first.review, "Sanjin"), false);
+  await assert.rejects(t.mutation(api.ownerReviews.decide, { ...auth, id, owner: "Ben", state: "approved", comment: "" }), /not invited/);
+  const scheduledOwners = async () => (await t.run(ctx => ctx.db.system.query("_scheduled_functions").take(25)))
+    .filter(job => job.name === "ownerReviewMail:deliver").map(job => job.args[0].owner).sort();
+  assert.deepEqual(await scheduledOwners(), ["Amin"]);
   assert.doesNotMatch(JSON.stringify(first), /Ishan|@example|SECRET_REFERENCE/);
   const ledger = await t.query(api.ownerReviews.transactions, { ...auth, id, cursor: null });
   assert.equal(ledger.rows.length, 2);
   assert.doesNotMatch(JSON.stringify(ledger), /POST_CLOSE|SECRET_|reference|userName/);
+  await t.mutation(api.ownerReviews.decide, { ...auth, id, owner: "Amin", state: "approved", comment: "" });
+  const firstMail = { id, owner: "Amin" as const, attempt: 1 };
+  assert.equal((await t.mutation(internal.ownerReviews.claimMail, firstMail))?.email, addresses.Amin);
+  await t.mutation(internal.ownerReviews.finishMail, { ...firstMail, state: "sent", error: "" });
+  await addImport("revised", "2026-06-02");
+  const invite = { ...auth, id, recipients: [...owners, "Ben" as const] };
+  const added = await Promise.all([t.mutation(api.ownerReviews.invite, invite), t.mutation(api.ownerReviews.invite, invite)]);
+  assert.deepEqual(added.flat().sort(), ["Ben", "Sanjin"]);
+  assert.deepEqual(await scheduledOwners(), ["Amin", "Ben", "Sanjin"]);
+  const { rows } = await t.query(api.ownerReviews.list, { ...auth, cursor: null, finance: true });
+  assert.equal(rows.length, 1);
+  assert.deepEqual([rows[0].id, rows[0].revision, rows[0].importId], [id, 1, "first"]);
+  assert.deepEqual(rows[0].decisions.map((d: { owner: string }) => d.owner), ["Amin"]);
+  assert.deepEqual(rows[0].mail?.find(m => m.owner === "Amin"), { owner: "Amin", state: "sent", error: "" });
   for (const owner of owners) {
     await t.mutation(api.ownerReviews.decide, { ...auth, id, owner, state: "approved", comment: "" });
     const { review } = await t.query(api.ownerReviews.report, { ...auth, id, owner });
@@ -75,9 +96,9 @@ test("publication pins the import, redacts unrelated data, requires three distin
   }
   await t.mutation(api.ownerReviews.decide, { ...auth, id, owner: "Ben", state: "approved", comment: "" });
   await assert.rejects(t.mutation(api.ownerReviews.decide, { ...auth, id, owner: "Ben", state: "changes", comment: "Edit" }));
-  await addImport("revised", "2026-06-02");
   await assert.rejects(t.query(api.ownerReviews.report, { ...auth, id: draft, owner: "Amin" }), /unavailable/);
-  const revised = await t.mutation(api.ownerReviews.publish, { ...publish, importId: "revised", expectedRevision: 1 });
+  const revised = await t.mutation(api.ownerReviews.publish, { ...publish, importId: "revised", expectedRevision: 1, recipients: [...owners] });
+  await assert.rejects(t.mutation(api.ownerReviews.invite, invite), /current report/);
   await assert.rejects(t.mutation(api.ownerReviews.decide, { ...auth, id, owner: "Amin", state: "approved", comment: "" }), /newer/);
   await assert.rejects(t.mutation(api.ownerReviews.decide, { ...auth, id: revised, owner: "Ben", state: "changes", comment: " " }));
   await t.mutation(api.ownerReviews.decide, { ...auth, id: revised, owner: "Sanjin", state: "changes", comment: "Please reconcile subscriptions." });
@@ -89,6 +110,7 @@ test("publication pins the import, redacts unrelated data, requires three distin
   assert.equal((await t.mutation(internal.ownerReviews.claimMail, mail))?.email, addresses.Amin);
   assert.equal(await t.mutation(internal.ownerReviews.claimMail, mail), null);
   await t.mutation(internal.ownerReviews.finishMail, { ...mail, state: "failed", error: "Unavailable" });
+  assert.deepEqual(await t.mutation(api.ownerReviews.invite, { ...auth, id: revised, recipients: ["Amin"] }), []);
   await t.mutation(api.ownerReviews.retryEmail, { ...auth, id: revised, owner: "Amin" });
   assert.equal(await t.mutation(internal.ownerReviews.claimMail, mail), null);
   assert.equal((await t.mutation(internal.ownerReviews.claimMail, { ...mail, attempt: 2 }))?.email, addresses.Amin);
@@ -101,7 +123,7 @@ test("owner access and decisions use the authenticated login across configured a
   assert.equal(ownerReviewAccess(new Request("https://finance.example/api/dashboard")), false);
   const env = { CONVEX_URL: "https://fixture.convex.cloud", CONVEX_SERVICE_TOKEN: auth.serviceToken };
   const route = (name: string, data: unknown) => new Request("https://finance.example/api/monthly-review/" + name, { method: "POST", body: JSON.stringify(data) });
-  const calls: { owner: string }[] = [];
+  const calls: { owner?: string; recipients?: string[] }[] = [];
   t.mock.method(ConvexHttpClient.prototype, "mutation", async (_fn: unknown, input: { owner: string }) => { calls.push(input); return null; });
   for (const username of ["Amin", "Sani", "Sanjin", "Beno", "Ben"]) {
     const session = { role: "owner" as const, username };
@@ -109,7 +131,15 @@ test("owner access and decisions use the authenticated login across configured a
     assert.equal(calls.at(-1)?.owner, ownerForLogin(username));
     assert.equal((await handleOwnerReview(route("publish", {}), env, session)).status, 403);
   }
-  assert.equal((await handleOwnerReview(route("decision", {}), env, { role: "administrator", username: "Ali" })).status, 403);
+  const admin = { role: "administrator" as const, username: "Ali" };
+  assert.equal((await handleOwnerReview(route("decision", {}), env, admin)).status, 403);
+  for (const action of ["publish", "invite"]) {
+    assert.equal((await handleOwnerReview(route(action, { recipients: ["Amin"] }), env, { role: "owner", username: "Ben" })).status, 403);
+    for (const recipients of [undefined, [], ["Unknown"]]) assert.equal((await handleOwnerReview(route(action, { recipients }), env, admin)).status, 400);
+    const recipients = action === "publish" ? ["Amin"] : ["Sanjin", "Ben"];
+    assert.equal((await handleOwnerReview(route(action, { id: "review", recipients }), env, admin)).status, 200);
+    assert.deepEqual(calls.at(-1)?.recipients, recipients);
+  }
 });
 
 test("only Ali and Ali M can preview Amin’s imported and published data, with owner-level reads and no review writes", async t => {
@@ -224,7 +254,8 @@ test("historical sign-off records only the confirmed workbook atomically without
   const id = rows[0].id;
   await assert.rejects(t.mutation(api.ownerReviews.decide, { ...auth, id, owner: "Ben", state: "approved", comment: "" }), /already signed off/);
   assert.equal(await t.mutation(api.ownerReviews.retryEmail, { ...auth, id, owner: "Ben" }), null);
-  assert.equal(await t.mutation(api.ownerReviews.publish, { ...auth, importId: confirmedImport, period: periods[9], actor: "Ali", expectedRevision: 1 }), id);
+  assert.equal(await t.mutation(api.ownerReviews.publish, { ...auth, importId: confirmedImport, period: periods[9], actor: "Ali", expectedRevision: 1, recipients: ["Amin"] }), id);
+  await assert.rejects(t.mutation(api.ownerReviews.invite, { ...auth, id, recipients: ["Ben"] }), /already signed off/);
   assert.equal(await record(), 0);
   assert.deepEqual((await list()).rows, rows);
   assert.deepEqual(await t.run(ctx => ctx.db.system.query("_scheduled_functions").take(1)), []);
