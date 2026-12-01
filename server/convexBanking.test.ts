@@ -150,6 +150,7 @@ test("classification backlog fairly interleaves bank sources", async () => {
 
 type ActivityPageArgs = {
   serviceToken: string;
+  expectedConnectionKey?: string;
   source?: "wise" | "revolut" | "slash" | "amex";
   direction?: "in" | "out";
   fromDate: string;
@@ -319,6 +320,17 @@ test("bank activity pages use a stable indexed contract for every filter combina
       assert.equal(result.page[0].profitContributionVersion, undefined);
       assert.equal(result.page[0].id, "transaction-1");
     }
+  });
+});
+
+test("a report scoped to a replaced bank connection cannot read the new connection's rows", async () => {
+  await withServiceToken(async () => {
+    const trace: QueryTrace = { constraints: [] };
+    await assert.rejects(getActivityPageHandler(activityQueryContext(trace), {
+      serviceToken: "expected-token", source: "wise", expectedConnectionKey: "b".repeat(64),
+      fromDate: "2026-06-01", toDate: "2026-06-02", order: "asc", paginationOpts: { cursor: null, numItems: 200 }
+    }), /BANK_CONNECTION_MISMATCH/);
+    assert.equal(trace.table, undefined);
   });
 });
 

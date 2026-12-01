@@ -18,7 +18,7 @@ test("all scheduled reports allow copying and cash has one button for individual
     return Response.json({ ok: true, result: {} });
   };
   try {
-    const kinds: CashReportKind[] = ["weekly-cash", "daily-slash", "daily-slash-cashback", "daily-slash-rejected-cards"];
+    const kinds: CashReportKind[] = ["weekly-cash", "daily-slash", "daily-slash-cashback", "daily-slash-rejected-cards", "daily-flex-cashback"];
     for (const kind of kinds) {
       const data = new Map<string, unknown>();
       const storage = {
@@ -26,6 +26,7 @@ test("all scheduled reports allow copying and cash has one button for individual
         async put<T>(key: string, value: T) { data.set(key, structuredClone(value)); }
       };
       const state = new TelegramOtpState({ storage } as DurableObjectState, {
+        FLEX_NOTIFICATIONS_ENABLED: "true", FLEX_CARD_ALERT_RECIPIENTS: "Ali",
         SLASH_SPEND_NOTIFICATIONS_ENABLED: "true", TELEGRAM_BOT_TOKEN: "test-token", TELEGRAM_AUTH_USERS_JSON: JSON.stringify({ Ali: "111" }),
         TELEGRAM_CASH_REPORT_RECIPIENTS: "Ali", TELEGRAM_SLASH_REPORT_RECIPIENTS: "Ali",
         TELEGRAM_SLASH_CASHBACK_REPORT_RECIPIENTS: "Ali", TELEGRAM_SLASH_REJECTED_CARDS_REPORT_RECIPIENTS: "Ali"
@@ -80,4 +81,10 @@ test("disabled Slash notifications suppress queued balance, cashback and rejecti
   for (const kind of ["daily-slash", "daily-slash-cashback", "daily-slash-rejected-cards"] as const) {
     assert.equal(await state.deliverCashReport("2026-11-09", "Ali", "saved message", kind), false);
   }
+});
+
+test("disabled Flex notifications suppress a queued cashback report", async () => {
+  const storage = { async get() { throw new Error("Should not read queued Flex reports"); } };
+  const state = new TelegramOtpState({ storage } as unknown as DurableObjectState, { FLEX_NOTIFICATIONS_ENABLED: "false" } as WorkerEnv);
+  assert.equal(await state.deliverCashReport("2026-12-01", "Ali", "saved report", "daily-flex-cashback"), false);
 });

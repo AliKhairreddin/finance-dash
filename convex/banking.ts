@@ -797,6 +797,7 @@ export const getRevolutLmdActivityPage = query({
 export const getActivityPage = query({
   args: {
     serviceToken: v.string(),
+    expectedConnectionKey: v.optional(v.string()),
     source: v.optional(bankSource),
     direction: v.optional(v.union(v.literal("in"), v.literal("out"))),
     fromDate: v.string(),
@@ -835,6 +836,9 @@ export const getActivityPage = query({
       ? undefined
       : bindings.find((binding) => binding.source === source)?.connectionKey
         ?? "__no_active_bank_connection__";
+    if (args.expectedConnectionKey !== undefined && args.expectedConnectionKey !== sourceConnectionKey) {
+      throw new ConvexError({ code: "BANK_CONNECTION_MISMATCH" });
+    }
     const activityQuery = source === undefined && direction === undefined
       ? ctx.db
         .query("bankTransactions")

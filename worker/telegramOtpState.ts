@@ -281,6 +281,7 @@ export class TelegramOtpState extends DurableObject<WorkerEnv> {
   }
 
   async deliverCashReport(date: string, username: string, message: string, kind: CashReportKind): Promise<boolean> {
+    if (kind === "daily-flex-cashback" && this.env.FLEX_NOTIFICATIONS_ENABLED !== "true") return false;
     if (["daily-slash", "daily-slash-cashback", "daily-slash-rejected-cards"].includes(kind) && this.env.SLASH_SPEND_NOTIFICATIONS_ENABLED !== "true") return false;
     return this.serialize(async () => {
       const recipient = cashReportRecipient(this.env, username, kind);

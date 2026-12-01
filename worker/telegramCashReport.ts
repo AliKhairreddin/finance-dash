@@ -191,10 +191,11 @@ export function splitCashReport(message: string): string[] {
   return parts.length > 1 ? parts.map((text, index) => `🏦 ${index + 1}/${parts.length}\n${text}`) : parts;
 }
 
-export type CashReportKind = "weekly-cash" | "daily-slash" | "daily-slash-cashback" | "daily-slash-rejected-cards";
-type CashReportRecipientEnv = Pick<WorkerEnv, "TELEGRAM_AUTH_USERS_JSON" | "TELEGRAM_CASH_REPORT_RECIPIENTS" | "TELEGRAM_SLASH_REPORT_RECIPIENTS" | "TELEGRAM_SLASH_CASHBACK_REPORT_RECIPIENTS" | "TELEGRAM_SLASH_REJECTED_CARDS_REPORT_RECIPIENTS">;
+export type CashReportKind = "weekly-cash" | "daily-slash" | "daily-slash-cashback" | "daily-slash-rejected-cards" | "daily-flex-cashback";
+type CashReportRecipientEnv = Pick<WorkerEnv, "TELEGRAM_AUTH_USERS_JSON" | "TELEGRAM_CASH_REPORT_RECIPIENTS" | "TELEGRAM_SLASH_REPORT_RECIPIENTS" | "TELEGRAM_SLASH_CASHBACK_REPORT_RECIPIENTS" | "TELEGRAM_SLASH_REJECTED_CARDS_REPORT_RECIPIENTS" | "FLEX_CARD_ALERT_RECIPIENTS">;
 
 const reportSettings = {
+  "daily-flex-cashback": { recipients: "FLEX_CARD_ALERT_RECIPIENTS", statePrefix: "telegram-flex-cashback-report", dateIfDue: slashReportDateIfDue },
   "weekly-cash": { recipients: "TELEGRAM_CASH_REPORT_RECIPIENTS", statePrefix: "telegram-cash-report", dateIfDue: cashReportDateIfDue },
   "daily-slash": { recipients: "TELEGRAM_SLASH_REPORT_RECIPIENTS", statePrefix: "telegram-slash-report", dateIfDue: slashReportDateIfDue },
   "daily-slash-cashback": { recipients: "TELEGRAM_SLASH_CASHBACK_REPORT_RECIPIENTS", statePrefix: "telegram-slash-cashback-report", dateIfDue: slashReportDateIfDue },
@@ -217,7 +218,8 @@ export function cashReportRecipient(env: CashReportRecipientEnv, name: string, k
   const users = parseTelegramAuthUsers(env.TELEGRAM_AUTH_USERS_JSON);
   const user = users?.find((candidate) => candidate.normalizedUsername === normalized);
   if (!user || !names.some((candidate) => normalizeFinanceUsername(candidate) === normalized)) {
-    throw new Error(`${kind === "weekly-cash" ? "Cash" : "Slash"} report access is not authorized for ${name}`);
+    const report = kind === "weekly-cash" ? "Cash" : kind === "daily-flex-cashback" ? "Flex" : "Slash";
+    throw new Error(`${report} report access is not authorized for ${name}`);
   }
   return user;
 }

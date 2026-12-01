@@ -37,6 +37,7 @@ import { buildPartnerReportData, canSharePartnerUpdates } from "../shared/partne
 import { partnerRecipients, partnerSender } from "./partnerUpdateDelivery";
 import { fetchSlashCashbackActivity, fetchSlashDailyCardActivity, fetchSlashRejectedCardActivity } from "../shared/slashApi";
 import { buildTelegramSlashReport } from "./telegramSlashReport";
+import { getTelegramFlexCashbackReport } from "./telegramFlexCashbackReport";
 import { buildTelegramSlashCashbackReport } from "./telegramSlashCashbackReport";
 import { slashPreviousDayReportPeriod } from "./telegramSlashDailyPeriod";
 import { buildTelegramSlashRejectedCardsReport } from "./telegramSlashRejectedCardsReport";
@@ -9393,6 +9394,15 @@ export default {
           () => getTelegramSlashRejectedCardsReport(env, controller.scheduledTime), "daily-slash-rejected-cards");
       } catch (error) {
         console.error(JSON.stringify({ event: "telegram_slash_rejected_cards_report_failed", scheduledTime: controller.scheduledTime, error: error instanceof Error ? error.message : String(error) }));
+        failures.push(error);
+      }
+      try {
+        if (env.FLEX_NOTIFICATIONS_ENABLED === "true") {
+          await sendTelegramCashReportIfDue(env, controller.scheduledTime, () =>
+            getTelegramFlexCashbackReport(getConvexClient(env), getConvexServiceToken(env), env, controller.scheduledTime), "daily-flex-cashback");
+        }
+      } catch (error) {
+        console.error(JSON.stringify({ event: "telegram_flex_cashback_report_failed", error: error instanceof Error ? error.message : String(error) }));
         failures.push(error);
       }
       try {

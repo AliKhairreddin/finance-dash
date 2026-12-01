@@ -91,6 +91,17 @@ test("Flex internal transfers have separate stable legs and do not become operat
   assert.deepEqual(rows.map(r => r.direction), ["out", "in"]);
   assert(rows.every(row => row.category === "Internal transfer"));
 });
+test("Flex retains the provider adjustment origin and original currency on both legs of a rebate", async () => {
+  const discovered = await fetchFlexAccounts(options([response([account(), account(credit, "rewardCard")])]));
+  const directory = new Map(discovered.accounts.map(account => [account.id, account]));
+  const adjustment = { ...transaction(), type: "adjustment", direction: "internal", amount: amount(237, "EUR"),
+    destinationFinancialAccount: side(credit, "rewardCard"), attributes: { origin: "negative-rebate" } };
+  const rows = normalizeFlexTransaction(adjustment, directory, org);
+  assert.equal(rows.length, 2);
+  for (const row of rows) assert.deepEqual(row.flex?.adjustment, { origin: "negative-rebate", amount: 2.37, currency: "EUR" });
+  assert.equal(normalizeFlexTransaction({ ...adjustment, attributes: {} }, directory, org)[0].flex?.adjustment, undefined);
+});
+
 test("Flex collateral-to-loan card activity is one expense and never invents a cash balance", async () => {
   const discovered = await fetchFlexAccounts(options([response([account()])]));
   const directory = new Map(discovered.accounts.map(a => [a.id, a]));

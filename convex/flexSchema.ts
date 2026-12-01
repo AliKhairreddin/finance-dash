@@ -7,7 +7,8 @@ export const flexAccount = v.object({
 });
 export const flexTransaction = v.object({
   id: v.string(), type: v.string(), status: v.string(), occurredAt: v.string(),
-  createdAt: v.string(), modifiedAt: v.string(), declineReason: v.optional(v.string())
+  createdAt: v.string(), modifiedAt: v.string(), declineReason: v.optional(v.string()),
+  adjustment: v.optional(v.object({ origin: v.string(), amount: v.number(), currency: v.string() }))
 });
 export const flexTables = {
   flexSyncControls: defineTable({ connectionKey: v.string(), activatedAt: v.string(), modifiedThrough: v.optional(v.string()),

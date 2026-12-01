@@ -139,6 +139,8 @@ export function normalizeFlexTransaction(row: Row, directory: Map<string, Accoun
   if (!status) throw new Error("Flex returned an unsupported transaction status");
   if (!["in", "out", "internal"].includes(String(row.direction))) throw new Error("Flex returned an unsupported transaction direction");
   const attributes = record(row.attributes, "transaction attributes");
+  const origin = type === "adjustment" ? optionalText(attributes.origin, "adjustment origin", 128) : undefined;
+  const transactionMoney = money(row.amount);
   const occurredAt = timestamp(row.date, "transaction date");
   const createdAt = timestamp(row.createdAt, "transaction creation timestamp");
   const modifiedAt = timestamp(row.lastModifiedAt, "transaction modification timestamp");
@@ -168,7 +170,7 @@ export function normalizeFlexTransaction(row: Row, directory: Map<string, Accoun
   const refund = type === "card-purchase" && state.startsWith("refund-");
   return ledgerSides.map(({ side, account, providerAccountId }) => {
     const amount = money(row[`${side}Amount`], account.currency);
-    if (amount.amount < 0 || money(row.amount).amount < 0) throw new Error("Flex transaction magnitude must be nonnegative");
+    if (amount.amount < 0 || transactionMoney.amount < 0) throw new Error("Flex transaction magnitude must be nonnegative");
     const opposite = row[side === "source" ? "destination" : "source"];
     const merchant = attributes.merchant ? record(attributes.merchant, "merchant") : undefined;
     const counterparty = optionalText(merchant?.name, "merchant name") ?? (opposite ? optionalText(record(opposite, "counterparty").name, "counterparty name") : undefined) ?? type;
@@ -185,6 +187,7 @@ export function normalizeFlexTransaction(row: Row, directory: Map<string, Accoun
       ...(attributes.personName ? { cardHolderName: text(attributes.personName, "cardholder name", 512) } : {}),
       cardMetadataVersion: 1,
       flex: { id, type, status: state, occurredAt, createdAt, modifiedAt,
+        ...(origin ? { adjustment: { origin, ...transactionMoney } } : {}),
         ...(attributes.declineReason ? { declineReason: text(attributes.declineReason, "decline reason", 128) } : {}) }
     };
     assertBankTransactionInput(tx);
