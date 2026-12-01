@@ -1,13 +1,15 @@
 import type { ManagementReportBankEntry, ManagementReportBusinessUnit, ManagementReportDashboard } from "./managementReport";
 import { businessMetricBreakdown, reportColumn, reportMetricValue } from "./managementReportBreakdown";
 
-export const owners = ["Amin", "Sanjin", "Ben"] as const;
+const standingSigners = ["Amin", "Sanjin", "Ben"] as const;
+export const owners = [...standingSigners, "Ishan"] as const;
 export type Owner = typeof owners[number];
 export function ownerForLogin(username: string): Owner | null {
   switch (username.trim().toLowerCase()) {
     case "amin": return "Amin";
     case "sanjin": case "sani": return "Sanjin";
     case "ben": case "beno": return "Ben";
+    case "ishan": return "Ishan";
     default: return null;
   }
 }
@@ -21,12 +23,17 @@ export type ReviewSummary = {
   priorConfirmation?: { by: string; at: number };
   mail?: { owner: Owner; state: MailState; error: string }[];
 };
-export type ReviewAddresses = Record<Owner, string>;
+export type ReviewAddresses = Record<typeof standingSigners[number], string> & { Ishan?: string };
 
-export function reviewStatus({ decisions, priorConfirmation }: Pick<ReviewSummary, "decisions" | "priorConfirmation">) {
+export function reviewSigners(review: Pick<ReviewSummary, "invitedOwners">): readonly Owner[] {
+  return review.invitedOwners.includes("Ishan") ? owners : standingSigners;
+}
+
+export function reviewStatus(review: Pick<ReviewSummary, "decisions" | "priorConfirmation" | "invitedOwners">) {
+  const { decisions, priorConfirmation } = review;
   if (priorConfirmation) return "Signed off";
   if (decisions.some(row => row.state === "changes")) return "Changes requested";
-  return owners.every(owner => decisions.some(row => row.owner === owner && row.state === "approved")) ? "Signed off" : "Awaiting approval";
+  return reviewSigners(review).every(owner => decisions.some(row => row.owner === owner && row.state === "approved")) ? "Signed off" : "Awaiting approval";
 }
 
 export function needsOwnerReview(review: ReviewSummary, owner: Owner) {

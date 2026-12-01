@@ -577,7 +577,7 @@ test("the configured administrator grant promotes only a registered Alaa identit
 });
 
 test("owner roles follow the authenticated account and finance sign-off requires a verified login", async () => {
-  for (const name of ["Amin", "Sanjin", "Sani", "Ben", "Beno"]) {
+  for (const name of ["Amin", "Sanjin", "Sani", "Ben", "Beno", "Ishan"]) {
     const env = { ...(telegramEnv() as WorkerEnv), TELEGRAM_AUTH_USERS_JSON: JSON.stringify({ [name]: "70707070" }),
       TELEGRAM_PASSWORDLESS_USERS_JSON: JSON.stringify([name]), DASHBOARD_ADMINISTRATOR_USERS: name };
     const host = "finance.thatcanadian.dev";

@@ -13,19 +13,21 @@ export function FinanceReview({ apiBase, dashboard, selectedPeriod }: { apiBase:
     {open && <PublishForm key={selectedPeriod} apiBase={apiBase} dashboard={dashboard} selectedPeriod={selectedPeriod} />}</details>;
 }
 
-function PartnerSelector({ selected, invited = [], onSelect, disabled, action, onSend }: {
+function PartnerSelector({ selected, invited = [], addresses, onSelect, disabled, action, onSend }: {
   selected: Owner[]; invited?: Owner[]; onSelect: (value: Owner[]) => void; disabled: boolean;
+  addresses: ReviewAddresses | null | undefined;
   action: string; onSend: (recipients: Owner[]) => void;
 }) {
-  const recipients = owners.filter(owner => selected.includes(owner) && !invited.includes(owner));
+  const recipients = owners.filter(owner => selected.includes(owner) && !invited.includes(owner) && addresses?.[owner]);
   const names = new Intl.ListFormat("en", { type: "conjunction" }).format(recipients.map(name => name === "Sanjin" ? "Sani" : name));
   return <fieldset className="owner-recipients" disabled={disabled}>
     <legend>Sign-off recipients</legend>
     <div>{owners.map(owner => {
       const alreadyInvited = invited.includes(owner);
-      return <label key={owner}><input type="checkbox" checked={recipients.includes(owner)} disabled={alreadyInvited}
+      const missingEmail = addresses && !addresses[owner];
+      return <label key={owner}><input type="checkbox" checked={recipients.includes(owner)} disabled={alreadyInvited || !!missingEmail}
         onChange={e => onSelect(e.target.checked ? [...recipients, owner] : recipients.filter(name => name !== owner))} />
-        {owner === "Sanjin" ? "Sani (Sanjin)" : owner}{alreadyInvited && <small>Already invited</small>}</label>;
+        {owner === "Sanjin" ? "Sani (Sanjin)" : owner}{alreadyInvited ? <small>Already invited</small> : missingEmail && <small>Email needed</small>}</label>;
     })}</div>
     <Button type="button" disabled={!recipients.length || disabled} onClick={() => onSend(recipients)}>{action} {names || "selected partners"}</Button>
   </fieldset>;
@@ -72,19 +74,19 @@ function PublishForm({ apiBase, dashboard, selectedPeriod }: { apiBase: string; 
       return <option value={p} key={p}>{monthLabel(p)}{review ? " · " + reviewStatus(review) : ""}</option>;
     })}</select></label></div>
     {list.data && !sameImport && canPublishPeriod(dashboard, period) &&
-      <PartnerSelector selected={publishTo} onSelect={setPublishTo} disabled={busy || !contacts.data}
+      <PartnerSelector selected={publishTo} addresses={contacts.data} onSelect={setPublishTo} disabled={busy || !contacts.data}
         action={current ? "Publish revised report and email" : "Publish and email"}
         onSend={recipients => save("publish", { period, importId: dashboard.metadata.importId, expectedRevision: current?.revision ?? 0, recipients }, "Report published.")} />}
     {contacts.data === undefined && !contacts.error && <p role="status">Loading review settings…</p>}
     {contacts.data !== undefined && (editing || !contacts.data ? <form className="owner-contacts" onSubmit={e => { e.preventDefault(); void save("contacts", { addresses: addr }, "Review addresses saved."); }}>
-      {owners.map(owner => <label key={owner}>{owner}’s email<input type="email" required maxLength={254} value={addr[owner]} onChange={e => setAddresses({ ...addr, [owner]: e.target.value })} /></label>)}
+      {owners.map(owner => <label key={owner}>{owner}’s email<input type="email" required={owner !== "Ishan"} maxLength={254} value={addr[owner] ?? ""} onChange={e => setAddresses({ ...addr, [owner]: e.target.value })} /></label>)}
       <Button disabled={busy} type="submit">Save addresses</Button>{editing && <Button variant="outline" type="button" onClick={() => { setEditing(false); setAddresses(null); }}>Cancel</Button>}</form>
       : <button className="owner-link" onClick={() => setEditing(true)}>Manage review email addresses</button>)}
     {shown && <section><div className="owner-heading"><label>Published version<select value={shown.id} onChange={e => setVersion(e.target.value)}>
       {versions.map(r => <option key={r.id} value={r.id}>Version {r.revision} · {new Date(r.publishedAt).toLocaleDateString()}</option>)}</select></label><ReviewStatus review={shown} /></div>
       <Signers review={shown} />
       {shown.current && !shown.priorConfirmation && shown.invitedOwners.length < owners.length &&
-        <PartnerSelector selected={followUp?.reviewId === shown.id ? followUp.recipients : []} invited={shown.invitedOwners}
+        <PartnerSelector selected={followUp?.reviewId === shown.id ? followUp.recipients : []} invited={shown.invitedOwners} addresses={contacts.data}
           onSelect={recipients => setFollowUp({ reviewId: shown.id, recipients })} disabled={busy || !contacts.data} action="Send sign-off to"
           onSend={recipients => save<Owner[]>("invite", { id: shown.id, recipients }, added =>
             added.length ? "Sign-off emails queued." : "The selected partners were already invited.")} />}

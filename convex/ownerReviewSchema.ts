@@ -1,8 +1,8 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
-export const owner = v.union(v.literal("Amin"), v.literal("Sanjin"), v.literal("Ben"));
-export const addresses = v.object({ Amin: v.string(), Sanjin: v.string(), Ben: v.string() });
+export const owner = v.union(v.literal("Amin"), v.literal("Sanjin"), v.literal("Ben"), v.literal("Ishan"));
+export const addresses = v.object({ Amin: v.string(), Sanjin: v.string(), Ben: v.string(), Ishan: v.optional(v.string()) });
 export const decisionState = v.union(v.literal("approved"), v.literal("changes"));
 export const mailState = v.union(v.literal("queued"), v.literal("sending"), v.literal("sent"), v.literal("failed"), v.literal("unconfirmed"));
 

@@ -43,20 +43,34 @@ export const contacts = query({
 });
 
 export const saveContacts = mutation({
-  args: { ...service, addresses }, returns: v.null(), handler: async (ctx, args) => {
+  args: { ...service, addresses: v.object({
+    Amin: v.optional(v.string()), Sanjin: v.optional(v.string()), Ben: v.optional(v.string()), Ishan: v.optional(v.string())
+  }) }, returns: v.null(), handler: async (ctx, args) => {
     authorize(args.serviceToken);
-    const next = { ...args.addresses };
-    for (const owner of owners) {
-      next[owner] = next[owner].trim().toLowerCase();
-      if (next[owner].length > 254 || !/^[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+$/.test(next[owner])) throw new ConvexError("Enter a valid email address for " + owner);
-    }
-    if (new Set(Object.values(next)).size !== owners.length) throw new ConvexError("Use a separate email address for each owner");
     const old = await ctx.db.query("ownerReviewContacts").unique();
+    const next = { Amin: "", Sanjin: "", Ben: "", ...old?.addresses, ...args.addresses };
+    for (const owner of owners) {
+      const email = next[owner]?.trim().toLowerCase();
+      if (owner === "Ishan" && !email) {
+        delete next.Ishan;
+        continue;
+      }
+      if (!email || email.length > 254 || !/^[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+$/.test(email)) throw new ConvexError("Enter a valid email address for " + owner);
+      next[owner] = email;
+    }
+    const emails = Object.values(next);
+    if (new Set(emails).size !== emails.length) throw new ConvexError("Use a separate email address for each owner");
     if (old) await ctx.db.patch(old._id, { addresses: next });
     else await ctx.db.insert("ownerReviewContacts", { addresses: next });
     return null;
   }
 });
+
+function recipientEmail(contacts: Doc<"ownerReviewContacts"> | null, owner: Owner) {
+  const email = contacts?.addresses[owner];
+  if (!email) throw new ConvexError("Save an email address for " + owner + " before sending.");
+  return email;
+}
 
 function latestWorkbook(ctx: QueryCtx) {
   return ctx.db.query("managementReportImports").withIndex("by_status_reporting_through_imported_at",
@@ -94,9 +108,8 @@ async function queueInvitations(ctx: MutationCtx, id: Id<"ownerReviews">, mail: 
   const added = owners.filter(name => recipients.includes(name) && !mail.some(item => item.owner === name));
   if (!added.length) return added;
   const contacts = await ctx.db.query("ownerReviewContacts").unique();
-  if (!contacts) throw new ConvexError("Save an email address for each partner before sending.");
   const updatedAt = Date.now();
-  const invitations = added.map(owner => ({ owner, email: contacts.addresses[owner], state: "queued" as const, attempt: 1, updatedAt, error: "" }));
+  const invitations = added.map(owner => ({ owner, email: recipientEmail(contacts, owner), state: "queued" as const, attempt: 1, updatedAt, error: "" }));
   await ctx.db.patch(id, { mail: [...mail, ...invitations] });
   for (const owner of added) await ctx.scheduler.runAfter(0, internal.ownerReviewMail.deliver, { id, owner, attempt: 1 });
   return added;
@@ -210,9 +223,9 @@ export const retryEmail = mutation({
     const item = row.mail.find(m => m.owner === args.owner);
     if (!item || (item.state !== "failed" && item.state !== "unconfirmed")) return null;
     const contacts = await ctx.db.query("ownerReviewContacts").unique();
-    if (!contacts) throw new ConvexError("Save all three email addresses first.");
+    const email = recipientEmail(contacts, args.owner);
     const attempt = item.attempt + 1;
-    await ctx.db.patch(row._id, { mail: row.mail.map(m => m.owner === args.owner ? { ...m, state: "queued", error: "", attempt, updatedAt: Date.now(), email: contacts.addresses[args.owner] } : m) });
+    await ctx.db.patch(row._id, { mail: row.mail.map(m => m.owner === args.owner ? { ...m, state: "queued", error: "", attempt, updatedAt: Date.now(), email } : m) });
     await ctx.scheduler.runAfter(0, internal.ownerReviewMail.deliver, { id: row._id, owner: args.owner, attempt });
     return null;
   }
