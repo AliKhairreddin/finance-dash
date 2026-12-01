@@ -79,7 +79,7 @@ export function topUpTransition(status: TopUpStatus, action: "approve" | "adjust
   if (action === "adjust" && status === "pending") return "pending";
   throw new Error("This request has changed. Refresh before acting.");
 }
-export function topUpMessage(r: TopUpRequest, invoiceUrl: string): string {
+export function topUpSummary(r: TopUpRequest, invoiceUrl: string): string {
   const money = (n: number, c = r.currency) => formatTopUpAmount(n, c);
   const footer = [
     `📅 ${new Date(r.createdAt).toLocaleString("en-US", { timeZone: "America/Toronto" })}`,
@@ -91,7 +91,7 @@ export function topUpMessage(r: TopUpRequest, invoiceUrl: string): string {
   if (isCryptoTopUp(r.currency)) return [`🛒 ${r.events?.at(-1)?.action === "restored" ? "Restored" : r.status === "pending" ? "New" : r.status === "approved" ? "Approved" : r.status === "rejected" ? "Rejected" : "Paid"} Purchase Request #${r.number}`, "",
     `${r.priority === "Urgent" ? "🔴 URGENT" : "🟢 NORMAL"}`, "",
     `🏢 Recipient: ${r.companyName}`, `👥 ${r.team} → ${r.member}`, "", `💰 Amount: ${money(r.amount)}`, ...(r.network ? [`🌐 Network: ${r.network}`] : []), `👛 Wallet: ${r.walletAddress}`, "",
-    ...(r.documentId ? [`📎 View Invoice: ${invoiceUrl}`, ""] : []), ...(r.notes ? [`📝 Notes: ${r.notes}`, ""] : []),
+    ...(r.documentId ? [`📎 View Invoice: ${invoiceUrl}`, ""] : []),
     ...footer].join("\n");
   return [`💸 ${r.events?.at(-1)?.action === "restored" ? "Restored Topup Request" : r.status === "pending" ? "New Topup Request" : r.status === "approved" ? "Approved Topup Request" : r.status === "rejected" ? "Rejected Topup Request" : "Paid Topup Request"} #${r.number}`, "",
     `${r.priority === "Urgent" ? "🔴 URGENT" : "🟢 NORMAL"} | 🏦 ${r.entity === "dn" ? "Digital Nudge OU" : "LoveMeDo BV"}`, "",

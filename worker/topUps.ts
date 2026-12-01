@@ -2,7 +2,7 @@ import { ConvexHttpClient } from "convex/browser";
 import { ConvexError } from "convex/values";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
-import { validateTopUpInput, validateTopUpAmount, formatTopUpAmount, topUpAmountDecimals, isCryptoTopUp, topUpMessage, type TopUpRequest } from "../shared/topUps";
+import { validateTopUpInput, validateTopUpAmount, formatTopUpAmount, topUpAmountDecimals, isCryptoTopUp, topUpSummary, type TopUpRequest } from "../shared/topUps";
 import { boundedBytes, ingestDocument, secureHeaderMatches } from "./documentIntake";
 import { documentMaximumBytes } from "../shared/financialDocuments";
 import { getDashboardSession } from "./auth";
@@ -134,6 +134,27 @@ async function sendWagnerPaidNotice(env: WorkerEnv, convex: ConvexHttpClient, r:
   const { messageId } = await postWagnerNotice(env, text);
   await convex.mutation(api.topUps.saveWagnerMessage, { ...auth(env), id: r._id, version: r.version, messageId });
 }
+function escapeHtml(value: string) {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function appendRequestNotes(card: string, r: TopUpRequest, appUrl: string) {
+  if (!r.notes) return card;
+  const prefix = "\n\n📝 Notes: ";
+  // Telegram applies its 4096-character limit after parsing markup and entities.
+  const visibleText = card.replace(/<[^>]+>/g, "").replace(/&(?:amp|lt|gt);/g, "_");
+  const available = 4096 - Array.from(visibleText + prefix).length;
+  const note = Array.from(r.notes);
+  if (note.length <= available) return card + prefix + escapeHtml(r.notes);
+  const label = "Read full note";
+  const ending = "… ";
+  const preview = note.slice(0, Math.max(0, available - ending.length - label.length)).join("");
+  const url = new URL("/", appUrl);
+  url.searchParams.set("page", "top-ups");
+  url.searchParams.set("topUpRequest", r._id);
+  return card + prefix + escapeHtml(preview) + ending + `<a href="${escapeHtml(url.href)}">${label}</a>`;
+}
+
 async function updateTopUpCard(env: WorkerEnv, convex: ConvexHttpClient, r: Doc<"topUpRequests">) {
   const { _id: id, version } = r;
   if (!group(env)) throw new Error("Top-up Telegram group is not configured");
@@ -150,13 +171,14 @@ async function updateTopUpCard(env: WorkerEnv, convex: ConvexHttpClient, r: Doc<
     : `\nPayment contact: <a href="tg://user?id=${person.chatId}">@AliMUser</a>`;
   const link = r.documentId ? await invoiceLink(env, id) : "";
   const buttons = topUpButtons(r);
-  const escape = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const escaped = escape(topUpMessage(r, link));
+  const escaped = escapeHtml(topUpSummary(r, link));
   const adjustment = r.status === "pending" && r.adjustPromptId && (r.adjustExpiresAt ?? 0) > Date.now()
-    ? `\n\n✏️ <a href="tg://user?id=${r.adjustUserId}">Adjusting amount</a>: reply to this request with the new amount in ${r.currency} within 10 minutes.${r.adjustError ? `\n${escape(r.adjustError)}` : ""}` : "";
+    ? `\n\n✏️ <a href="tg://user?id=${r.adjustUserId}">Adjusting amount</a>: reply to this request with the new amount in ${r.currency} within 10 minutes.${r.adjustError ? `\n${escapeHtml(r.adjustError)}` : ""}` : "";
   const draft = r.status === "approved" && !isCryptoTopUp(r.currency) && r.draftStatus !== "not_applicable"
-    ? `\n\n🏦 Revolut draft: ${r.draftStatus === "created" ? "Ready in Transfers → Drafts" : r.draftStatus === "needs_review" ? "Needs review" : r.draftStatus.replaceAll("_", " ")}${r.draftError ? `\n${escape(r.draftError)}` : ""}${r.draftWarning ? `\n⚠️ ${escape(r.draftWarning)}` : ""}` : "";
-  const payload = { chat_id: group(env), text: `${escaped.replace(/📎 View Invoice: [^\n]+/, `📎 <a href="${link.replace(/&/g, "&amp;")}">View Invoice (${r.contentType === "application/pdf" ? "pdf link" : "file link"})</a>`)}${mention}${draft}${adjustment}`, parse_mode: "HTML", link_preview_options: { is_disabled: true }, reply_markup: { inline_keyboard: buttons } };
+    ? `\n\n🏦 Revolut draft: ${r.draftStatus === "created" ? "Ready in Transfers → Drafts" : r.draftStatus === "needs_review" ? "Needs review" : r.draftStatus.replaceAll("_", " ")}${r.draftError ? `\n${escapeHtml(r.draftError)}` : ""}${r.draftWarning ? `\n⚠️ ${escapeHtml(r.draftWarning)}` : ""}` : "";
+  const summary = link ? escaped.replace(`📎 View Invoice: ${escapeHtml(link)}`, `📎 <a href="${escapeHtml(link)}">View Invoice (${r.contentType === "application/pdf" ? "pdf link" : "file link"})</a>`) : escaped;
+  const text = appendRequestNotes(summary + mention + draft + adjustment, r, env.PUBLIC_APP_URL);
+  const payload = { chat_id: group(env), text, parse_mode: "HTML", link_preview_options: { is_disabled: true }, reply_markup: { inline_keyboard: buttons } };
   let messageId = r.telegramMessageId;
   if (messageId) await telegramApi(env, "editMessageText", { ...payload, message_id: messageId });
   else {

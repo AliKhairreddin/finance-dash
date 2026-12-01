@@ -218,7 +218,7 @@ test("all approvers still reject stale request buttons", async () => {
 test("notifications use real ID mentions, expiring invoice links and stage-specific buttons", async () => {
   await mocked(async calls => { await sendTopUpNotification(env, id as never, 1); const sent = calls.find(c => c.path === "editMessageText")!.body;
     assert.equal(sent.chat_id, "-5336756761"); assert.match(sent.text, /For approval: <a href="tg:\/\/user\?id=333">@AminGhossein<\/a>/); assert.match(sent.text, /expires=\d+&amp;token=[a-f0-9]{64}/); assert.match(sent.text, /View Invoice \(pdf link\)/);
-    assert.doesNotMatch(sent.text, /Approved by|Payment contact/);
+    assert.doesNotMatch(sent.text, /Approved by|Payment contact|📝 Notes:/);
     assert.deepEqual(sent.reply_markup.inline_keyboard[0].map((b: any) => b.text), ["Approve", "Adjust amount", "Reject"]);
   });
   await mocked(async calls => {
@@ -228,6 +228,35 @@ test("notifications use real ID mentions, expiring invoice links and stage-speci
     assert.equal(sent.reply_markup.inline_keyboard[0][0].text, "Paid");
   }, { ...pending, version: 2, status: "approved", approvedBy: "Amin" });
 });
+test("new and updated request cards show the submitted note as plain multiline text", async () => {
+  const notes = "Please split A & B.\nKeep <invoice> attached.";
+  for (const currency of ["USD", "USDC"]) {
+    for (const telegramMessageId of [undefined, 7]) {
+      await mocked(async calls => {
+        await sendTopUpNotification(env, id as never, 1);
+        const method = telegramMessageId ? "editMessageText" : "sendMessage";
+        const card = calls.find(call => call.path === method)!.body;
+        assert.equal(card.parse_mode, "HTML");
+        assert.match(card.text, /📝 Notes: Please split A &amp; B\.\nKeep &lt;invoice&gt; attached\./);
+        assert.equal(card.text.split("📝 Notes:").length, 2);
+      }, { ...pending, currency, notes, telegramMessageId });
+    }
+  }
+});
+
+test("a maximum-length note fits the Telegram card and links to the full request", async () => {
+  await mocked(async calls => {
+    await sendTopUpNotification(env, id as never, 1);
+    const card = calls.find(call => call.path === "editMessageText")!.body;
+    assert.match(card.text, /📝 Notes: (&amp;😀)+/);
+    assert.ok(card.text.includes(`<a href="https://finance.test/?page=top-ups&amp;topUpRequest=${id}">Read full note</a>`));
+    const visible = card.text.replace(/<[^>]+>/g, "").replaceAll("&amp;", "&");
+    assert.equal(Array.from(visible).length, 4096);
+    assert.equal(card.reply_markup.inline_keyboard[0][0].text, "Paid");
+    assert.match(visible, /Approved by Amin/);
+  }, { ...pending, status: "approved", approvedBy: "Amin", draftStatus: "needs_review", notes: "&😀".repeat(300) + "&".repeat(3100) });
+});
+
 test("paid purchase cards keep the original approver and escape their Telegram display name", async () => {
   await mocked(async calls => {
     await sendTopUpNotification(env, id as never, 3);
