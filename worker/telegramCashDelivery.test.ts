@@ -74,7 +74,10 @@ test("a scheduled cash retry copies the saved amounts even when the newly built 
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test("disabled Slash balance and rejection deliveries cannot send queued reports", async () => {
- const state=new TelegramOtpState({storage:{async get(){throw new Error("Should not read queued reports")}}} as unknown as DurableObjectState,{SLASH_SPEND_NOTIFICATIONS_ENABLED:"false"} as WorkerEnv);
- for(const kind of ["daily-slash","daily-slash-rejected-cards"] as const)assert.equal(await state.deliverCashReport("2026-11-09","Ali","saved message",kind),false);
+test("disabled Slash notifications suppress queued balance, cashback and rejection reports", async () => {
+  const storage = { async get() { throw new Error("Should not read queued reports"); } };
+  const state = new TelegramOtpState({ storage } as unknown as DurableObjectState, { SLASH_SPEND_NOTIFICATIONS_ENABLED: "false" } as WorkerEnv);
+  for (const kind of ["daily-slash", "daily-slash-cashback", "daily-slash-rejected-cards"] as const) {
+    assert.equal(await state.deliverCashReport("2026-11-09", "Ali", "saved message", kind), false);
+  }
 });

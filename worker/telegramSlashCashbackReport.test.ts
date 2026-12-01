@@ -19,6 +19,7 @@ const purchase: SlashTransaction = {
 };
 const env = {
   SLASH_BASE_URL: "https://api.slash.test", SLASH_API_KEY: "test-key", SLASH_LEGAL_ENTITY_ID: "test-entity",
+  SLASH_VIRTUAL_ACCOUNT_ALERT_NAMES: "Primary", SLASH_VIRTUAL_ACCOUNT_ALERT_THRESHOLD_USD: "10000", SLASH_VIRTUAL_ACCOUNT_ALERT_RECIPIENTS: "Ali,Ali M",
   TELEGRAM_AUTH_USERS_JSON: JSON.stringify({ Ali: "111", "Ali M": "222", Amin: "333", Ben: "444" }),
   TELEGRAM_COMMAND_ADMIN_USERS: "Ali,Ali M", TELEGRAM_COMMAND_READ_ONLY_USERS: "Amin,Ben",
   TELEGRAM_CASH_REPORT_RECIPIENTS: "Ali,Ali M", TELEGRAM_SLASH_REPORT_RECIPIENTS: "Amin,Ali,Ali M",
@@ -245,16 +246,33 @@ test("daily delivery retries only unfinished recipients and stays isolated from 
   assert.equal(builds, completedBuilds);
 });
 
-test("minute cron dispatches the cashback report and repeats neither recipient on its next tick", async () => {
+test("minute cron skips cashback reads and deliveries when Slash notifications are disabled", async () => {
+  const harness = deliveryHarness();
+  const requests: string[] = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = sourceFetcher(requests);
+  try {
+    const deliveryEnv = { ...env, SLASH_SPEND_NOTIFICATIONS_ENABLED: "false", TELEGRAM_OTP_STATE: harness.binding };
+    await withTrackerSchedulerFixture(deliveryEnv, async trackerEnv => {
+      for (const scheduledTime of [asOf, asOf + 60_000]) {
+        await worker.scheduled({ scheduledTime, cron: "* * * * *", noRetry() {} }, trackerEnv as never);
+      }
+    });
+    assert.deepEqual(requests, []);
+    assert.deepEqual(harness.deliveries, []);
+  } finally { globalThis.fetch = original; }
+});
+
+test("minute cron dispatches the enabled cashback report and repeats neither recipient on its next tick", async () => {
   const harness = deliveryHarness();
   const original = globalThis.fetch;
   const requests: string[] = [];
-  const deliveryEnv = { ...env, TELEGRAM_OTP_STATE: {
+  const deliveryEnv = { ...env, SLASH_SPEND_NOTIFICATIONS_ENABLED: "true", TELEGRAM_OTP_STATE: {
     getByName(name: string) {
       const stub = harness.binding.getByName(name);
       return (name.startsWith("telegram-slash-report:") || name.startsWith("telegram-slash-rejected-cards-report:")) ? { ...stub, async isCashReportDelivered() { return true; } } : stub;
     }
-  }, SLASH_VIRTUAL_ACCOUNT_ALERT_NAMES: "Primary", SLASH_VIRTUAL_ACCOUNT_ALERT_THRESHOLD_USD: "10000", SLASH_VIRTUAL_ACCOUNT_ALERT_RECIPIENTS: "Ali,Ali M" };
+  } };
   globalThis.fetch = sourceFetcher(requests);
   try {
     await withTrackerSchedulerFixture(deliveryEnv, async trackerEnv => { for (const time of [asOf, asOf + 60_000]) await worker.scheduled({ scheduledTime: time, cron: "* * * * *", noRetry() {} }, trackerEnv as never); });

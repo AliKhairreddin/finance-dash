@@ -9382,7 +9382,7 @@ export default {
         failures.push(error);
       }
       try {
-        await sendTelegramCashReportIfDue(env, controller.scheduledTime,
+        if (env.SLASH_SPEND_NOTIFICATIONS_ENABLED === "true") await sendTelegramCashReportIfDue(env, controller.scheduledTime,
           () => getTelegramSlashCashbackReport(env, controller.scheduledTime), "daily-slash-cashback");
       } catch (error) {
         console.error(JSON.stringify({ event: "telegram_slash_cashback_report_failed", scheduledTime: controller.scheduledTime, error: error instanceof Error ? error.message : String(error) }));
