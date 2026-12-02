@@ -176,11 +176,12 @@ export function WagnerSpendView({ apiBase, teamPicker }: { apiBase: string; team
                 </NativeSelect>
               </label>)}
             </FilterFieldGroup>
+            <ActiveFilterBar filters={filters} onClearAll={() => wagnerFilters.forEach(filter => filterStates[filter][1](""))} />
           </FilterPopover>
           <Button className="icon-button" aria-label="Export Wagner spend CSV" title="Export Wagner spend CSV" disabled={!data || rows.length === 0} onClick={exportCsv} type="button"><Download size={15} /></Button>
         </div>
       </div>
-      <ActiveFilterBar filters={filters} onClearAll={() => wagnerFilters.forEach(filter => filterStates[filter][1](""))} resultLabel={`${rows.length} Wagner spend rows`} />
+      <span className="screen-reader-only" role="status">{rows.length} Wagner spend rows</span>
       {isLoading ? <div className="media-spend-loading" role="status"><Loader2 className="spin" size={22} /><span>Loading Wagner spend</span></div>
         : error && !data ? <div className="empty-state"><CircleAlert size={22} /><strong>Wagner spend is unavailable</strong><Button className="secondary-button" onClick={() => setRefresh(value => value + 1)}>Retry</Button></div>
         : rows.length === 0 ? <div className="empty-state"><Database size={22} /><strong>No Wagner spend for this period and filters</strong></div>

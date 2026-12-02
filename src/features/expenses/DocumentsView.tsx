@@ -238,7 +238,7 @@ export function DocumentsView({ apiBase }: { apiBase: string }) {
           <NativeSelectOption value="invoice">Invoices</NativeSelectOption>
           {(view.unclassified > 0 || kind === "unknown") && <NativeSelectOption value="unknown">Unclassified ({view.unclassified})</NativeSelectOption>}
         </NativeSelect>
-        <ResponsiveToolbarGroup filters label="Document filters" compactBelow={1250} activeCount={[entity !== "all", fileView !== "grouped", month !== "all", status !== "all"].filter(Boolean).length}>
+        <ResponsiveToolbarGroup filters label="Document filters" compactBelow={1450} activeCount={[entity !== "all", fileView !== "grouped", month !== "all", status !== "all"].filter(Boolean).length}>
           <NativeSelect aria-label="Document company" value={entity} onValueChange={value => { setEntity(value as DocumentCompany); setMonth("all"); }}>
             <NativeSelectOption value="all">All companies</NativeSelectOption><NativeSelectOption value="dn">Digital Nudge</NativeSelectOption><NativeSelectOption value="lmd">Love Me Do</NativeSelectOption><NativeSelectOption value="unassigned">Unassigned</NativeSelectOption>
           </NativeSelect>
@@ -254,7 +254,7 @@ export function DocumentsView({ apiBase }: { apiBase: string }) {
           <NativeSelect aria-label="Filter processing status" value={status} onValueChange={setStatus}><NativeSelectOption value="all">All statuses</NativeSelectOption>{Object.entries(labels).map(([key, label]) => <NativeSelectOption key={key} value={key}>{label}</NativeSelectOption>)}</NativeSelect>
         </ResponsiveToolbarGroup>
         <div className="document-library-actions">
-          <ResponsiveToolbarGroup label="Document actions" compactBelow={1450}>
+          <ResponsiveToolbarGroup label="Document actions" compactBelow={2250}>
             <Button variant="outline" className="secondary-button" disabled={!rows.length || loading || busy} onClick={selectAll}>{allSelected ? "Deselect all" : "Select all"}</Button>
             <Button variant="outline" className="secondary-button document-download" disabled={!selected.length || busy} onClick={() => void downloadSelected()}>{download ? <Loader2 size={15} className="spin" /> : <Download size={15} />}{download ? `${download.completed} / ${download.total}` : "Download ZIP"}</Button>
             {selected.length > 0 && (fileView === "trash"

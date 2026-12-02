@@ -900,8 +900,8 @@ function CognitiveSpendView({
 
       <section className="panel media-spend-panel">
         <div className="media-spend-toolbar">
-          <MediaSpendDataStatus data={data} isLoading={isLoading} isSyncing={isSyncing} onReimport={() => void syncSelectedPeriod()} />
-          <div className="media-spend-toolbar-controls">
+          <div className="media-spend-status-and-views">
+            <MediaSpendDataStatus data={data} isLoading={isLoading} isSyncing={isSyncing} onReimport={() => void syncSelectedPeriod()} />
             <div className="segmented-control bank-activity-view-toggle media-spend-view-toggle" aria-label="Media spend view">
               <button
                 aria-label="Ad accounts"
@@ -937,6 +937,8 @@ function CognitiveSpendView({
                 <span>Provider view</span>
               </button>
             </div>
+          </div>
+          <div className="media-spend-toolbar-controls">
             <ToolbarSearchField
               ariaLabel="Search media spend"
               onChange={setSearch}

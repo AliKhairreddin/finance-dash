@@ -64,7 +64,7 @@
   flex: 1 1 9rem;
   max-width: 14rem;
 }
-.document-library-toolbar > .searchable-select { max-width: 11rem; }
+.document-library-toolbar > .searchable-select { flex-basis: 7.75rem; max-width: 11rem; }
 .compact-toolbar-options .contracts-inbox { flex-wrap: wrap; margin: 0; }
 .compact-toolbar-options .contracts-inbox a { overflow-wrap: anywhere; }
 
@@ -93,6 +93,10 @@
 }
 .tracker-header-actions { white-space: nowrap; }
 
+.media-spend-status-and-views { display: flex; align-items: center; gap: 8px; }
+@media (min-width: 901px) {
+  .media-spend-page-header { align-items: center; }
+}
 .media-spend-header-actions .media-team-picker {
   width: 8rem;
   flex: 0 1 8rem;
@@ -139,12 +143,14 @@
   .management-list-toolbar > label { max-width: none; }
   .management-list-toolbar .management-report-source-badge { justify-self: end; }
   .media-spend-panel .media-spend-toolbar { display: flex; flex-flow: row wrap; align-items: center; gap: 6px; }
-  .media-spend-toolbar .media-spend-toolbar-controls { display: contents; }
+  .media-spend-toolbar .media-spend-toolbar-controls,
+  .media-spend-status-and-views { display: contents; }
   .media-spend-toolbar .toolbar-search-field { width: auto; flex: 1 1 6rem; min-width: 5rem; }
   .media-spend-view-toggle button span { display: none; }
   .media-spend-toolbar .toolbar-popover-trigger { min-width: 36px; padding-inline: 7px; }
   .media-spend-toolbar .toolbar-popover-trigger > span:not(.toolbar-filter-count) { display: none; }
-  .media-spend-toolbar .wagner-breakdown-select { flex: 1 1 8rem; width: auto; }
+  .media-spend-toolbar .wagner-breakdown-select { flex: 1 1 8rem; min-width: 0; width: auto; }
+  .wagner-breakdown-select .searchable-select { flex: 1; min-width: 0; width: auto; }
   .panel-header .unified-bank-toolbar,
   .panel-header .reconciliation-toolbar {
     display: grid;
@@ -294,6 +300,14 @@
 }
 
 @media (max-width: 480px) {
+  .media-spend-toolbar .media-spend-status-and-views {
+    display: flex;
+    flex: 1 0 100%;
+    gap: 6px;
+  }
+  .media-spend-status-and-views .media-spend-data-state { flex: 1; min-width: 0; gap: 2px; }
+  .media-spend-status-and-views .media-spend-view-toggle { flex: none; }
+  .media-spend-status-and-views + .media-spend-toolbar-controls .toolbar-search-field { flex-basis: 5rem; }
   .redtrack-page .media-spend-header-actions > button:not(.bank-date-range-trigger) {
     flex: 0 0 36px;
     min-width: 36px;

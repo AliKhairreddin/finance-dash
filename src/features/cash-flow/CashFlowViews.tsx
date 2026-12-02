@@ -737,7 +737,7 @@ function LegacyOpenInvoicesView({
         {viewPicker}
         <div className="open-items-filters"><ToolbarSearchField ariaLabel="Search open invoices and receivables" placeholder="Search open items" value={query} onChange={setQuery} /><NativeSelect aria-label="Filter open invoices by bank match" value={matchFilter} onValueChange={value => setMatchFilter(value as typeof matchFilter)}><NativeSelectOption value="all">All bank matches</NativeSelectOption><NativeSelectOption value="matched">Matched</NativeSelectOption><NativeSelectOption value="unmatched">Unmatched</NativeSelectOption></NativeSelect></div>
         <div className="open-items-actions">
-          <ResponsiveToolbarGroup label="Open invoice actions" compactBelow={1220}>
+          <ResponsiveToolbarGroup label="Open invoice actions" activeCount={selectedRows.length} compactBelow={1660}>
             <Button className="icon-text-button" type="button" disabled={!visibleRows.length} onClick={exportRows}><Download size={15} /> {selectedRows.length ? `Export selected (${selectedRows.length})` : "Export all"}</Button>
             <Button className="icon-text-button destructive-icon-button" type="button" disabled={!selectedRows.length || Boolean(deletionReason) || selectedRows.length > 200} onClick={() => setDeleteRows(selectedRows)}><Trash2 size={15} /> Delete selected{selectedRows.length ? ` (${selectedRows.length})` : ""}</Button>
             {deletionReason && <InfoPopover label="Why these items cannot be deleted">{deletionReason}</InfoPopover>}
