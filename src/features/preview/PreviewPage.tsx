@@ -1,8 +1,8 @@
 import { ArrowRight, BookOpen, ChartNoAxesColumn, Landmark } from "lucide-react";
 import { InfoPopover } from "@/components/ui/finance-visuals";
-import { previewLoginNames } from "../../../shared/dashboardAccess";
+import { previewTargets } from "../../../shared/dashboardAccess";
 
-const loginDetails = {
+const previewDetails = {
   Meet: { scope: "Banks, Documents, Analytics, and Management", Icon: Landmark },
   Hetarth: { scope: "Media spend and Provider funds", Icon: ChartNoAxesColumn }
 };
@@ -10,8 +10,8 @@ const loginDetails = {
 const previews = [
   { name: "Amin", scope: "Partner balances and monthly reviews", Icon: BookOpen,
     href: "/?page=amin-preview" },
-  ...previewLoginNames.map(name => ({
-    name, ...loginDetails[name], href: "/preview/" + name.toLowerCase()
+  ...previewTargets.map(name => ({
+    name, ...previewDetails[name], href: "/preview/" + name.toLowerCase()
   }))
 ];
 

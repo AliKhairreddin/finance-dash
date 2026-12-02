@@ -146,10 +146,25 @@ test("workspace previews use the signed-in administrator's session for target-ro
     }
     assert.equal((await (await request("/api/session")).json() as { role: string }).role, "administrator");
   }
-  for (const subject of ["meet", "hetarth", "preview/meet", "statement-password:alaa:" + credential.salt]) {
+  for (const subject of ["meet", "hetarth", "statement-password:alaa:" + credential.salt]) {
     for (const path of ["/preview/meet", "/api/preview/hetarth/session"]) {
       assert.equal((await worker.fetch(await authenticatedRequest(origin + path, {}, subject), env)).status, 403);
     }
+  }
+  for (const slug of ["meet", "hetarth"]) {
+    const retired = "preview/" + slug;
+    for (const path of ["/api/session", "/api/preview/" + slug + "/session"]) {
+      assert.equal((await worker.fetch(await authenticatedRequest(origin + path, {}, retired), env)).status, 401);
+    }
+    const page = await worker.fetch(await authenticatedRequest(origin + "/preview/" + slug, {}, retired), env);
+    assert.equal(page.status, 303);
+    assert.match(page.headers.get("Location") ?? "", /^\/login\?/);
+  }
+  const previewMeet = await authenticatedRequest(origin + "/api/preview/meet/session", {}, "ali");
+  const reduced = await worker.fetch(previewMeet, { ...env, DASHBOARD_FINANCE_OPERATOR_USERS: "" });
+  assert.deepEqual(await reduced.json(), { username: "Meet", role: "transaction-reviewer" });
+  for (const change of [{ TELEGRAM_TRANSACTION_REVIEWER_USERS_JSON: undefined }, { DASHBOARD_ADMINISTRATOR_USERS: "Meet" }]) {
+    assert.equal((await worker.fetch(previewMeet, { ...env, ...change })).status, 403);
   }
   assert.equal((await worker.fetch(new Request(origin + "/api/preview/meet/session"), env)).status, 401);
   assert.equal((await worker.fetch(await authenticatedRequest(origin + "/api/preview/unknown/session", {}, "ali"), env)).status, 404);

@@ -7,11 +7,11 @@ export function isAliAdministratorName(username: string | undefined): boolean {
   return name === "ali" || name === "ali m";
 }
 
-export const previewLoginNames = ["Meet", "Hetarth"] as const;
+export const previewTargets = ["Meet", "Hetarth"] as const;
 
-export type PreviewTarget = typeof previewLoginNames[number];
+export type PreviewTarget = typeof previewTargets[number];
 export function previewTarget(slug: string): PreviewTarget | undefined {
-  return previewLoginNames.find(name => name.toLowerCase() === slug);
+  return previewTargets.find(name => name.toLowerCase() === slug);
 }
 
 export function canAccessPreviews(role: DashboardAccessRole, username: string | undefined): boolean {
