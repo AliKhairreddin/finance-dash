@@ -789,6 +789,7 @@ export interface TransactionPage {
   continueCursor: string | null;
   isDone: boolean;
   totalCount?: number;
+  sourcePeriod?: Pick<BankPeriodSourceMetrics, "moneyIn" | "moneyOut">;
   revolutPeriod?: Pick<BankPeriodSourceMetrics, "moneyIn" | "moneyOut">;
   coverage?: Array<{
     source: BankTransactionSource;

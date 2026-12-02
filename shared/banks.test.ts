@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bankSourceMatches, isBankSourceFilter, selectedBankSources, isActiveBalanceSource, bankSources } from "./banks";
+import { bankSourceOptions, matchesBankChoices, selectedBankChoices, toggleBankChoice, bankSourceMatches, isBankSourceFilter, selectedBankSources, isActiveBalanceSource, bankSources } from "./banks";
 import { readUrlState, writeUrlState } from "../src/lib/url-state";
 
 test("Wise remains selectable for bank history while excluded from active balances", () => {
@@ -26,5 +26,25 @@ test("bank selection accepts multiple sources, deduplicates, and restores from t
   for (const invalid of ["", "slash,", "slash,unknown", "all,wise"]) {
     assert.equal(isBankSourceFilter(invalid), false);
     assert.throws(() => selectedBankSources(invalid), /source is invalid/);
+  }
+});
+
+test("source choices keep entities tied to their bank and round-trip saved Amex accounts", () => {
+  const options = bankSourceOptions([{ source: "amex", id: "amex-one,two", name: "Amex •1003", currency: "EUR" }]);
+  const amex = options.find(option => option.label === "Amex · •1003 EUR")!.value;
+  const filter = toggleBankChoice(["revolut:lmd", "slash:mojo"], amex);
+  const url = writeUrlState("https://finance.example/", "allBankSource", filter, "all");
+  const choices = new Set(selectedBankChoices(readUrlState(url, "allBankSource", "all", { isValid: isBankSourceFilter })));
+  assert.deepEqual(selectedBankSources(filter), ["revolut", "slash", "amex"]);
+  assert.equal(matchesBankChoices(choices, { source: "revolut", revolutEntity: "lmd" }), true);
+  assert.equal(matchesBankChoices(choices, { source: "wise", wiseEntity: "lmd" }), false);
+  assert.equal(matchesBankChoices(choices, { source: "slash", slashEntity: "coveragepro" }), false);
+  assert.equal(matchesBankChoices(choices, { source: "amex", accountId: "amex-one,two" }), true);
+  assert.equal(matchesBankChoices(choices, { source: "amex", accountId: "amex-other" }), false);
+  assert.equal(toggleBankChoice(["slash", "revolut:dn"], "slash:mojo"), "revolut:dn,slash:mojo");
+  assert.equal(toggleBankChoice(["slash:mojo", "slash:coveragebird"], "slash"), "slash");
+  assert.equal(toggleBankChoice(["slash:mojo"], "slash:mojo"), "all");
+  for (const invalid of ["revolut:mojo", "slash:lmd", "flex:coveragepro", "amex:%xx", "mercury:"]) {
+    assert.equal(isBankSourceFilter(invalid), false);
   }
 });

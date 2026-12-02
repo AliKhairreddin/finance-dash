@@ -10,7 +10,7 @@ import { TopUpsView, useTopUpSummary } from "@/features/top-ups/TopUpsView";
 import { ManualBankTransactions } from "@/features/banking/ManualBankTransactions";
 import { isManualOnlyBankSource, manualBankSources, type ManualBankSource } from "../shared/manualBankTransactions";
 import { ContractsView } from "@/features/contracts/ContractsView";
-import { useAmexStatementAccounts } from "./features/banking/useAmexStatementAccounts";
+import { useAmexStatementAccounts, type StatementAccount } from "./features/banking/useAmexStatementAccounts";
 import { AmexStatementImport, LatestAmexStatement } from "./features/banking/AmexStatementImport";
 import { fetchAnalyticsRange, type AnalyticsResponse } from "../shared/analyticsRequest";
 import { claimAutomaticHistoryRequests, waitForBankHistorySync } from "../shared/bankHistorySync";
@@ -112,6 +112,7 @@ import type {
   CurrencyTotals,
   DataSource,
   DashboardSession,
+  AccountBalance,
   DashboardSnapshot,
   DeleteInvoicesPayload,
   DraftRevenueRunPayload,
@@ -161,7 +162,7 @@ import type {
   BankCardGroupSummary,
   BankMerchantGroupSummary
 } from "../shared/bankMerchantGroups";
-import { type BankSource, bankSourceLabel, bankSources, isBankSource, isBankSourceFilter, selectedBankSources, bankSourceMatches, isActiveBalanceSource } from "../shared/banks";
+import { type BankSource, bankSourceLabel, bankSources, isBankSource, isBankSourceFilter, bankSourceOptions, selectedBankChoices, selectedBankSources, matchesBankChoices, bankSourceMatches, isActiveBalanceSource } from "../shared/banks";
 import { financeOperatingDate, shiftFinanceOperatingDate } from "../shared/operatingDate";
 import {
   isRequiredTransactionCategory,
@@ -252,6 +253,7 @@ type BankTransactionDateRange = {
   toDate: string;
 };
 type TransactionPageRequest = {
+  sourceFilter?: string;
   slashVirtualAccountId?: string;
   key: string;
   dateRange: BankTransactionDateRange;
@@ -274,6 +276,7 @@ type TransactionPageRequest = {
 };
 type BankPeriodActivityMetrics = Pick<BankPeriodSourceMetrics, "moneyIn" | "moneyOut">;
 type TransactionPageState = {
+  sourcePeriod?: BankPeriodActivityMetrics;
   revolutPeriod?: BankPeriodActivityMetrics;
   requestKey: string;
   transactions: Transaction[];
@@ -715,8 +718,8 @@ function App() {
   const [allBankSource, setAllBankSource] = useUrlState<string>("allBankSource", "all", {
     isValid: isBankSourceFilter
   });
-  const [mercuryEntityView] = useUrlState<MercuryEntityView>("mercuryEntity", "all", { allowedValues: mercuryEntityViews });
-  const [slashEntityView] = useUrlState<SlashEntityView>("slashEntity", "all", { allowedValues: slashEntityViews });
+  const [mercuryEntityView, resetMercuryEntityView] = useUrlState<MercuryEntityView>("mercuryEntity", "all", { allowedValues: mercuryEntityViews });
+  const [slashEntityView, resetSlashEntityView] = useUrlState<SlashEntityView>("slashEntity", "all", { allowedValues: slashEntityViews });
   const [revolutEntityView, setRevolutEntityView] = useUrlState<RevolutEntityView>("revolutEntity", "all", { allowedValues: revolutEntityViews });
   const [wiseEntityView, setWiseEntityView] = useUrlState<WiseEntityView>(
     "wiseEntity",
@@ -828,6 +831,7 @@ function App() {
     const selectedSources = effectiveBankTab === "all" ? selectedBankSources(allBankSource) : [effectiveBankTab];
     const source = selectedSources.length === 1 ? selectedSources[0] : undefined;
     const sources = selectedSources.length > 1 ? selectedSources : undefined;
+    const sourceFilter = effectiveBankTab === "all" && allBankSource.includes(":") ? allBankSource : undefined;
     const direction = bankDirection !== "all" ? bankDirection : undefined;
     const dateRange = effectiveBankTab === "all"
       ? allBankDateRange
@@ -838,9 +842,9 @@ function App() {
           : source === "slash"
             ? slashDateRange
             : allBankDateRange;
-    const mercuryEntity = !isTransactionReviewer && source === "mercury" && mercuryEntityView !== "all" ? mercuryEntityView : undefined;
-    const slashEntity = !isTransactionReviewer && source === "slash" && slashEntityView !== "all" ? slashEntityView : undefined;
-    const wiseEntity = !isTransactionReviewer && source === "wise" && wiseEntityView !== "all" ? wiseEntityView : undefined;
+    const mercuryEntity = !isTransactionReviewer && effectiveBankTab === "mercury" && mercuryEntityView !== "all" ? mercuryEntityView : undefined;
+    const slashEntity = !isTransactionReviewer && effectiveBankTab === "slash" && slashEntityView !== "all" ? slashEntityView : undefined;
+    const wiseEntity = !isTransactionReviewer && effectiveBankTab === "wise" && wiseEntityView !== "all" ? wiseEntityView : undefined;
     const accountId = bankAccountFilter === "all" ? undefined : bankAccountFilter;
     const slashVirtualAccountId = !isTransactionReviewer && source === "slash" && slashVirtualAccountFilter !== "all"
       ? slashVirtualAccountFilter
@@ -852,6 +856,7 @@ function App() {
     const groupKey = groupType ? bankGroupKey : undefined;
     const request = {
       dateRange,
+      ...(sourceFilter ? { sourceFilter } : {}),
       ...(source ? { source } : {}),
       ...(sources ? { sources } : {}),
       ...(direction ? { direction } : {}),
@@ -942,7 +947,7 @@ function App() {
     return request;
   }, []);
 
-  const bankPeriodRange = !isTransactionReviewer && activeTab === "banks" && bankTab !== "holdings" && bankTab !== "revolut"
+  const bankPeriodRange = !isTransactionReviewer && activeTab === "banks" && bankTab !== "holdings" && bankTab !== "revolut" && !transactionPageRequest?.sourceFilter
     ? transactionPageRequest?.dateRange ?? null
     : null;
   const bankPeriodRangeKey = bankPeriodRange ? analyticsSnapshotKey(bankPeriodRange) : null;
@@ -1101,6 +1106,7 @@ function App() {
     });
     if (request.source) query.set("source", request.source);
     if (request.sources) query.set("source", request.sources.join(","));
+    if (request.sourceFilter) query.set("source", request.sourceFilter);
     if (request.direction) query.set("direction", request.direction);
     if (request.revolutEntity) query.set("revolutEntity", request.revolutEntity);
     if (request.wiseEntity) query.set("wiseEntity", request.wiseEntity);
@@ -1198,6 +1204,7 @@ function App() {
       previousCursors: current.requestKey === request.key ? current.previousCursors : [],
       continueCursor: current.requestKey === request.key ? current.continueCursor : null,
       isDone: current.requestKey === request.key ? current.isDone : false,
+      sourcePeriod: current.requestKey === request.key ? current.sourcePeriod : undefined,
       revolutPeriod: current.requestKey === request.key ? current.revolutPeriod : undefined,
       totalCount: current.requestKey === request.key ? current.totalCount : undefined,
       isLoading: true,
@@ -1219,6 +1226,7 @@ function App() {
         continueCursor: page.continueCursor,
         isDone: page.isDone,
         totalCount: page.totalCount,
+        sourcePeriod: page.sourcePeriod,
         revolutPeriod: page.revolutPeriod,
         isLoading: false,
         error: null
@@ -2148,7 +2156,7 @@ function App() {
 
   function changeBankSourceSelection(value: string): void {
     const sources = selectedBankSources(value);
-    const nextBank = sources.length === 1 ? sources[0] : "all";
+    const nextBank = sources.length === 1 && !value.includes(":") ? sources[0] : "all";
     const period = transactionPageRequestRef.current?.dateRange;
     if (period) {
       if (nextBank === "wise") setWiseDateRange(period);
@@ -2156,6 +2164,10 @@ function App() {
       else if (nextBank === "slash") setSlashDateRange(period);
       else setAllBankDateRange(period);
     }
+    setWiseEntityView("all");
+    setRevolutEntityView("all");
+    resetMercuryEntityView("all");
+    resetSlashEntityView("all");
     setAllBankSource(value);
     setBankAccountFilter("all");
     clearBankGroupDrilldown();
@@ -2502,6 +2514,7 @@ function App() {
           onOpenAccountGroup={(group) => openBankActivityGroup("account", group.key, group.accountName)}
           revolutEntityView={revolutEntityView}
           setRevolutEntityView={setRevolutEntityView}
+          sourcePeriod={transactionPageIsCurrent ? transactionPageState.sourcePeriod : undefined}
           revolutPeriod={transactionPageIsCurrent ? transactionPageState.revolutPeriod : undefined}
           wiseEntityView={wiseEntityView}
           setWiseEntityView={setWiseEntityView}
@@ -3746,6 +3759,7 @@ function BanksView({
   onOpenAccountGroup,
   revolutEntityView,
   setRevolutEntityView,
+  sourcePeriod,
   revolutPeriod,
   wiseEntityView,
   setWiseEntityView,
@@ -3823,6 +3837,7 @@ function BanksView({
   onOpenAccountGroup: (group: BankCardGroupSummary) => void;
   revolutEntityView: RevolutEntityView;
   setRevolutEntityView: (entity: RevolutEntityView) => void;
+  sourcePeriod?: BankPeriodActivityMetrics;
   revolutPeriod?: BankPeriodActivityMetrics;
   wiseEntityView: WiseEntityView;
   setWiseEntityView: (entity: WiseEntityView) => void;
@@ -3890,6 +3905,11 @@ function BanksView({
   const [slashEntityView, setSlashEntityView] = useUrlState<SlashEntityView>("slashEntity", "all", { allowedValues: slashEntityViews });
   const [, setSlashVirtualAccount] = useSlashVirtualAccountFilter();
   const [bankDetailsOpen, setBankDetailsOpen] = useState(false);
+  const statementAccounts = useAmexStatementAccounts(true);
+  const sourceOptions = useMemo(() => bankSourceOptions([...dashboard.accounts, ...statementAccounts]), [dashboard.accounts, statementAccounts]);
+  const selectedChoices = useMemo(() => new Set(selectedBankChoices(allBankSource)), [allBankSource]);
+  const companySelection = activeBank === "all" && allBankSource.includes(":");
+  const choiceLabels = [...selectedChoices].map(key => sourceOptions.find(option => option.value === key)?.label ?? key);
 
   const accountsBySource = new Map<BankSource, DashboardSnapshot["accounts"]>();
   const statusBySource = new Map<BankSource, DashboardSnapshot["integrationStatus"][number]>();
@@ -3954,12 +3974,12 @@ function BanksView({
     : periodMetricsReady
       ? bankPeriodMetrics.wiseEntities.find((item) => item.wiseEntity === wiseEntityView) ?? null
       : null;
-  const periodMetricPlaceholder = activeBank === "revolut" ? (transactionLoadError ? "Unavailable" : "Calculating…") : bankPeriodMetricsError
+  const periodMetricPlaceholder = activeBank === "revolut" || companySelection ? (transactionLoadError ? "Unavailable" : "Calculating…") : bankPeriodMetricsError
     ? "Unavailable"
     : isLoadingBankPeriodMetrics || !bankPeriodMetrics
       ? "Calculating…"
       : "0";
-  const allTabPeriodActivity = periodMetricsReady
+  const allTabPeriodActivity = companySelection ? sourcePeriod ?? null : periodMetricsReady
     ? (
       bankPeriodMetrics.sources.filter((item) => bankSourceMatches(allBankSource, item.source))
     ).reduce<BankPeriodActivityMetrics>((total, activity) => ({
@@ -4023,7 +4043,9 @@ function BanksView({
     )
     : [];
   const revolutGroups = accountBalanceGroups(dashboard.accounts.filter(account => account.source === "revolut"), dashboard.fxRates);
-  const revolutCashMetrics = revolutEntities.filter(entity => activeBank !== "revolut" || revolutEntityView === "all" || entity === revolutEntityView).map(entity => {
+  const revolutCashMetrics = revolutEntities.filter(entity => companySelection
+    ? matchesBankChoices(selectedChoices, { source: "revolut", revolutEntity: entity })
+    : activeBank !== "revolut" || revolutEntityView === "all" || entity === revolutEntityView).map(entity => {
     const group = revolutGroups.find(group => group.id === `revolut-${entity}`);
     const issue = revolutBalanceIssue(dashboard.accounts, entity, Date.parse(dashboard.asOf));
     return {
@@ -4034,13 +4056,17 @@ function BanksView({
   });
   const mercuryBalanceAvailable = mercuryEntities.filter(entity => mercuryEntityView === "all" || entity.id === mercuryEntityView)
     .every(entity => detailAccounts.some(account => account.mercuryEntity === entity.id));
+  const bankEntityView = activeBank === "wise" ? wiseEntityView : activeBank === "revolut" ? revolutEntityView
+    : activeBank === "slash" ? slashEntityView : activeBank === "mercury" ? mercuryEntityView : "all";
+  const menuSelection = !activeSource ? (activeBank === "all" ? allBankSource : "all")
+    : bankEntityView === "all" ? activeBank : `${activeBank}:${bankEntityView}`;
   const activeBankLabel = activeSource
     ? activeSource.id === "revolut" && revolutEntityView !== "all" ? revolutLabel(revolutEntityView) : activeSource.id === "mercury" && mercuryEntityView !== "all" ? `Mercury · ${mercuryEntityLabel(mercuryEntityView)}` : activeSource.id === "slash" && slashEntityView !== "all" ? `Slash · ${slashEntityLabel(slashEntityView)}` : activeSource.id === "wise" && wiseEntityView !== "all"
       ? `Wise · ${wiseEntityShortLabel(wiseEntityView)}`
       : activeSource.label
     : activeBank === "holdings"
       ? "Cash & wallet holdings"
-      : isManualOnlyBankSource(activeBank) ? manualBankSources.find(source => source.id === activeBank)!.label : allBankSource === "all" ? "All bank activity" : selectedBankSources(allBankSource).map(bankSourceLabel).join(" + ");
+      : isManualOnlyBankSource(activeBank) ? manualBankSources.find(source => source.id === activeBank)!.label : allBankSource === "all" ? "All bank activity" : choiceLabels.length > 2 ? `${choiceLabels.length} sources` : choiceLabels.join(" + ");
 
   useEffect(() => {
     setBankDetailsOpen(false);
@@ -4129,9 +4155,10 @@ function BanksView({
             if (source.id === "revolut") return revolutCashMetrics.map(metric =>
               <SummaryTile key={metric.label} label={metric.label} value={metric.value} detail={metric.detail} />
             );
-            const accounts = accountsBySource.get(source.id) ?? [];
+            const visibleAccount = (account: AccountBalance) => !companySelection || matchesBankChoices(selectedChoices, { ...account, accountId: account.id });
+            const accounts = (accountsBySource.get(source.id) ?? []).filter(visibleAccount);
             const status = statusBySource.get(source.id);
-            const sourceSlashAccounts = source.id === "slash" ? slashAccounts : [];
+            const sourceSlashAccounts = source.id === "slash" ? slashAccounts.filter(visibleAccount) : [];
             const slashCreditAccounts = sourceSlashAccounts.filter((account) => account.slashAccountSubtype === "credit");
             const summaryAccounts = source.id === "slash"
               ? slashCreditAccounts.length > 0
@@ -4139,7 +4166,7 @@ function BanksView({
                 : sourceSlashAccounts.filter((account) => account.slashAccountSubtype === "cash")
               : source.id === "flex" ? accounts.filter(isLiquidAccountBalance) : accounts;
             const accountTotals = sumCurrencyTotals(summaryAccounts, (account) => account.balance);
-            const sourcePeriodActivity = periodSourceById.get(source.id);
+            const sourcePeriodActivity = companySelection ? undefined : periodSourceById.get(source.id);
             const periodTransactionCount = sourcePeriodActivity
               ? sourcePeriodActivity.moneyIn.transactionCount + sourcePeriodActivity.moneyOut.transactionCount
               : null;
@@ -4147,9 +4174,9 @@ function BanksView({
               <SummaryTile
                 key={source.id}
                 label={`${source.label} ${status?.mode ?? "partial"}${source.id === "slash" ? " · available credit" : ""}`}
-                value={summaryAccounts.length > 0 || (source.id === "slash" && status?.mode === "live")
+                value={summaryAccounts.length > 0 || (!companySelection && source.id === "slash" && status?.mode === "live")
                   ? formatUsdCurrencyTotal(accountTotals, dashboard.fxRates)
-                  : periodTransactionCount === null
+                  : companySelection ? "Balance unavailable" : periodTransactionCount === null
                     ? periodMetricPlaceholder
                     : `${periodTransactionCount} transactions`}
                 detail={status?.issue ?? (summaryAccounts.length > 0 ? nativeCurrencyBreakdown(accountTotals) : undefined)}
@@ -4287,7 +4314,7 @@ function BanksView({
                 ))}
               </NativeSelect>
             )}
-            <BankSourceDropdown activeBank={activeBank} sourceFilter={allBankSource} onChange={setAllBankSource} />
+            <BankSourceDropdown activeBank={activeBank} sourceFilter={menuSelection} options={sourceOptions} onChange={setAllBankSource} />
           </div>
         </div>
       </section>
@@ -4296,6 +4323,8 @@ function BanksView({
       {activeBank === "flex" && <details className="panel"><summary>Manual Flex entries</summary><ManualBankTransactions source="flex" /></details>}
       {activeBank === "all" && (
         <AllBankTransactionsView
+            statementAccounts={statementAccounts}
+            sourceOptions={sourceOptions}
             exportControl={exportControl}
             activityView={activityView}
             bankGroupType={bankGroupType}
@@ -4530,6 +4559,7 @@ function BanksView({
       )}
       {activeBank === "amex" && (
         <AmexView
+          statementAccounts={statementAccounts}
           exportControl={exportControl}
           activityView={activityView}
           bankGroupType={bankGroupType}
@@ -4665,6 +4695,7 @@ function BankSyncStatus({
 }
 
 type BankReconciliationViewProps = {
+  statementAccounts?: StatementAccount[];
   exportControl: ReactNode;
   activityView: BankActivityViewMode;
   setActivityView: (view: BankActivityViewMode) => void;
@@ -4723,6 +4754,7 @@ type BankReconciliationViewProps = {
 };
 
 function BankReconciliationView({
+  statementAccounts = [],
   exportControl,
   activityView,
   setActivityView,
@@ -4805,7 +4837,6 @@ function BankReconciliationView({
     : matchFilter === "all"
       ? "All transactions"
       : "Needs category";
-  const statementAccounts = useAmexStatementAccounts(source === "amex");
   const accountOptions = [...new Map([
     ...statementAccounts.map(account => [account.id, account] as const),
     ...dashboard.accounts.filter(account => account.source === source && (source !== "revolut" || revolutEntityView === "all" || account.revolutEntity === revolutEntityView) && (source !== "mercury" || mercuryEntityView === "all" || account.mercuryEntity === mercuryEntityView) && (source !== "slash" || slashEntityView === "all" || account.slashEntity === slashEntityView)).map(account => [account.id, { id: account.id, name: account.name }] as const),

@@ -1,4 +1,4 @@
-import { useAmexStatementAccounts } from "./useAmexStatementAccounts";
+import type { StatementAccount } from "./useAmexStatementAccounts";
 import { ArrowDownRight, ArrowUpRight, Check, ChevronLeft, ChevronRight, CircleAlert, Coins, Edit3, Link2, Loader2, Plus, RefreshCw, Trash2, Wallet, X } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
@@ -29,7 +29,7 @@ import type {
   BankCardGroupSummary,
   BankMerchantGroupSummary
 } from "../../../shared/bankMerchantGroups";
-import { bankSources, bankSourceMatches, selectedBankSources } from "../../../shared/banks";
+import { bankSources, bankSourceMatches, matchesBankChoices, selectedBankChoices, selectedBankSources, type BankSourceOption } from "../../../shared/banks";
 import { transactionBusinessCategory, transactionCategoryOptionsForDirection } from "../../../shared/categories";
 import {
   isInternalTransferTransaction,
@@ -79,6 +79,8 @@ function sourceLabel(source: DataSource): string {
 }
 
 export function AllBankTransactionsView({
+  sourceOptions,
+  statementAccounts,
   dashboard,
   providersById,
   rangeControls,
@@ -126,6 +128,8 @@ export function AllBankTransactionsView({
   onUpdateCategory,
   onMatchInvoice
 }: {
+  sourceOptions: BankSourceOption[];
+  statementAccounts: StatementAccount[];
   dashboard: DashboardSnapshot;
   providersById: Map<string, Provider>;
   rangeControls: ReactNode;
@@ -195,12 +199,13 @@ export function AllBankTransactionsView({
     () => new Map(dashboard.expenses.flatMap((expense) => expense.transactionId ? [[expense.transactionId, expense] as const] : [])),
     [dashboard.expenses]
   );
-  const statementAccounts = useAmexStatementAccounts(bankSourceMatches(source, "amex"));
+  const choices = useMemo(() => new Set(selectedBankChoices(source)), [source]);
   const accountOptions = useMemo(
-    () => [...dashboard.accounts.filter(account => account.revolutEntity !== "lmd"), ...statementAccounts]
+    () => [...dashboard.accounts.filter(account => account.revolutEntity !== "lmd" || source.includes(":")), ...statementAccounts]
       .filter((item) => bankSources.some((bankSource) => bankSource.id === item.source))
+      .filter(item => matchesBankChoices(choices, { ...item, accountId: item.id }))
       .sort((left, right) => sourceLabel(left.source).localeCompare(sourceLabel(right.source)) || left.name.localeCompare(right.name)),
-    [dashboard.accounts, statementAccounts]
+    [dashboard.accounts, statementAccounts, choices, source]
   );
   const virtualAccounts = useMemo(
     () => slashVirtualAccountOptions(dashboard.accounts),
@@ -264,10 +269,10 @@ export function AllBankTransactionsView({
       label: `${bankGroupType === "merchant" ? "Group" : bankGroupType === "card" ? "Card" : source === "slash" ? "Virtual account" : "Account"}: ${bankGroupLabel}`,
       onRemove: onClearBankGroup
     }] : []),
-    ...selectedBankSources(source).map(bank => ({
+    ...[...choices].map(bank => ({
       key: `source-${bank}`,
-      label: `Source: ${sourceLabel(bank)}`,
-      onRemove: () => setSource(selectedBankSources(source).filter(item => item !== bank).join(",") || "all")
+      label: `Source: ${sourceOptions.find(option => option.value === bank)?.label ?? bank}`,
+      onRemove: () => setSource([...choices].filter(item => item !== bank).join(",") || "all")
     })),
     ...(account === "all" ? [] : [{
       key: "account",
@@ -360,7 +365,6 @@ export function AllBankTransactionsView({
                   <NativeSelect aria-label="Filter bank transactions by account" value={account} onValueChange={setAccount}>
                     <NativeSelectOption value="all">All accounts</NativeSelectOption>
                     {accountOptions
-                      .filter((item) => bankSourceMatches(source, item.source))
                       .map((item) => (
                         <NativeSelectOption key={item.id} value={item.id}>
                           {selectedBankSources(source).length !== 1 ? `${sourceLabel(item.source)} · ${item.name}` : item.name}

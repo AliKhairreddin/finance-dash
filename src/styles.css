@@ -8207,7 +8207,9 @@ th.amount .sortable-table-heading {
 }
 
 .bank-navigation-menu {
-  min-width: 200px;
+  min-width: min(265px, calc(100vw - 16px));
+  max-height: min(70dvh, var(--available-height));
+  overflow-y: auto;
   padding: 4px;
 }
 
@@ -8216,6 +8218,14 @@ th.amount .sortable-table-heading {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+}
+
+.bank-source-group + .bank-source-group {
+  border-top: 1px solid var(--border);
+}
+
+.bank-navigation-option[data-company] {
+  padding-inline-start: 16px;
 }
 
 .bank-navigation-separator {

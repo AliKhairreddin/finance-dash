@@ -114,6 +114,46 @@ test("source search and sorting identify verified businesses and Amex accounts w
   assert.deepEqual(await ids("search=Amex+%E2%80%A21003"), ["g"]);
 });
 
+test("bank and company pairs scope pages, totals, groups and export before pagination", async t => {
+  const base = { ...rows[0], amount: 2, source: "revolut" as const };
+  storage(t, { transactions: [
+    { ...base, id: "dn", accountId: "account" }, { ...base, id: "unknown", accountId: "old" },
+    { ...base, id: "lmd-1", accountId: "lmd" }, { ...base, id: "mojo", source: "slash", slashEntity: "mojo" },
+    { ...base, id: "bird", source: "slash", slashEntity: "coveragebird" }
+  ] });
+  const query = `${period}&source=revolut:lmd,slash:mojo&sort=source&order=asc&limit=1`;
+  const first = await request("", query);
+  assert.equal(first.status, 200);
+  const page = await first.json() as TransactionPage;
+  assert.deepEqual(page.transactions.map(row => [row.id, row.revolutEntity, row.statementOnly]), [["lmd-1", "lmd", undefined]]);
+  assert.equal(page.totalCount, 2);
+  assert.deepEqual(page.sourcePeriod?.moneyOut.volume, { USD: 4 });
+  const second = await (await request("", `${query}&cursor=${page.continueCursor}`)).json() as TransactionPage;
+  assert.deepEqual(second.transactions.map(row => row.id), ["mojo"]);
+  assert.equal((await (await request("/summary", query)).json() as { transactionCount: number }).transactionCount, 2);
+  assert.deepEqual(((await (await request("/export", query)).json() as TransactionPage).transactions).map(row => row.id), ["lmd-1", "mojo"]);
+  const dn = await (await request("", `${period}&source=revolut:dn`)).json() as TransactionPage;
+  assert.deepEqual(dn.transactions.map(row => row.id), ["dn"]);
+  const unknown = await (await request("", `${period}&source=revolut:unverified`)).json() as TransactionPage;
+  assert.deepEqual(unknown.transactions.map(row => row.id), ["unknown"]);
+});
+
+test("pair selections include statement-only LMD activity and enforce its own coverage", async t => {
+  for (const missing of [false, true]) await t.test(`incomplete = ${missing}`, async child => {
+    storage(child, { transactions: [], missing });
+    for (const path of ["", "/export", "/summary"]) {
+      const result = await request(path, `${period}&source=revolut:lmd`);
+      assert.equal(result.status, missing ? 409 : 200);
+      if (!missing && path !== "/summary") {
+        const page = await result.json() as TransactionPage;
+        assert.deepEqual(page.transactions.map(row => [row.id, row.statementOnly]), [["lmd-1", true]]);
+      }
+    }
+    const dn = await request("", `${period}&source=revolut:dn`);
+    assert.equal(dn.status, 200);
+  });
+});
+
 test("multi-bank pages and summaries use both source indexes and retain date/category/sort filters", async t => {
   const calls = storage(t);
   const query = `${period}&source=slash,revolut,slash&category=Software&sort=amount&order=asc&limit=100`;

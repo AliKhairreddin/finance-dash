@@ -2,7 +2,7 @@ import { dashboardActionLabel, handleDashboardActivity, recordServerActivity } f
 import { fetchFlexActivityBatch, flexRefreshMs, FlexRateLimitError } from "../shared/flexApi";
 import { flexCardObservations, flexBalanceObservations } from "../shared/flexAlerts";
 import { handleTrackerApi, runTrackerMaintenance, deliverTrackerNotifications, trackerTelegramCommand } from "./receivablesTracker";
-import { isActiveBalanceSource, isBankSource, isBankSourceFilter, selectedBankSources, transactionSourceLabel } from "../shared/banks";
+import { isActiveBalanceSource, isBankSource, isBankSourceFilter, matchesBankChoices, selectedBankChoices, selectedBankSources, transactionSourceLabel } from "../shared/banks";
 import { meritHistoryKey, validateMeritHistory } from "../shared/meritHistory";
 import { assertSavedMercuryBalances, mercuryConnections, mercuryEntities, mercuryTokenNames } from "../shared/mercuryEntities";
 import { syncStatementRevolutLmd } from "./statementRevolutLmd";
@@ -2268,6 +2268,7 @@ function defaultBankDateRange(now = Date.now()): SlashTransactionDateRange {
 }
 
 interface TransactionPageOptions {
+  sourceChoices?: Set<string>;
   sources?: BankTransactionSource[];
   slashVirtualAccountId?: string;
   fromDate: string;
@@ -2375,7 +2376,8 @@ function normalizedActivityText(value: string | undefined): string {
 
 function transactionPageNeedsScopeScan(options: TransactionPageOptions): boolean {
   return Boolean(
-    options.sources?.length
+    options.sourceChoices
+    || options.sources?.length
     || options.search
     || options.revolutEntity
     || options.wiseEntity
@@ -2508,47 +2510,63 @@ function filterAndSortActivity(
   });
 }
 
+async function readLmdStatementActivity(env: Env, options: TransactionPageOptions, maximum: number,
+  directory: { coverageFrom?: string; coverageThrough?: string }) {
+  const convex = getConvexClient(env);
+  const serviceToken = getConvexServiceToken(env);
+  const statements: Transaction[] = [];
+  if (!directory.coverageFrom || !directory.coverageThrough || directory.coverageFrom > options.fromDate
+    || directory.coverageThrough.slice(0, 10) < options.toDate) {
+    throw new ApiError(409, "Revolut LMD history is incomplete for these dates.");
+  }
+  let cursor: string | null = null;
+  const seenCursors = new Set<string>();
+  do {
+    const result: import("convex/server").PaginationResult<Transaction> = await convex.query(api.banking.getRevolutLmdActivityPage, {
+      serviceToken, fromDate: options.fromDate, toDate: options.toDate, paginationOpts: { cursor, numItems: bankMutationBatchSize }
+    });
+    statements.push(...result.page);
+    if (statements.length > maximum) throw new ApiError(422, "Select a shorter Revolut date range.");
+    cursor = result.isDone ? null : result.continueCursor;
+    if (!result.isDone && (!cursor || seenCursors.has(cursor))) throw new ApiError(503, "LMD history pagination did not advance.");
+    if (cursor) seenCursors.add(cursor);
+  } while (cursor);
+  return statements;
+}
+
 async function readRevolutEntityActivity(env: Env, options: TransactionPageOptions, primary: Transaction[], maximum: number) {
   const convex = getConvexClient(env);
   const serviceToken = getConvexServiceToken(env);
   const directory = await convex.query(api.banking.getRevolutActivityDirectory, { serviceToken });
-  const statements: Transaction[] = [];
-  if (options.revolutEntity !== "dn") {
-    if (!directory.coverageFrom || !directory.coverageThrough || directory.coverageFrom > options.fromDate
-      || directory.coverageThrough.slice(0, 10) < options.toDate) {
-      throw new ApiError(409, "Revolut LMD history is incomplete for these dates.");
-    }
-    let cursor: string | null = null;
-    const seenCursors = new Set<string>();
-    do {
-      const result: import("convex/server").PaginationResult<Transaction> = await convex.query(api.banking.getRevolutLmdActivityPage, {
-        serviceToken, fromDate: options.fromDate, toDate: options.toDate, paginationOpts: { cursor, numItems: bankMutationBatchSize }
-      });
-      statements.push(...result.page);
-      if (statements.length > maximum) throw new ApiError(422, "Select a shorter Revolut date range.");
-      cursor = result.isDone ? null : result.continueCursor;
-      if (!result.isDone && (!cursor || seenCursors.has(cursor))) throw new ApiError(503, "LMD history pagination did not advance.");
-      if (cursor) seenCursors.add(cursor);
-    } while (cursor);
-  }
+  const statements = options.revolutEntity === "dn" ? [] : await readLmdStatementActivity(env, options, maximum, directory);
   return revolutEntityActivity(options.revolutEntity!, primary, statements, new Map(directory.lmdAccounts.map(row => [row.id, row.name])));
 }
 
-async function identifyRevolutWallets(env: Env, rows: Transaction[]): Promise<Transaction[]> {
-  if (!rows.some(row => row.source === "revolut" && row.accountId)) return rows;
+async function identifyRevolutWallets(env: Env, rows: Transaction[], statementScope?: { options: TransactionPageOptions; maximum: number }): Promise<Transaction[]> {
+  if (!statementScope && !rows.some(row => row.source === "revolut" && row.accountId)) return rows;
   const directory = await getConvexClient(env).query(api.banking.getRevolutActivityDirectory, {
     serviceToken: getConvexServiceToken(env)
   });
   const owners = new Map<string, RevolutEntity>(directory.dnAccountIds.map(id => [id, "dn"]));
   for (const account of directory.lmdAccounts) owners.set(account.id, "lmd");
-  return rows.map(row => {
-    const owner = row.source === "revolut" && row.accountId && owners.get(row.accountId);
+  const statements = statementScope ? await readLmdStatementActivity(env, statementScope.options, statementScope.maximum, directory) : [];
+  const outstanding = new Map(statements.map(row => [row.id, row]));
+  if (outstanding.size !== statements.length) throw new ApiError(503, "Duplicate LMD transactions in the selected period.");
+  const identified = rows.map(row => {
+    const owner = row.source === "revolut" && (outstanding.delete(row.id) ? "lmd" : row.accountId && owners.get(row.accountId));
     return owner ? { ...row, revolutEntity: owner } : row;
   });
+  for (const row of outstanding.values()) identified.push({ ...row, revolutEntity: "lmd", statementOnly: true });
+  return identified;
+}
+
+function needsLmdStatements(choices?: ReadonlySet<string>): boolean {
+  return Boolean(choices?.has("revolut:lmd") || choices?.has("revolut"));
 }
 
 async function collectActivityTransactions(env: Env, options: TransactionPageOptions, maximumTransactions = Infinity): Promise<{
   revolutPeriod?: TransactionPage["revolutPeriod"];
+  sourcePeriod?: TransactionPage["sourcePeriod"];
   directory: ActivityDirectory;
   transactions: Transaction[];
 }> {
@@ -2567,7 +2585,7 @@ async function collectActivityTransactions(env: Env, options: TransactionPageOpt
         fromDate: options.fromDate,
         toDate: options.toDate,
         source,
-        direction: options.revolutEntity ? undefined : options.direction,
+        direction: options.revolutEntity || options.sourceChoices ? undefined : options.direction,
         order: "asc",
         cursor,
         limit: bankMutationBatchSize
@@ -2588,13 +2606,23 @@ async function collectActivityTransactions(env: Env, options: TransactionPageOpt
   }
   const rows = options.revolutEntity
     ? await readRevolutEntityActivity(env, options, transactions, maximumTransactions)
-    : await identifyRevolutWallets(env, transactions);
+    : await identifyRevolutWallets(env, transactions, needsLmdStatements(options.sourceChoices) ? { options, maximum: maximumTransactions } : undefined);
   if (rows.length > maximumTransactions) throw new ApiError(422, "Too many transactions to export. Select a shorter date range.");
+  const choices = options.sourceChoices;
+  const scoped = choices ? rows.filter(row => matchesBankChoices(choices, row)) : rows;
   return {
     directory,
+    ...(choices ? { sourcePeriod: bankPeriodForTransactions(scoped) } : {}),
     ...(options.revolutEntity ? { revolutPeriod: bankPeriodForTransactions(rows) } : {}),
-    transactions: filterAndSortActivity(rows, options, directory)
+    transactions: filterAndSortActivity(scoped, options, directory)
   };
+}
+
+function selectedActivityCoverage(options: TransactionPageOptions, coverage: NonNullable<TransactionPage["coverage"]>) {
+  const choices = options.sourceChoices;
+  const lmdOnly = options.revolutEntity === "lmd" || (choices?.has("revolut:lmd")
+    && !choices.has("revolut") && !choices.has("revolut:dn") && !choices.has("revolut:unverified"));
+  return coverage.filter(item => (!options.sources || options.sources.includes(item.source)) && !(lmdOnly && item.source === "revolut"));
 }
 
 async function readScopedTransactionPage(env: Env, options: TransactionPageOptions): Promise<TransactionPage> {
@@ -2627,7 +2655,8 @@ async function readScopedTransactionPage(env: Env, options: TransactionPageOptio
     isDone,
     totalCount: collected.transactions.length,
     revolutPeriod: collected.revolutPeriod,
-    coverage: options.revolutEntity === "lmd" ? [] : options.sources ? coverage.filter(item => options.sources!.includes(item.source)) : coverage
+    sourcePeriod: collected.sourcePeriod,
+    coverage: selectedActivityCoverage(options, coverage)
   };
 }
 
@@ -7253,7 +7282,7 @@ function transactionPageOptions(url: URL): TransactionPageOptions {
   const order = url.searchParams.get("order") ?? "desc";
   if (order !== "asc" && order !== "desc") throw new ApiError(400, "Transaction order is invalid");
   const revolutEntity = url.searchParams.get("revolutEntity");
-  if (revolutEntity !== null && (source !== "revolut" || !isRevolutEntityView(revolutEntity))) {
+  if (revolutEntity !== null && (rawSource.includes(":") || source !== "revolut" || !isRevolutEntityView(revolutEntity))) {
     throw new ApiError(400, "Revolut entity filter is invalid");
   }
   const mercuryEntity = url.searchParams.get("mercuryEntity");
@@ -7308,6 +7337,7 @@ function transactionPageOptions(url: URL): TransactionPageOptions {
   return {
     fromDate,
     toDate,
+    ...(rawSource.includes(":") ? { sourceChoices: new Set(selectedBankChoices(rawSource)) } : {}),
     ...(source ? { source } : {}),
     ...(sources ? { sources } : {}),
     ...(direction ? { direction } : {}),
@@ -7581,7 +7611,7 @@ async function handleApi(
         fromDate: options.fromDate,
         toDate: options.toDate
       });
-      const selectedCoverage = options.revolutEntity === "lmd" ? [] : options.sources ? coverage.filter(item => options.sources!.includes(item.source)) : coverage;
+      const selectedCoverage = selectedActivityCoverage(options, coverage);
       if (selectedCoverage.some(item => item.missingRanges.length > 0)) {
         throw new ApiError(409, "Bank history for the selected dates is incomplete. Wait for history sync to finish before downloading.");
       }

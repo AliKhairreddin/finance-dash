@@ -1,7 +1,7 @@
 import { isRevolutEntityView } from "../shared/revolutBalances";
 import { handleOwnerReview } from "../worker/ownerReview";
 import { storeManagementWorkbook } from "../shared/managementReportImport";
-import { isBankSourceFilter, selectedBankSources } from "../shared/banks";
+import { isBankSourceFilter, selectedBankChoices, selectedBankSources } from "../shared/banks";
 import { mercuryEntities } from "../shared/mercuryEntities";
 import { slashEntities } from "../shared/slashEntities";
 import type { SlashEntity } from "../shared/types";
@@ -640,7 +640,7 @@ function localTransactionPageOptions(request: express.Request): Parameters<typeo
     }
     const cursor = typeof request.query.cursor === "string" && request.query.cursor ? request.query.cursor : null;
     const revolutEntity = request.query.revolutEntity;
-    if (revolutEntity !== undefined && (source !== "revolut" || !isRevolutEntityView(revolutEntity))) {
+    if (revolutEntity !== undefined && (rawSource.includes(":") || source !== "revolut" || !isRevolutEntityView(revolutEntity))) {
       throw new ClientRequestError("Revolut entity filter is invalid");
     }
     const mercuryEntity = request.query.mercuryEntity;
@@ -675,6 +675,7 @@ function localTransactionPageOptions(request: express.Request): Parameters<typeo
     return {
       fromDate,
       toDate,
+      ...(rawSource.includes(":") ? { sourceChoices: new Set(selectedBankChoices(rawSource)) } : {}),
       ...(source ? { source } : {}),
       ...(sources ? { sources } : {}),
       ...(direction ? { direction } : {}),

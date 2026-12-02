@@ -2,32 +2,21 @@ import { Menu } from "@base-ui/react/menu";
 import { Check, ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { UrlStateLink } from "@/components/ui/url-state-link";
-import { bankSources, selectedBankSources, type BankSource } from "../../../shared/banks";
+import { bankSources, selectedBankChoices, toggleBankChoice, type BankSourceOption } from "../../../shared/banks";
 import { manualBankSources } from "../../../shared/manualBankTransactions";
 
-export function BankSourceDropdown({ activeBank, sourceFilter, onChange }: {
+export function BankSourceDropdown({ activeBank, sourceFilter, options, onChange }: {
   activeBank: string;
   sourceFilter: string;
+  options: BankSourceOption[];
   onChange: (value: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const activeSource = bankSources.find(bank => bank.id === activeBank);
-  const selected = activeBank === "all"
-    ? selectedBankSources(sourceFilter)
-    : activeSource ? [activeSource.id] : [];
-  const names = bankSources.filter(bank => selected.includes(bank.id)).map(bank => bank.label);
+  const selected = selectedBankChoices(sourceFilter);
+  const names = selected.map(value => options.find(item => item.value === value)?.label ?? value);
   const allSelected = activeBank === "all" && selected.length === 0;
-  const label = names.length > 2 ? `${names.length} banks`
-    : names.length ? names.join(" + ")
-      : allSelected ? "All banks"
-        : manualBankSources.find(bank => bank.id === activeBank)?.label ?? "Cash & wallets";
-
-  function toggleBank(source: BankSource, checked: boolean) {
-    const next = new Set(selected);
-    if (checked) next.add(source);
-    else next.delete(source);
-    onChange(bankSources.filter(bank => next.has(bank.id)).map(bank => bank.id).join(",") || "all");
-  }
+  const label = names.length > 1 ? `${names.length} sources`
+    : names[0] ?? (allSelected ? "All banks" : manualBankSources.find(bank => bank.id === activeBank)?.label ?? "Cash & wallets");
 
   return (
     <div className="bank-source-select">
@@ -52,17 +41,21 @@ export function BankSourceDropdown({ activeBank, sourceFilter, onChange }: {
                 {allSelected && <Check size={14} aria-hidden="true" />}
               </Menu.Item>
               {bankSources.map(bank => (
-                <Menu.CheckboxItem
-                  key={bank.id}
-                  checked={selected.includes(bank.id)}
-                  closeOnClick={false}
-                  className="searchable-select-option bank-navigation-option"
-                  data-selected={selected.includes(bank.id) ? "" : undefined}
-                  onCheckedChange={checked => toggleBank(bank.id, checked)}
-                >
-                  <span>{bank.label}</span>
-                  <Menu.CheckboxItemIndicator><Check size={14} aria-hidden="true" /></Menu.CheckboxItemIndicator>
-                </Menu.CheckboxItem>
+                <Menu.Group key={bank.id} aria-label={bank.label} className="bank-source-group">
+                  {options.filter(option => option.bank === bank.id).map(option => (
+                    <Menu.CheckboxItem
+                      key={option.value}
+                      checked={selected.includes(option.value)}
+                      closeOnClick={false}
+                      className="searchable-select-option bank-navigation-option"
+                      data-company={option.value !== bank.id || undefined}
+                      onCheckedChange={() => onChange(toggleBankChoice(selected, option.value))}
+                    >
+                      <span>{option.label}</span>
+                      <Menu.CheckboxItemIndicator><Check size={14} aria-hidden="true" /></Menu.CheckboxItemIndicator>
+                    </Menu.CheckboxItem>
+                  ))}
+                </Menu.Group>
               ))}
               <Menu.Separator className="bank-navigation-separator" />
               {[...manualBankSources.filter(bank => bank.id !== "flex"), { id: "holdings", label: "Cash & wallets" }].map(bank => (

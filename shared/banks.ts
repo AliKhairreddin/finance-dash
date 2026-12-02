@@ -1,6 +1,6 @@
 import { bankLegalEntities } from "./bankLegalEntities";
 import { wiseEntities } from "./wiseEntities";
-import type { DataSource, Transaction } from "./types";
+import type { AccountBalance, DataSource, Transaction } from "./types";
 
 export type BankSource = Extract<DataSource, "wise" | "revolut" | "slash" | "amex" | "mercury" | "flex">;
 
@@ -30,7 +30,9 @@ export function bankSourceLabel(source: DataSource): string {
 const legalEntityLabels = bankLegalEntities.map(({ id, legalName }) => ({ id, label: legalName, shortLabel: legalName }));
 const unverifiedEntity = { id: "unverified", label: "Account ownership unverified", shortLabel: "Unverified" };
 
-export function transactionSourceEntity(row: Transaction) {
+type BankOwnerFields = Pick<Transaction, "source" | "revolutEntity" | "wiseEntity" | "mercuryEntity" | "slashEntity" | "accountId">;
+
+function bankCompany(row: BankOwnerFields) {
   switch (row.source) {
     case "wise": return wiseEntities.find(entity => entity.id === row.wiseEntity) ?? unverifiedEntity;
     case "revolut": return wiseEntities.find(entity => entity.id === row.revolutEntity) ?? unverifiedEntity;
@@ -40,28 +42,90 @@ export function transactionSourceEntity(row: Transaction) {
       const id = row.source === "slash" ? row.slashEntity : row.source === "mercury" ? row.mercuryEntity : "mojo";
       return legalEntityLabels.find(entity => entity.id === id) ?? unverifiedEntity;
     }
-    case "amex": {
-      const account = row.accountName.trim();
-      return account && account.toLowerCase() !== "amex"
-        ? { id: "account", label: account, shortLabel: account.replace(/^Amex\s+(?=•)/i, "") }
-        : unverifiedEntity;
-    }
   }
+}
+
+export function transactionSourceEntity(row: Transaction) {
+  if (row.source !== "amex") return bankCompany(row);
+  const account = row.accountName.trim();
+  return account && account.toLowerCase() !== "amex"
+    ? { id: "account", label: account, shortLabel: account.replace(/^Amex\s+(?=•)/i, "") }
+    : unverifiedEntity;
 }
 
 export function transactionSourceLabel(row: Transaction): string {
   return [bankSourceLabel(row.source), transactionSourceEntity(row)?.shortLabel].filter(Boolean).join(" ");
 }
 
+type AmexFilterAccount = Pick<AccountBalance, "source" | "id" | "name" | "currency">;
+export interface BankSourceOption { bank: BankSource; value: string; label: string }
+
+const companiesByBank = {
+  wise: [...wiseEntities, unverifiedEntity],
+  revolut: [...wiseEntities, unverifiedEntity],
+  slash: [...legalEntityLabels, unverifiedEntity],
+  mercury: [...legalEntityLabels, unverifiedEntity],
+  flex: legalEntityLabels.filter(entity => entity.id === "mojo"),
+  amex: []
+};
+
+export function bankSourceOptions(accounts: readonly AmexFilterAccount[]): BankSourceOption[] {
+  const amex = new Map(accounts.filter(account => account.source === "amex").map(account => [account.id, account]));
+  return bankSources.flatMap(bank => {
+    const children = bank.id === "amex"
+      ? [...amex.values()].map(account => ({
+          id: encodeURIComponent(account.id),
+          shortLabel: [account.name.replace(/^Amex(?:\s+|$)/i, ""), account.currency].filter(Boolean).join(" ")
+        }))
+      : companiesByBank[bank.id];
+    return [
+      { bank: bank.id, value: bank.id, label: bank.label },
+      ...children.map(child => ({ bank: bank.id, value: `${bank.id}:${child.id}`, label: `${bank.label} · ${child.shortLabel}` }))
+    ];
+  });
+}
+
+const companyOptions = new Set(bankSourceOptions([]).map(option => option.value));
+
+function validBankChoice(value: string): boolean {
+  if (companyOptions.has(value)) return true;
+  if (!value.startsWith("amex:") || value.length <= 5 || value.length > 2400) return false;
+  const id = value.slice(5);
+  try {
+    return encodeURIComponent(decodeURIComponent(id)) === id;
+  } catch {
+    return false;
+  }
+}
+
 export function isBankSourceFilter(value: string): boolean {
-  return value === "all" || value.split(",").every(source => bankSourceIds.has(source as BankSource));
+  return value === "all" || value.split(",").every(validBankChoice);
+}
+
+export function selectedBankChoices(value: string): string[] {
+  if (!isBankSourceFilter(value)) throw new Error("Transaction source is invalid");
+  const choices = new Set(value === "all" ? [] : value.split(","));
+  return [...choices].filter(choice => !choice.includes(":") || !choices.has(choice.split(":")[0]));
 }
 
 export function selectedBankSources(value: string): BankSource[] {
-  if (!isBankSourceFilter(value)) throw new Error("Transaction source is invalid");
-  return value === "all" ? [] : bankSources.filter(source => value.split(",").includes(source.id)).map(source => source.id);
+  const selected = new Set(selectedBankChoices(value).map(choice => choice.split(":")[0]));
+  return bankSources.filter(source => selected.has(source.id)).map(source => source.id);
 }
 
 export function bankSourceMatches(filter: string, source: DataSource): boolean {
-  return filter === "all" || filter.split(",").includes(source);
+  return filter === "all" || filter.split(",").some(choice => choice.split(":")[0] === source);
+}
+
+export function toggleBankChoice(current: readonly string[], value: string): string {
+  if (current.includes(value)) return current.filter(choice => choice !== value).join(",") || "all";
+  const bank = value.split(":")[0];
+  const retained = current.filter(choice => value === bank ? !choice.startsWith(bank + ":") : choice !== bank);
+  return [...retained, value].join(",");
+}
+
+export function matchesBankChoices(choices: ReadonlySet<string>, row: BankOwnerFields): boolean {
+  if (choices.size === 0 || choices.has(row.source)) return true;
+  const owner = row.source === "amex" ? row.accountId && encodeURIComponent(row.accountId) : bankCompany(row)?.id;
+  return Boolean(owner && choices.has(`${row.source}:${owner}`));
 }

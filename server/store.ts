@@ -85,7 +85,7 @@ import {
   type BankActivitySummary
 } from "../shared/bankMerchantGroups";
 import { revolutEntityActivity } from "../shared/revolutActivity";
-import { transactionSourceLabel } from "../shared/banks";
+import { matchesBankChoices, transactionSourceLabel } from "../shared/banks";
 import { type RevolutEntityView, revolutLabel } from "../shared/revolutBalances";
 import { bankPeriodForTransactions, createBankAnalyticsAccumulator } from "../shared/analytics";
 import { aggregateAnalyticsCategoryCompanies } from "../shared/categoryCompanies";
@@ -2879,6 +2879,7 @@ export async function syncExternalActivity(
 }
 
 type LocalTransactionPageOptions = {
+  sourceChoices?: Set<string>;
   revolutEntity?: RevolutEntityView;
   sources?: BankTransactionSource[];
   slashVirtualAccountId?: string;
@@ -2961,6 +2962,14 @@ function localTransactionPage(rows: Transaction[], options: LocalTransactionPage
 
 function localPeriodTransactions(options: LocalTransactionPageOptions): Transaction[] {
   const rows = getMatchedTransactions().filter(row => row.date >= options.fromDate && row.date <= options.toDate);
+  const choices = options.sourceChoices;
+  if (choices) {
+    if (choices.has("revolut:lmd") || choices.has("revolut")) throw new Error("LMD history is unavailable on the local server.");
+    const owners = new Map(accounts.filter(account => account.source === "revolut").map(account => [account.id, account.revolutEntity]));
+    return rows.map(row => row.source === "revolut" && row.accountId
+      ? { ...row, revolutEntity: owners.get(row.accountId) ?? row.revolutEntity } : row)
+      .filter(row => matchesBankChoices(choices, row));
+  }
   if (!options.revolutEntity) return rows;
   // The Express store syncs the primary connection. The independent LMD feed lives in Convex.
   if (options.revolutEntity !== "dn") throw new Error("LMD history is unavailable on the local server. Select DN or use the deployed dashboard.");
@@ -3015,6 +3024,7 @@ function localScopedTransactions(options: LocalTransactionPageOptions, rows = lo
 export function getTransactionPage(options: LocalTransactionPageOptions): TransactionPage {
   const rows = localPeriodTransactions(options);
   const page = localTransactionPage(localScopedTransactions(options, rows), options);
+  if (options.sourceChoices) page.sourcePeriod = bankPeriodForTransactions(rows);
   if (options.revolutEntity) page.revolutPeriod = bankPeriodForTransactions(rows);
   return page;
 }
