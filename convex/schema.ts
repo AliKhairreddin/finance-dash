@@ -92,7 +92,9 @@ export default defineSchema({
   redtrackSyncState: defineTable({ key: v.string(), attemptId: v.optional(v.string()), leaseUntil: v.optional(v.number()),
     nextRequestAt: v.optional(v.number()), retryAt: v.optional(v.number()), lastError: v.optional(v.string()),
     sources: v.optional(v.array(redtrackSource)), sourcesSavedAt: v.optional(v.number()) }).index("by_key", ["key"]),
-  amexStatementImports: defineTable(amexStatementFields).index("by_content_hash", ["contentHash"]),
+  amexStatementImports: defineTable(amexStatementFields)
+    .index("by_content_hash", ["contentHash"])
+    .index("by_status", ["status"]),
   amexStatementAccounts: defineTable({ id: v.string(), name: v.string(), source: v.literal("amex"), currency: v.string() }).index("by_account_id", ["id"]),
   financialDocuments: defineTable(financialDocumentFields)
     .index("by_kind", ["kind"])

@@ -80,6 +80,7 @@ export async function handleAmexStatementApi(request: Request, env: DocumentEnv)
   if (!route.startsWith("/api/amex/statements")) return null;
   try {
     const convex = client(env);
+    if (route === "/api/amex/statements/latest" && request.method === "GET") return Response.json(await convex.query(api.amexStatements.latestImported, auth(env)));
     if (route === "/api/amex/statements/accounts" && request.method === "GET") return Response.json(await convex.query(api.amexStatements.accounts, auth(env)));
     if (route === "/api/amex/statements" && request.method === "GET") return Response.json(await convex.query(api.amexStatements.list, auth(env)));
     if (route === "/api/amex/statements/upload" && request.method === "POST") {

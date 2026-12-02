@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { stage, start, batch, discard, get, fail } from "../convex/amexStatements";
+import { stage, start, batch, discard, get, fail, latestImported } from "../convex/amexStatements";
 import { amexStatementTransactions } from "../shared/amexStatements";
 
 const handler = (fn: object) => {
@@ -18,8 +18,12 @@ function memory() {
       query(name: string) {
         const conditions: Array<[string, unknown]> = [];
         const range = { eq(key: string, value: unknown) { conditions.push([key, value]); return range; } };
-        const selected = () => table(name).filter(row => conditions.every(([key, value]) => row[key] === value));
-        const query = { withIndex(_name: string, fn: (q: typeof range) => unknown) { fn(range); return query; }, order() { return query; }, unique: async () => selected()[0] ?? null, first: async () => selected()[0] ?? null, take: async (limit: number) => selected().slice(0, limit) };
+        let direction = "asc";
+        const selected = () => {
+          const rows = table(name).filter(row => conditions.every(([key, value]) => row[key] === value));
+          return direction === "desc" ? rows.reverse() : rows;
+        };
+        const query = { withIndex(_name: string, fn: (q: typeof range) => unknown) { fn(range); return query; }, order(value: string) { direction = value; return query; }, unique: async () => selected()[0] ?? null, first: async () => selected()[0] ?? null, take: async (limit: number) => selected().slice(0, limit) };
         return query;
       },
       get: async (id: string) => [...tables.values()].flat().find(row => row._id === id) ?? null,
@@ -32,6 +36,21 @@ function memory() {
   };
   return { ctx, table, scheduled, deletedFiles };
 }
+test("latest imported Amex statement stays visible behind newer unfinished uploads", async () => {
+  const oldToken = process.env.CONVEX_SERVICE_TOKEN;
+  process.env.CONVEX_SERVICE_TOKEN = "test-token";
+  try {
+    const { ctx, table } = memory();
+    const latest = () => handler(latestImported)(ctx, { serviceToken: "test-token" });
+    assert.equal(await latest(), null);
+    const dates = { createdAt: "2026-10-06T19:15:00Z", periodStart: "2026-09-13", periodEnd: "2026-10-05" };
+    const statements = table("amexStatementImports");
+    statements.push({ ...dates, status: "imported", createdAt: "2026-09-19T15:21:24Z" });
+    statements.push({ ...dates, status: "imported" });
+    for (const status of ["failed", "importing", ...Array(10).fill("ready")]) statements.push({ status });
+    assert.deepEqual(await latest(), dates);
+  } finally { if (oldToken === undefined) delete process.env.CONVEX_SERVICE_TOKEN; else process.env.CONVEX_SERVICE_TOKEN = oldToken; }
+});
 test("Amex imports resume bounded batches and preserve classification on overlapping uploads", async () => {
   const oldToken = process.env.CONVEX_SERVICE_TOKEN; process.env.CONVEX_SERVICE_TOKEN = "test-token";
   try {

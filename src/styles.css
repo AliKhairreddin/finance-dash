@@ -13061,6 +13061,8 @@ body {
 .amex-statement-table table { width: 100%; }
 .amex-statement-table td { max-width: 400px; overflow-wrap: anywhere; }
 .amex-statement-summary { font-size: 12px; }
+.amex-latest-statement { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 12px; padding: 8px 16px; border-top: 1px solid var(--line-soft); font-size: 13px; }
+.amex-latest-statement span + span { color: var(--app-muted); }
 .amex-statement-title strong { flex: 1; overflow-wrap: anywhere; }
 .amex-import-actions { justify-content: flex-end; }
 .amex-import-status { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-soft); }

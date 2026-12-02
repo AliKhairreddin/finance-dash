@@ -7,7 +7,7 @@ import { ManualBankTransactions } from "@/features/banking/ManualBankTransaction
 import { isManualOnlyBankSource, manualBankSources, type ManualBankSource } from "../shared/manualBankTransactions";
 import { ContractsView } from "@/features/contracts/ContractsView";
 import { useAmexStatementAccounts } from "./features/banking/useAmexStatementAccounts";
-import { AmexStatementImport } from "./features/banking/AmexStatementImport";
+import { AmexStatementImport, LatestAmexStatement } from "./features/banking/AmexStatementImport";
 import { fetchAnalyticsRange, type AnalyticsResponse } from "../shared/analyticsRequest";
 import { claimAutomaticHistoryRequests, waitForBankHistorySync } from "../shared/bankHistorySync";
 import { LinkedDocumentTransaction } from "./features/expenses/LinkedDocumentTransaction";
@@ -4274,6 +4274,7 @@ function BanksView({
             <BankSourceDropdown activeBank={activeBank} sourceFilter={allBankSource} onChange={setAllBankSource} />
           </div>
         </div>
+        {activeBank === "amex" && <LatestAmexStatement />}
       </section>
 
       {isManualOnlyBankSource(activeBank) && <ManualBankTransactions key={activeBank} source={activeBank} />}

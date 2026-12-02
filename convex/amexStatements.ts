@@ -54,6 +54,18 @@ export const list = query({
   args: { serviceToken: v.string() }, returns: v.array(summaryValidator),
   handler: async (ctx, args) => { authorize(args.serviceToken); return (await ctx.db.query("amexStatementImports").order("desc").take(10)).map(summary); }
 });
+export const latestImported = query({
+  args: { serviceToken: v.string() },
+  returns: v.union(v.null(), v.object({ createdAt: v.string(), periodStart: v.string(), periodEnd: v.string() })),
+  handler: async (ctx, { serviceToken }) => {
+    authorize(serviceToken);
+    const statement = await ctx.db.query("amexStatementImports")
+      .withIndex("by_status", q => q.eq("status", "imported")).order("desc").first();
+    if (!statement) return null;
+    const { createdAt, periodStart, periodEnd } = statement;
+    return { createdAt, periodStart, periodEnd };
+  }
+});
 export const findByHash = query({
   args: { serviceToken: v.string(), contentHash: v.string() }, returns: v.union(v.id("amexStatementImports"), v.null()),
   handler: async (ctx, args) => { authorize(args.serviceToken); return (await ctx.db.query("amexStatementImports").withIndex("by_content_hash", q => q.eq("contentHash", args.contentHash)).unique())?._id ?? null; }
