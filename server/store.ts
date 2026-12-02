@@ -85,6 +85,7 @@ import {
   type BankActivitySummary
 } from "../shared/bankMerchantGroups";
 import { revolutEntityActivity } from "../shared/revolutActivity";
+import { transactionSourceLabel } from "../shared/banks";
 import { type RevolutEntityView, revolutLabel } from "../shared/revolutBalances";
 import { bankPeriodForTransactions, createBankAnalyticsAccumulator } from "../shared/analytics";
 import { aggregateAnalyticsCategoryCompanies } from "../shared/categoryCompanies";
@@ -2932,7 +2933,7 @@ function localTransactionPage(rows: Transaction[], options: LocalTransactionPage
       }
       if (options.sortKey === "match") return transaction.categoryConfidence ?? 0;
       if (options.sortKey === "period") return transaction.date.slice(0, 7);
-      if (options.sortKey === "source") return transaction.source;
+      if (options.sortKey === "source") return transactionSourceLabel(transaction);
       return transaction.teamId ? teams.find((team) => team.id === transaction.teamId)?.name : undefined;
     }
     const leftValue = sortValue(left);
@@ -2975,6 +2976,7 @@ function localScopedTransactions(options: LocalTransactionPageOptions, rows = lo
         : undefined;
       const team = transaction.teamId ? teams.find((item) => item.id === transaction.teamId) : undefined;
       const matchesSearch = !normalizedSearch || [
+        transactionSourceLabel(transaction),
         transaction.merchantName,
         transaction.counterparty,
         transaction.description,

@@ -1,7 +1,7 @@
 import { fetchFlexActivityBatch, flexRefreshMs, FlexRateLimitError } from "../shared/flexApi";
 import { flexCardObservations, flexBalanceObservations } from "../shared/flexAlerts";
 import { handleTrackerApi, runTrackerMaintenance, deliverTrackerNotifications, trackerTelegramCommand } from "./receivablesTracker";
-import { isActiveBalanceSource, isBankSource, isBankSourceFilter, selectedBankSources } from "../shared/banks";
+import { isActiveBalanceSource, isBankSource, isBankSourceFilter, selectedBankSources, transactionSourceLabel } from "../shared/banks";
 import { meritHistoryKey, validateMeritHistory } from "../shared/meritHistory";
 import { assertSavedMercuryBalances, mercuryConnections, mercuryEntities, mercuryTokenNames } from "../shared/mercuryEntities";
 import { syncStatementRevolutLmd } from "./statementRevolutLmd";
@@ -102,6 +102,7 @@ import type {
   RevenuePartner,
   RevenuePullResult,
   RevenueRun,
+  RevolutEntity,
   SaveProfitDistributionAdjustmentPayload,
   SaveAiSettingsPayload,
   SaveCashFlowSnapshotPayload,
@@ -2432,7 +2433,7 @@ function activitySortValue(
   }
   if (options.sortKey === "match") return transaction.categoryConfidence ?? 0;
   if (options.sortKey === "period") return transaction.date.slice(0, 7);
-  if (options.sortKey === "source") return transaction.source;
+  if (options.sortKey === "source") return transactionSourceLabel(transaction);
   return transaction.teamId ? teamsById.get(transaction.teamId)?.name : undefined;
 }
 
@@ -2475,6 +2476,7 @@ function filterAndSortActivity(
       : undefined;
     const team = transaction.teamId ? teamsById.get(transaction.teamId) : undefined;
     return normalizedActivityText([
+      transactionSourceLabel(transaction),
       transaction.merchantName,
       transaction.counterparty,
       transaction.description,
@@ -2530,6 +2532,19 @@ async function readRevolutEntityActivity(env: Env, options: TransactionPageOptio
   return revolutEntityActivity(options.revolutEntity!, primary, statements, new Map(directory.lmdAccounts.map(row => [row.id, row.name])));
 }
 
+async function identifyRevolutWallets(env: Env, rows: Transaction[]): Promise<Transaction[]> {
+  if (!rows.some(row => row.source === "revolut" && row.accountId)) return rows;
+  const directory = await getConvexClient(env).query(api.banking.getRevolutActivityDirectory, {
+    serviceToken: getConvexServiceToken(env)
+  });
+  const owners = new Map<string, RevolutEntity>(directory.dnAccountIds.map(id => [id, "dn"]));
+  for (const account of directory.lmdAccounts) owners.set(account.id, "lmd");
+  return rows.map(row => {
+    const owner = row.source === "revolut" && row.accountId && owners.get(row.accountId);
+    return owner ? { ...row, revolutEntity: owner } : row;
+  });
+}
+
 async function collectActivityTransactions(env: Env, options: TransactionPageOptions, maximumTransactions = Infinity): Promise<{
   revolutPeriod?: TransactionPage["revolutPeriod"];
   directory: ActivityDirectory;
@@ -2541,7 +2556,8 @@ async function collectActivityTransactions(env: Env, options: TransactionPageOpt
   const transactions: Transaction[] = [];
   const seenIds = new Set<string>();
   // Each selected bank uses its existing source/date index in saved storage.
-  for (const source of options.sources ?? [options.source]) {
+  const sources = options.sources ?? [options.source ?? (options.slashVirtualAccountId ? "slash" : undefined)];
+  for (const source of sources) {
     const seenCursors = new Set<string>();
     let cursor: string | null = null;
     do {
@@ -2568,7 +2584,9 @@ async function collectActivityTransactions(env: Env, options: TransactionPageOpt
       }
     } while (cursor);
   }
-  const rows = options.revolutEntity ? await readRevolutEntityActivity(env, options, transactions, maximumTransactions) : transactions;
+  const rows = options.revolutEntity
+    ? await readRevolutEntityActivity(env, options, transactions, maximumTransactions)
+    : await identifyRevolutWallets(env, transactions);
   if (rows.length > maximumTransactions) throw new ApiError(422, "Too many transactions to export. Select a shorter date range.");
   return {
     directory,
@@ -2578,7 +2596,10 @@ async function collectActivityTransactions(env: Env, options: TransactionPageOpt
 }
 
 async function readScopedTransactionPage(env: Env, options: TransactionPageOptions): Promise<TransactionPage> {
-  if (!transactionPageNeedsScopeScan(options)) return readTransactionPage(env, options);
+  if (!transactionPageNeedsScopeScan(options)) {
+    const page = await readTransactionPage(env, options);
+    return { ...page, transactions: await identifyRevolutWallets(env, page.transactions) };
+  }
   const connections = await bankConnectionDirectory(env);
   const [collected, coverage] = await Promise.all([
     collectActivityTransactions(env, options),

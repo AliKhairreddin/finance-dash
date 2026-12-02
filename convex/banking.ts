@@ -742,6 +742,7 @@ export const getProfitFactsPage = query({
 export const getRevolutActivityDirectory = query({
   args: { serviceToken: v.string() },
   returns: v.object({
+    dnAccountIds: v.array(v.string()),
     lmdAccounts: v.array(v.object({ id: v.string(), name: v.string() })),
     coverageFrom: v.optional(v.string()),
     coverageThrough: v.optional(v.string())
@@ -761,6 +762,7 @@ export const getRevolutActivityDirectory = query({
       if (owner.companyId === "digital-nudge" && lmd.has(owner.accountId)) throw new ConvexError("Conflicting Revolut wallet owners");
     }
     return {
+      dnAccountIds: owners.filter(owner => owner.companyId === "digital-nudge").map(owner => owner.accountId),
       lmdAccounts: Array.from(lmd, ([id, name]) => ({ id, name })),
       coverageFrom: feed?.coverageFrom, coverageThrough: feed?.coverageThrough
     };

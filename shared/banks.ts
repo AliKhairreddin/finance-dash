@@ -1,4 +1,4 @@
-import type { DataSource } from "./types";
+import type { DataSource, Transaction } from "./types";
 
 export type BankSource = Extract<DataSource, "wise" | "revolut" | "slash" | "amex" | "mercury" | "flex">;
 
@@ -23,6 +23,16 @@ export function isBankSource(source: DataSource): source is BankSource {
 
 export function bankSourceLabel(source: DataSource): string {
   return bankSources.find((item) => item.id === source)?.label ?? source.charAt(0).toUpperCase() + source.slice(1);
+}
+
+export function transactionSourceEntity(row: Transaction) {
+  if (row.source === "wise") return row.wiseEntity;
+  if (row.source === "revolut") return row.revolutEntity ?? "unverified";
+}
+
+export function transactionSourceLabel(row: Transaction): string {
+  const entity = transactionSourceEntity(row);
+  return [bankSourceLabel(row.source), entity].filter(Boolean).join(" ");
 }
 
 export function isBankSourceFilter(value: string): boolean {

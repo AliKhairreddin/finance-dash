@@ -33,7 +33,7 @@ async function request(path: string, query = `${period}&source=slash,revolut`) {
     headers: { cookie: `__Host-finance_session=${token}` }
   }), env);
 }
-function storage(t: TestContext, options: { missing?: boolean; brokenCursor?: boolean; failSecondPage?: boolean } = {}) {
+function storage(t: TestContext, options: { missing?: boolean; brokenCursor?: boolean; failSecondPage?: boolean; transactions?: Transaction[] } = {}) {
   const calls: Array<{ path: string; args: Record<string, any> }> = [];
   t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     assert.equal(String(input), `${env.CONVEX_URL}/api/query`, "only saved Convex data may be read");
@@ -43,6 +43,7 @@ function storage(t: TestContext, options: { missing?: boolean; brokenCursor?: bo
     let value: unknown;
     if (body.path === "dashboard:getAnalyticsDirectory") value = { providers: [], teams: [], transactionCategories: [], documentedTransactionIds: [] };
     else if (body.path === "banking:getRevolutActivityDirectory") value = {
+      dnAccountIds: ["account"],
       lmdAccounts: [{ id: "lmd", name: "Test account" }], coverageFrom: "2025-01-01", coverageThrough: options.missing ? "2026-09-20" : "2026-10-01"
     };
     else if (body.path === "banking:getRevolutLmdActivityPage") value = {
@@ -54,7 +55,7 @@ function storage(t: TestContext, options: { missing?: boolean; brokenCursor?: bo
     ].filter(item => !args.source || item.source === args.source);
     else if (body.path === "banking:getActivityPage") {
       assert.equal(args.fromDate, "2026-09-01"); assert.equal(args.toDate, "2026-09-30");
-      const eligible = fixtures.filter(row => (!args.source || row.source === args.source) && row.date >= args.fromDate && row.date <= args.toDate);
+      const eligible = (options.transactions ?? fixtures).filter(row => (!args.source || row.source === args.source) && row.date >= args.fromDate && row.date <= args.toDate);
       const offset = Number(args.paginationOpts.cursor ?? 0);
       if (options.failSecondPage && offset > 0) throw new Error("Saved storage unavailable");
       const page = eligible.slice(offset, offset + 60);
@@ -65,6 +66,28 @@ function storage(t: TestContext, options: { missing?: boolean; brokenCursor?: bo
   });
   return calls;
 }
+
+test("all-bank and multi-bank pages identify Revolut wallet owners independently of names and counterparties", async t => {
+  const base = { ...rows[0], accountName: "Main", counterparty: "LoveMeDo B.V." };
+  const calls = storage(t, { transactions: [
+    { ...base, id: "a", accountId: "lmd" }, { ...base, id: "b", accountId: "unknown" },
+    { ...base, id: "c", accountId: "account" }, { ...base, id: "d", source: "slash", accountId: "lmd" }
+  ] });
+  const list = async (query: string) => {
+    const response = await request("", query);
+    assert.equal(response.status, 200);
+    return (await response.json() as TransactionPage).transactions;
+  };
+  const page = await list(period);
+  assert.deepEqual(page.map(row => row.revolutEntity), ["lmd", undefined, "dn", undefined]);
+  assert.ok(page.every(row => row.accountName === "Main"));
+  for (const order of ["asc", "desc"]) {
+    const sorted = await list(`${period}&source=slash,revolut&sort=source&order=${order}`);
+    assert.deepEqual(sorted.map(row => row.id), order === "asc" ? ["c", "a", "b", "d"] : ["d", "b", "a", "c"]);
+  }
+  assert.deepEqual((await list(`${period}&search=Revolut+LMD`)).map(row => row.id), ["a"]);
+  assert.equal(calls.filter(call => call.path === "banking:getRevolutLmdActivityPage").length, 0);
+});
 
 test("multi-bank pages and summaries use both source indexes and retain date/category/sort filters", async t => {
   const calls = storage(t);
