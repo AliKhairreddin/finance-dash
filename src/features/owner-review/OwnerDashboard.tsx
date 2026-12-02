@@ -46,7 +46,7 @@ export function OwnerDashboard({ apiBase, username, previewAmin, themeToggle }: 
   if (testReviewId && !previewAmin) return <main><p>This sign-off test is for Ali and Ali M.</p><a href="/">Open Finance</a></main>;
   return <main className="transaction-reviewer-shell owner-shell">
     <header className="transaction-reviewer-header"><div className="transaction-reviewer-brand"><Banknote size={20} /><strong>Finance</strong>{previewAmin && <span>{testReviewId ? "Sign-off test as Amin · decisions stay in this tab" : "Read-only preview · Amin"}</span>}</div>
-      <div className="transaction-reviewer-account"><span>{previewAmin ? username : owner}</span>{themeToggle}{previewAmin ? <a className="secondary-button" href="/?page=management">Exit preview</a> : <a className="secondary-button" href="/logout"><LogOut size={15} /> Log out</a>}</div></header>
+      <div className="transaction-reviewer-account"><span>{previewAmin ? username : owner}</span>{themeToggle}{previewAmin ? <a className="secondary-button" href="/?page=preview">Exit preview</a> : <a className="secondary-button" href="/logout"><LogOut size={15} /> Log out</a>}</div></header>
     <div className="transaction-reviewer-content"><header className="owner-heading"><div><h1>Owner dashboard</h1>
       {choice && <p>{monthLabel(choice.period)}{choice.review && ` · Version ${choice.review.revision}`}</p>}</div>
       {!testReviewId && choices.length > 0 && <label>Report month<select value={choice?.id ?? ""} onChange={e => setSelected(e.target.value)}>

@@ -1,3 +1,4 @@
+import { previewLoginNames } from "../shared/dashboardAccess";
 import { ownerForLogin } from "../shared/ownerReview";
 import { isPublicTopUpPath } from "./appShell";
 import {
@@ -144,7 +145,7 @@ function telegramConfig(env: AuthEnv, hostname: string): TelegramAuthConfig | nu
     const ali = logins.find(user => user.normalizedUsername === "ali" && user.role === "administrator");
     const aliM = logins.find(user => user.normalizedUsername === "ali m" && user.role === "administrator");
     if (ali && aliM) {
-      for (const target of ["Meet", "Hetarth"]) {
+      for (const target of previewLoginNames) {
         const source = logins.find(user => user.normalizedUsername === normalizeFinanceUsername(target));
         if (!source || !["finance-operator", "transaction-reviewer", "media-spend-reviewer"].includes(source.role)) continue;
         // Configured usernames cannot contain slashes. Each preview gets its own OTP state and audit identity.

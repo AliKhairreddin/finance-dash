@@ -1,4 +1,5 @@
 import { dashboardPages, type DashboardPage } from "../shared/dashboardActivity";
+import { PreviewPage } from "./features/preview/PreviewPage";
 import { ActivityLog } from "./features/activity-log/ActivityLog";
 import { useDashboardActivity } from "./features/activity-log/useDashboardActivity";
 import { canSharePartnerUpdates } from "../shared/partnerUpdates";
@@ -2201,8 +2202,10 @@ function App() {
         isSyncing={isSyncing}
       />
   );
-  if (session && activeTab === "activity-log") {
-    return <main className="app-shell">{sidebar}<div className="main-column"><div className="route-stage"><ActivityLog apiBase={apiBase} /></div></div></main>;
+  if (session && (activeTab === "preview" || activeTab === "activity-log")) {
+    return <main className="app-shell">{sidebar}<div className="main-column"><div className="route-stage" key={activeTab}>
+      {activeTab === "preview" ? <PreviewPage /> : <ActivityLog apiBase={apiBase} />}
+    </div></div></main>;
   }
 
   if (isLoading) {
@@ -3142,7 +3145,7 @@ function Sidebar({
   ];
   const operationsItems: SidebarItem[] = [
     { id: "management", label: "Management", icon: <BookOpen size={17} /> },
-    { id: "amin-preview", label: "Preview Amin’s dashboard", icon: <UserRound size={17} /> },
+    { id: "preview", label: "Preview", icon: <UserRound size={17} /> },
     { id: "distribution", label: "Distribution", icon: <CircleDollarSign size={17} /> }
   ];
   const accountingItems: SidebarItem[] = [

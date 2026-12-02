@@ -6,7 +6,7 @@ import { ConvexError } from "convex/values";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import type { DashboardSession } from "../shared/types";
-import { canPreviewAmin, financeReviewAccess, ownerReviewAccess } from "../shared/dashboardAccess";
+import { canAccessPreviews, financeReviewAccess, ownerReviewAccess } from "../shared/dashboardAccess";
 import { monthLabel, ownerForLogin, owners, type Owner, type ReviewAddresses, type ReviewSummary } from "../shared/ownerReview";
 import { boundedBytes, secureHeaderMatches } from "./documentIntake";
 import { parseTelegramAuthUsers, sendPrivateTelegramNotice } from "./telegram";
@@ -27,7 +27,7 @@ export async function handleOwnerReview(request: Request, env: Env, session: Das
   const finance = !preview && (session.role === "administrator" || session.role === "finance-operator");
   const owner = preview ? "Amin" : session.role === "owner" ? ownerForLogin(session.username) : null;
   if (preview) {
-    if (url.searchParams.get("preview") !== "Amin" || !canPreviewAmin(session.role, session.username)
+    if (url.searchParams.get("preview") !== "Amin" || !canAccessPreviews(session.role, session.username)
       || request.method !== "GET" || !ownerReviewAccess(request)) return json({ message: "Access denied" }, 403);
   } else if (!(finance && financeReviewAccess(request)) && !(owner && ownerReviewAccess(request))) {
     return json({ message: "Access denied" }, 403);

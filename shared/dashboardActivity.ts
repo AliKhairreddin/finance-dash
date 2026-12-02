@@ -1,5 +1,5 @@
 export const dashboardPageLabels = {
-  overview: "Overview", owner: "Partner dashboard", "amin-preview": "Preview Amin’s dashboard",
+  overview: "Overview", preview: "Preview", owner: "Partner dashboard", "amin-preview": "Preview Amin’s dashboard",
   management: "Management", "media-spend": "Media spend", redtrack: "RedTrack",
   "media-funding": "Provider funds", banks: "Banks", analytics: "Analytics",
   distribution: "Distribution", "cash-flow": "Cash flow", "cash-flow-invoices": "Open invoices",

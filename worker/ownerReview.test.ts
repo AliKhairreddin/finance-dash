@@ -169,6 +169,7 @@ test("only Ali and Ali M can preview Amin’s imported and published data, with 
   const writes = t.mock.method(ConvexHttpClient.prototype, "mutation", async () => null);
   for (const username of ["Ali", " Ali  M "]) {
     const session = { role: "administrator" as const, username };
+    assert.equal(dashboardPageAllowed(session.role, "preview", username), true);
     assert.equal(dashboardPageAllowed(session.role, "amin-preview", username), true);
     assert.equal((await (await handleOwnerReview(request("list"), env, session)).json()).finance, false);
     assert.equal((await (await handleOwnerReview(request("report"), env, session)).json()).owner, "Amin");
@@ -184,6 +185,7 @@ test("only Ali and Ali M can preview Amin’s imported and published data, with 
     { role: "administrator", username: "Alaa" }, { role: "administrator", username: "Ali M2" },
     { role: "finance-operator", username: "Ali" }, { role: "owner", username: "Ben" }
   ] satisfies DashboardSession[]) {
+    assert.equal(dashboardPageAllowed(session.role, "preview", session.username), false);
     assert.equal(dashboardPageAllowed(session.role, "amin-preview", session.username), false);
     assert.equal((await handleOwnerReview(request("report"), env, session)).status, 403);
   }
