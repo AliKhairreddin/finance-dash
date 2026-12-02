@@ -49,7 +49,7 @@ test("transaction review bootstrap exposes only matching reference data", () => 
   } as unknown as DashboardSnapshot);
 
   assert.deepEqual(result, {
-    accounts: [{ id: "wise-account", name: "Wise EUR", source: "wise" }],
+    accounts: [{ id: "wise-account", name: "Wise Unverified · EUR", source: "wise" }],
     companies: [{ id: "supplier-1", name: "Supplier", type: "supplier", tags: ["media"] }],
     teams: [{ id: "team-1", name: "Operations", createdAt: "2026-09-02T00:00:00.000Z" }],
     categories: [{

@@ -1,5 +1,6 @@
 import { bankLegalEntities } from "./bankLegalEntities";
-import { wiseEntities } from "./wiseEntities";
+import { revolutLabel } from "./revolutBalances";
+import { wiseEntities, wiseEntityFromAccountName } from "./wiseEntities";
 import type { AccountBalance, DataSource, Transaction } from "./types";
 
 export type BankSource = Extract<DataSource, "wise" | "revolut" | "slash" | "amex" | "mercury" | "flex">;
@@ -43,6 +44,40 @@ function bankCompany(row: BankOwnerFields) {
       return legalEntityLabels.find(entity => entity.id === id) ?? unverifiedEntity;
     }
   }
+}
+
+type WalletAccount = BankOwnerFields & Pick<AccountBalance, "id" | "name"> & { currency?: string };
+
+function walletLabel(account: WalletAccount) {
+  const bank = bankSourceLabel(account.source);
+  const company = bankCompany(account);
+  const prefix = company ? `${bank} ${company.shortLabel}` : bank;
+  let wallet = account.name.trim();
+  if (account.source === "revolut" && account.revolutEntity) {
+    const storedPrefix = revolutLabel(account.revolutEntity) + " · ";
+    if (wallet.startsWith(storedPrefix)) wallet = wallet.slice(storedPrefix.length);
+  } else if (account.source === "wise") {
+    const [profile, ...parts] = wallet.split(" · ");
+    if (parts.length && account.wiseEntity && wiseEntityFromAccountName(profile) === account.wiseEntity) wallet = parts.join(" · ");
+    wallet = wallet.replace(/^Wise (?=[A-Z]{3}$)/, "");
+  } else if (account.source === "amex") {
+    wallet = wallet.replace(/^Amex(?:\s+·)?(?:\s+|$)/i, "");
+  } else if (company && wallet.startsWith(company.label + " · ")) {
+    wallet = wallet.slice(company.label.length + 3);
+  }
+  return wallet ? `${prefix} · ${wallet}` : prefix;
+}
+
+export function bankWalletOptions(accounts: readonly WalletAccount[]) {
+  const unique = new Map(accounts.map(account => [account.id, account]));
+  const options = [...unique.values()].flatMap(account => isBankSource(account.source)
+    ? [{ id: account.id, source: account.source, name: walletLabel(account), currency: account.currency }]
+    : []);
+  const counts = new Map<string, number>();
+  for (const option of options) counts.set(option.name, (counts.get(option.name) ?? 0) + 1);
+  return options.map(({ id, source, name, currency }) => ({
+    id, source, name: counts.get(name)! > 1 && currency ? `${name} · ${currency}` : name
+  })).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }
 
 export function transactionSourceEntity(row: Transaction) {

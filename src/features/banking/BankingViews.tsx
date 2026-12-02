@@ -12,7 +12,6 @@ import { Textarea } from "@/components/ui/textarea";
 import type {
   CreateHoldingPayload,
   DashboardSnapshot,
-  DataSource,
   Holding,
   HoldingAssetType,
   HoldingKind,
@@ -29,7 +28,7 @@ import type {
   BankCardGroupSummary,
   BankMerchantGroupSummary
 } from "../../../shared/bankMerchantGroups";
-import { bankSources, bankSourceMatches, matchesBankChoices, selectedBankChoices, selectedBankSources, type BankSourceOption } from "../../../shared/banks";
+import { bankWalletOptions, bankSourceMatches, matchesBankChoices, selectedBankChoices, type BankSourceOption } from "../../../shared/banks";
 import { transactionBusinessCategory, transactionCategoryOptionsForDirection } from "../../../shared/categories";
 import {
   isInternalTransferTransaction,
@@ -48,18 +47,6 @@ import {
   type BankActivityViewMode
 } from "./BankActivityViews";
 
-const transactionSources: Array<{ value: DataSource; label: string }> = [
-  { value: "wise", label: "Wise" },
-  { value: "revolut", label: "Revolut" },
-  { value: "slash", label: "Slash" },
-  { value: "amex", label: "Amex" },
-  { value: "mercury", label: "Mercury" },
-  { value: "flex", label: "Flex" },
-  { value: "merit", label: "Merit" },
-  { value: "manual", label: "Manual" },
-  { value: "tune", label: "TUNE" },
-  { value: "quinstreet", label: "QuinStreet" }
-];
 function money(value: number, currency = "USD"): string {
   return new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 2 }).format(value);
 }
@@ -72,10 +59,6 @@ function dateLabel(value: string): string {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00`) : new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
   return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(date);
-}
-
-function sourceLabel(source: DataSource): string {
-  return transactionSources.find((item) => item.value === source)?.label ?? source;
 }
 
 export function AllBankTransactionsView({
@@ -201,10 +184,10 @@ export function AllBankTransactionsView({
   );
   const choices = useMemo(() => new Set(selectedBankChoices(source)), [source]);
   const accountOptions = useMemo(
-    () => [...dashboard.accounts.filter(account => account.revolutEntity !== "lmd" || source.includes(":")), ...statementAccounts]
-      .filter((item) => bankSources.some((bankSource) => bankSource.id === item.source))
-      .filter(item => matchesBankChoices(choices, { ...item, accountId: item.id }))
-      .sort((left, right) => sourceLabel(left.source).localeCompare(sourceLabel(right.source)) || left.name.localeCompare(right.name)),
+    () => bankWalletOptions([
+      ...dashboard.accounts.filter(account => account.revolutEntity !== "lmd" || source.includes(":")),
+      ...statementAccounts
+    ].filter(account => matchesBankChoices(choices, { ...account, accountId: account.id }))),
     [dashboard.accounts, statementAccounts, choices, source]
   );
   const virtualAccounts = useMemo(
@@ -371,7 +354,7 @@ export function AllBankTransactionsView({
                     {accountOptions
                       .map((item) => (
                         <NativeSelectOption key={item.id} value={item.id}>
-                          {selectedBankSources(source).length !== 1 ? `${sourceLabel(item.source)} · ${item.name}` : item.name}
+                          {item.name}
                         </NativeSelectOption>
                       ))}
                   </NativeSelect>

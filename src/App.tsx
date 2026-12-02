@@ -163,7 +163,7 @@ import type {
   BankCardGroupSummary,
   BankMerchantGroupSummary
 } from "../shared/bankMerchantGroups";
-import { type BankSource, bankSourceLabel, bankSources, isBankSource, isBankSourceFilter, bankSourceOptions, selectedBankChoices, selectedBankSources, matchesBankChoices, bankSourceMatches, isActiveBalanceSource } from "../shared/banks";
+import { type BankSource, bankSourceLabel, bankSources, isBankSource, isBankSourceFilter, bankSourceOptions, bankWalletOptions, selectedBankChoices, selectedBankSources, matchesBankChoices, bankSourceMatches, isActiveBalanceSource } from "../shared/banks";
 import { financeOperatingDate, shiftFinanceOperatingDate } from "../shared/operatingDate";
 import {
   isRequiredTransactionCategory,
@@ -2950,7 +2950,7 @@ function TransactionReviewerWorkspace({
                     <label>Account
                       <NativeSelect aria-label="Filter transactions by account" value={account} onValueChange={setAccount}>
                         <NativeSelectOption value="all">All accounts</NativeSelectOption>
-                        {accountOptions.map((item) => <NativeSelectOption key={item.id} value={item.id}>{source === "all" ? `${sourceLabel(item.source)} · ${item.name}` : item.name}</NativeSelectOption>)}
+                        {accountOptions.map((item) => <NativeSelectOption key={item.id} value={item.id}>{item.name}</NativeSelectOption>)}
                       </NativeSelect>
                     </label>
                     <label>Direction
@@ -4839,11 +4839,14 @@ function BankReconciliationView({
     : matchFilter === "all"
       ? "All transactions"
       : "Needs category";
-  const accountOptions = [...new Map([
-    ...statementAccounts.map(account => [account.id, account] as const),
-    ...dashboard.accounts.filter(account => account.source === source && (source !== "revolut" || revolutEntityView === "all" || account.revolutEntity === revolutEntityView) && (source !== "mercury" || mercuryEntityView === "all" || account.mercuryEntity === mercuryEntityView) && (source !== "slash" || slashEntityView === "all" || account.slashEntity === slashEntityView)).map(account => [account.id, { id: account.id, name: account.name }] as const),
-    ...rows.filter(row => row.accountId).map(row => [row.accountId!, { id: row.accountId!, name: row.accountName }] as const)
-  ]).values()].sort((left, right) => left.name.localeCompare(right.name));
+  const accountOptions = bankWalletOptions([
+    ...rows.flatMap(row => row.accountId ? [{ ...row, id: row.accountId, name: row.accountName, currency: undefined }] : []),
+    ...statementAccounts,
+    ...dashboard.accounts.filter(account => account.source === source
+      && (source !== "revolut" || revolutEntityView === "all" || account.revolutEntity === revolutEntityView)
+      && (source !== "mercury" || mercuryEntityView === "all" || account.mercuryEntity === mercuryEntityView)
+      && (source !== "slash" || slashEntityView === "all" || account.slashEntity === slashEntityView))
+  ]);
   const slashVirtualAccounts = slashVirtualAccountOptions(dashboard.accounts.filter(account => slashEntityView === "all" || account.slashEntity === slashEntityView));
   const activeFilters: ActiveFilter[] = [
     ...(source === "slash" && slashVirtualAccount !== "all" ? [{
