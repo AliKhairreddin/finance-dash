@@ -96,7 +96,7 @@ export function ActivityLog({ apiBase }: { apiBase: string }) {
       <div className="media-spend-title-row activity-title">
         <h2>Activity Log</h2>
         <InfoPopover align="start" label="dashboard activity">
-          <span>Tracking began {trackingStartLabel}. Records from other Finance accounts are kept for {activityRetentionDays} days.</span>
+          <span>Detailed tracking began {trackingStartLabel}. Earlier entries are sign-ins verified from Cloudflare logs. Records are kept for {activityRetentionDays} days.</span>
           <span>A visit, focus, or interaction in a visible, focused tab counts once per user per UTC minute. Actions show the outcome of each dashboard request.</span>
         </InfoPopover>
         {data && (rows.length > 0 || !beforeTracking) && <span className="activity-event-count">{rows.length.toLocaleString()} {rows.length === 1 ? "event" : "events"}</span>}
@@ -114,7 +114,7 @@ export function ActivityLog({ apiBase }: { apiBase: string }) {
       </div>
     </header>
     {error && <div className="integration-alert" role="alert">{error} {data && "Showing the last loaded activity."}</div>}
-    {data && includesTrackingStart && <p className="activity-coverage">Coverage starts {trackingStartLabel}.</p>}
+    {data && includesTrackingStart && <p className="activity-coverage">Detailed tracking began {trackingStartLabel}.</p>}
     <div className="media-spend-summary">
       {[
         { label: "Sign-ins", value: count("login"), Icon: LogIn }, { label: "Active minutes", value: activeMinutes, Icon: Clock3 },
@@ -123,7 +123,7 @@ export function ActivityLog({ apiBase }: { apiBase: string }) {
     </div>
     <section className="panel media-spend-panel" aria-label="Activity history">
       {!data ? <div className="empty-state" role="status">{error ? "Activity history is unavailable." : "Loading activity history…"}</div>
-        : beforeTracking && !rows.length ? <div className="empty-state"><Activity size={22} /><strong>This period predates activity tracking.</strong><span>Tracking began {trackingStartLabel}.</span></div>
+        : beforeTracking && !rows.length ? <div className="empty-state"><Activity size={22} /><strong>No verified sign-ins for this period.</strong><span>Detailed tracking began {trackingStartLabel}.</span></div>
         : !rows.length ? <div className="empty-state"><Activity size={22} /><strong>No activity recorded{user ? " for " + user : ""} in this period.</strong></div>
         : <><div className="table-wrap"><table className="data-table dense"><thead><tr>
           {keys.map(key => <SortableTableHead key={key} activeSortKey={sort} sortKey={key} direction={direction} onSort={key => {
