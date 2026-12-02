@@ -13061,8 +13061,22 @@ body {
 .amex-statement-table table { width: 100%; }
 .amex-statement-table td { max-width: 400px; overflow-wrap: anywhere; }
 .amex-statement-summary { font-size: 12px; }
-.amex-latest-statement { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 12px; padding: 8px 16px; border-top: 1px solid var(--line-soft); font-size: 13px; }
+.bank-overview-header.bank-amex-header { grid-template-columns: minmax(215px, 1fr) minmax(0, 1.5fr) auto; }
+.bank-amex-header .bank-overview-title { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 12px; }
+.bank-amex-header .bank-overview-title h2 { grid-column: 1; }
+.bank-amex-header .bank-sync-status { grid-column: 1 / -1; grid-row: auto; width: fit-content; }
+.amex-latest-statement { grid-column: 2; grid-row: 1 / 3; display: grid; gap: 2px; font-size: 12px; line-height: 1.25; }
 .amex-latest-statement span + span { color: var(--app-muted); }
+@media (max-width: 1120px) {
+  .bank-overview-header.bank-amex-header { grid-template-columns: minmax(0, 1fr) auto; }
+  .bank-amex-header .bank-headline-metrics { grid-row: 2; grid-column: 1 / -1; }
+}
+@media (max-width: 760px) {
+  .bank-amex-header .bank-overview-title { grid-template-columns: 1fr; }
+  .amex-latest-statement { grid-column: 1; grid-row: auto; margin-top: 4px; }
+  .amex-statements-button { min-width: 36px; min-height: 36px; }
+  .amex-statements-button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 .amex-statement-title strong { flex: 1; overflow-wrap: anywhere; }
 .amex-import-actions { justify-content: flex-end; }
 .amex-import-status { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-soft); }

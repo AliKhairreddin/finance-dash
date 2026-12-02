@@ -4220,23 +4220,25 @@ function BanksView({
     </>
   ) : null;
 
+  const syncStatus = <BankSyncStatus backgroundSync={backgroundSync} integrationStatuses={relevantIntegrationStatuses} />;
+
   return (
     <div className="banks-layout">
       {bankPeriodMetricsError && <div className="income-callout warning" role="alert"><span>{bankPeriodMetricsError}{periodSnapshot ? " Showing the previous calculation." : ""}</span><Button className="secondary-button" disabled={isLoadingBankPeriodMetrics} onClick={onRetryPeriodMetrics}>Retry totals</Button></div>}
       <section className="panel wide-panel bank-overview-bar">
-        <div className={`panel-header bank-overview-header${isManualOnlyBankSource(activeBank) ? " bank-manual-header" : ""}`}>
+        <div className={`panel-header bank-overview-header${isManualOnlyBankSource(activeBank) ? " bank-manual-header" : activeBank === "amex" ? " bank-amex-header" : ""}`}>
           <div className="bank-overview-title">
             <p className="eyebrow">Banks</p>
             <h2>{activeBankLabel}</h2>
+            {activeBank === "amex" && <LatestAmexStatement />}
+            {activeBank === "amex" && activeSourceStatus?.configured && syncStatus}
           </div>
           {headerMetrics && (
             <div className="bank-headline-metrics" aria-label={`${activeBankLabel} key metrics`}>
               {headerMetrics}
             </div>
           )}
-          {isManualOnlyBankSource(activeBank) ? <span className="status-pill">Manual ledger</span> : activeBank === "amex" && !activeSourceStatus?.configured
-            ? <span className="status-pill">Statement imports</span>
-            : <BankSyncStatus backgroundSync={backgroundSync} integrationStatuses={relevantIntegrationStatuses} />}
+          {isManualOnlyBankSource(activeBank) ? <span className="status-pill">Manual ledger</span> : activeBank !== "amex" && syncStatus}
           <div className="bank-header-controls">
             {activeBank === "amex" && <AmexStatementImport onImported={onStatementImported} />}
             {activeBank === "mercury" && (
@@ -4286,7 +4288,6 @@ function BanksView({
             <BankSourceDropdown activeBank={activeBank} sourceFilter={allBankSource} onChange={setAllBankSource} />
           </div>
         </div>
-        {activeBank === "amex" && <LatestAmexStatement />}
       </section>
 
       {isManualOnlyBankSource(activeBank) && <ManualBankTransactions key={activeBank} source={activeBank} />}
