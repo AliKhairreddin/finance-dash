@@ -12562,6 +12562,10 @@ body {
   border-radius: 10px;
 }
 .account-group-total > span:first-child { padding-right: 24px; font-size: 13px; font-weight: 500; line-height: 1.4; }
+.account-virtual-details > summary { padding: 10px 12px; cursor: pointer; font-size: 0.86rem; font-weight: 600; }
+.account-group-balance { display: grid; gap: 2px; }
+.account-group-balance small, .money-company { color: var(--app-muted); font-size: 0.76rem; }
+.money-company { display: block; margin-top: 3px; overflow-wrap: anywhere; }
 .account-group-total strong { font-size: 19px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 @media (max-width: 640px) { .document-form-grid { grid-template-columns: 1fr; } .documents-page > .panel-header { align-items: flex-start; gap: 12px; flex-wrap: wrap; } .document-toolbar > input { max-width: none; } }
 

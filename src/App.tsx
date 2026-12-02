@@ -11,8 +11,8 @@ import { AmexStatementImport } from "./features/banking/AmexStatementImport";
 import { fetchAnalyticsRange, type AnalyticsResponse } from "../shared/analyticsRequest";
 import { claimAutomaticHistoryRequests, waitForBankHistorySync } from "../shared/bankHistorySync";
 import { LinkedDocumentTransaction } from "./features/expenses/LinkedDocumentTransaction";
-import { revolutEntityViews, type RevolutEntityView, revolutEntities, revolutLabel, revolutBalanceIssue } from "../shared/revolutBalances";
-import { accountBalanceGroups } from "../shared/accountBalanceGroups";
+import { revolutEntityViews, type RevolutEntityView, revolutEntities, revolutLabel, revolutBalanceIssue, isCashCurrency } from "../shared/revolutBalances";
+import { accountBalanceGroups, accountBalanceRow, companyBalanceCards, pendingBalanceCompanies, slashVirtualBalanceRows } from "../shared/accountBalanceGroups";
 import { DocumentsView } from "@/features/expenses/DocumentsView";
 import {
   ArrowDownUp,
@@ -403,6 +403,7 @@ const timezoneOptions = [
 ];
 
 function money(value: number, currency = "USD"): string {
+  if (!isCashCurrency(currency)) return value.toLocaleString("en-US", { maximumFractionDigits: 8 }) + " " + currency;
   return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency,
@@ -419,11 +420,11 @@ function formatCurrencyTotals(totals: CurrencyTotals): string {
   return values.length > 0 ? values.map(([currency, total]) => money(total, currency)).join(" · ") : "—";
 }
 
-function formatUsdCurrencyTotal(totals: CurrencyTotals, rates: FxRate[], emptyValue = "—"): string {
+function formatUsdCurrencyTotal(totals: CurrencyTotals, rates: FxRate[], emptyValue = "—", partial = false): string {
   if (!hasCurrencyTotals(totals)) return emptyValue;
   const conversion = convertCurrencyTotalsToUsd(totals, rates);
   const amount = money(conversion.totalUsd, "USD");
-  return conversion.excludedCurrencies.length > 0 ? `Partial ${amount}` : amount;
+  return partial || conversion.excludedCurrencies.length > 0 ? `Partial ${amount}` : amount;
 }
 
 function nativeCurrencyBreakdown(totals: CurrencyTotals): string | undefined {
@@ -3355,9 +3356,10 @@ function Overview({
   const hasPayables = dashboard.payables.length > 0;
   const netOperatingAssetsTone = currencyTotalsTone(dashboard.metrics.netOperatingAssets);
   const assetsTone = currencyTotalsTone(dashboard.metrics.totalAssets);
-  const activeAccounts = dashboard.accounts.filter(account => isActiveBalanceSource(account.source) && hasNonZeroAccountBalance(account));
-  const balanceGroups = accountBalanceGroups(dashboard.accounts.filter(account => account.revolutEntity || hasNonZeroAccountBalance(account)), dashboard.fxRates);
-  const missingRevolutEntities = revolutEntities.filter(entity => !dashboard.accounts.some(account => account.revolutEntity === entity));
+  const activeAccounts = dashboard.accounts.filter(account => isActiveBalanceSource(account.source));
+  const balanceCards = companyBalanceCards(accountBalanceGroups(activeAccounts, dashboard.fxRates));
+  const virtualAccounts = slashVirtualBalanceRows(activeAccounts);
+  const pending = pendingBalanceCompanies(activeAccounts, dashboard.integrationStatus.filter(item => item.configured).map(item => item.id));
 
   return (
     <div className="overview-grid">
@@ -3365,40 +3367,44 @@ function Overview({
         <section className="panel">
           <div className="panel-header compact">
             <h2>Account balances</h2>
-            <span className="total-pill" title={nativeCurrencyBreakdown(dashboard.metrics.totalCash)}>{formatUsdCurrencyTotal(dashboard.metrics.totalCash, dashboard.fxRates)}</span>
+            <span className="total-pill" title={nativeCurrencyBreakdown(dashboard.metrics.totalCash)}>{formatUsdCurrencyTotal(dashboard.metrics.totalCash, dashboard.fxRates, "—", pending.length > 0)}</span>
           </div>
-          {(balanceGroups.length > 0 || missingRevolutEntities.length > 0) && (
+          {(balanceCards.length > 0 || pending.length > 0) && (
             <div className="account-group-totals">
-              {missingRevolutEntities.map(entity => <article className="account-group-total" key={entity}><span>{revolutLabel(entity)}</span><strong>Pending</strong></article>)}
-              {balanceGroups.map(group => (
-                <article className="account-group-total" key={group.id}>
-                  <span>{group.name}</span>
-                  <strong>{group.excludedCurrencies.length || (group.accounts[0]?.revolutEntity && group.staleCurrencies.length) ? "Estimate unavailable" : `≈ ${money(group.totalUsd, "USD")}`}</strong>
-                  <InfoPopover label={`${group.name} balances`}>
-                    {group.id === "slash" && <p>Cash held in Slash accounts, included in available liquidity.</p>}
-                    {group.id === "slash-credit" && <p>Card debt, excluded from available liquidity and this panel’s cash total.</p>}
-                    <p>{Object.entries(group.native).map(([currency, amount]) => money(amount, currency)).join(" · ")}</p>
-                    {group.asOf && <p>FX as of {group.asOf.slice(0, 10)}</p>}
-                    {group.staleCurrencies.length > 0 && <p>Stale rates: {group.staleCurrencies.join(", ")}</p>}
-                    {group.excludedCurrencies.length > 0 && <p>Missing rates: {group.excludedCurrencies.join(", ")}</p>}
+              {balanceCards.map(([label, groups]) => (
+                <article className="account-group-total" key={label}>
+                  <span>{label}</span>
+                  {groups.map(group => (
+                    <div className="account-group-balance" key={group.id}>
+                      {(groups.length > 1 || group.kind !== "Cash") && <small>{group.kind}</small>}
+                      <strong>{group.excludedCurrencies.length || (group.accounts[0].revolutEntity && group.staleCurrencies.length) ? "Estimate unavailable" : `≈ ${money(group.totalUsd, "USD")}`}</strong>
+                    </div>
+                  ))}
+                  <InfoPopover label={`${label} balances`}>
+                    {groups.map(group => <div key={group.id}>
+                      <p>{group.kind} · {formatCurrencyTotals(group.native)}</p>
+                      {(group.kind === "Available credit" || group.kind === "Card debt") && <p>Excluded from the cash total.</p>}
+                      {group.asOf && <p>FX as of {group.asOf.slice(0, 10)}</p>}
+                      {group.staleCurrencies.length > 0 && <p>Stale rates: {group.staleCurrencies.join(", ")}</p>}
+                      {group.excludedCurrencies.length > 0 && <p>Missing rates: {group.excludedCurrencies.join(", ")}</p>}
+                    </div>)}
                   </InfoPopover>
                 </article>
               ))}
+              {pending.map(label => <article className="account-group-total" key={label}><span>{label}</span><strong>Pending</strong></article>)}
             </div>
           )}
           <SimpleMoneyTable
             sortPrefix="overviewAccounts"
             nameLabel="Account"
-            rows={activeAccounts.map((item) => ({
-              id: item.id,
-              name: item.name,
-              title: item.name,
-              amount: item.balance,
-              currency: item.currency,
-              source: sourceLabel(item.source)
-            }))}
+            secondaryLabel="Bank / company"
+            rows={activeAccounts.map(accountBalanceRow)}
             emptyLabel="No connected account balances"
           />
+          {virtualAccounts.length > 0 && <details className="account-virtual-details">
+            <summary>Slash virtual accounts ({virtualAccounts.length})</summary>
+            <SimpleMoneyTable sortPrefix="overviewVirtualAccounts" nameLabel="Virtual account" secondaryLabel="Bank / company" rows={virtualAccounts} />
+          </details>}
         </section>
 
         <div className="overview-balance-stack">
@@ -6176,7 +6182,7 @@ function SimpleMoneyTable({
   nameLabel = "Account",
   secondaryLabel = "Source"
 }: {
-  rows: Array<{ id: string; name: string; title: string; amount: number; currency: string; source: string }>;
+  rows: Array<{ id: string; name: string; title: string; amount: number | null; currency: string; source: string; company?: string }>;
   sortPrefix: string;
   dense?: boolean;
   emptyLabel?: string;
@@ -6190,7 +6196,7 @@ function SimpleMoneyTable({
     allowedValues: ["asc", "desc"]
   });
   const sortedRows = [...rows].sort((left, right) => {
-    const value = (row: typeof left) => sortKey === "balance" ? row.amount : row[sortKey];
+    const value = (row: typeof left) => sortKey === "balance" ? row.amount : sortKey === "source" ? [row.source, row.company].filter(Boolean).join(" · ") : row.name;
     return compareTableValues(value(left), value(right), direction) || left.id.localeCompare(right.id);
   });
   function requestSort(next: BankDetailAccountSortKey) {
@@ -6210,8 +6216,8 @@ function SimpleMoneyTable({
         {sortedRows.length > 0 ? sortedRows.map((row) => (
           <tr className="money-row" key={row.id}>
             <td className="money-name" title={row.title}>{row.name}</td>
-            <td><span className={`source-pill ${row.source.toLowerCase()}`}>{row.source}</span></td>
-            <td className={`money-amount ${row.amount < 0 ? "danger-text" : ""}`}>{money(row.amount, row.currency)}</td>
+            <td><span className={`source-pill ${row.source.toLowerCase()}`}>{row.source}</span>{row.company && <small className="money-company">{row.company}</small>}</td>
+            <td className={`money-amount ${row.amount !== null && row.amount < 0 ? "danger-text" : ""}`}>{row.amount === null ? "Unavailable" : money(row.amount, row.currency)}</td>
           </tr>
         )) : <tr><td className="money-empty" colSpan={3}>{emptyLabel}</td></tr>}
       </tbody>

@@ -47,7 +47,7 @@ test("Flex uses native currency scale, preserves balance timestamps, and exclude
   assert.equal(result.accounts[1].flex?.available, 15000);
   assert.equal(result.accounts[0].updatedAt, at);
   assert.equal(calculateApproximateUsdTotals(result.accounts, [], []).totalUsd, 15000);
-  assert.deepEqual(accountBalanceGroups(result.accounts, []).map(g => g.id), ["flex", "flex-credit"]);
+  assert.deepEqual(accountBalanceGroups(result.accounts, []).map(g => g.id), ["flex-mojo", "flex-mojo-credit"]);
 });
 test("Flex follows account cursors and rejects empty, partial, foreign, duplicate or unavailable account snapshots", async () => {
   const urls: URL[] = [];

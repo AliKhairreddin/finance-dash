@@ -33,11 +33,11 @@ export function OwnerBankCards({ apiBase, preview }: { apiBase: string; preview:
         {!data.groups.length && !data.pending.length && <p>No saved bank balances.</p>}
         {selected && <div className="owner-breakdown"><div className="owner-heading"><h3>{selected.name}</h3>
           {selected.asOf && <small>Balances as of {new Date(selected.asOf).toLocaleString()}</small>}</div>
-          {selected.debt && <p>Card debt is excluded from the cash total.</p>}
+          {selected.debt && <p>This card balance is excluded from the cash total.</p>}
           {selected.fxAsOf && <small>FX as of {selected.fxAsOf.slice(0, 10)}</small>}
           {selected.staleRates.length > 0 && <small>Stale exchange rates · {selected.staleRates.join(", ")}</small>}
           {selected.missingRates.length > 0 && <small>Missing exchange rates · {selected.missingRates.join(", ")}</small>}
-          <ReviewTable key={selected.id} name="ownerBankAccount" caption={selected.name + " account balances"} empty="No nonzero account balances."
+          <ReviewTable key={selected.id} name="ownerBankAccount" caption={selected.name + " account balances"} empty="No saved account balances."
             rows={selected.accounts} columns={[{ key: "name", label: "Account" }, { key: "currency", label: "Currency" },
               { key: "balance", label: "Native balance", show: r => nativeBalance(r.balance, r.currency) }]}
             mobileRow={r => <div className="owner-mobile-line"><span>{r.name}<small>{r.currency}</small></span><strong>{nativeBalance(r.balance, r.currency)}</strong></div>} />
