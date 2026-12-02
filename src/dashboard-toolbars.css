@@ -118,7 +118,7 @@
 .invoice-panel .selection-action-bar > span { white-space: normal; }
 .compact-toolbar-options .compact-action-label { display: inline; }
 .redtrack-report-views > * { flex: 1 1 0; min-width: 0; }
-.redtrack-page { min-width: 0; }
+.redtrack-page { min-width: 0; grid-template-columns: minmax(0, 1fr); }
 
 
 .management-report-panel .management-list-toolbar {
@@ -291,4 +291,13 @@
   .redtrack-report-tools .secondary-button { width: auto; }
 
 
+}
+
+@media (max-width: 480px) {
+  .redtrack-page .media-spend-header-actions > button:not(.bank-date-range-trigger) {
+    flex: 0 0 36px;
+    min-width: 36px;
+    padding-inline: 0;
+  }
+  .redtrack-page .media-spend-header-actions > .secondary-button:not(.bank-date-range-trigger) > span { display: none; }
 }

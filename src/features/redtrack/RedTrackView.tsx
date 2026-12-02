@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { ArrowUpRight, ChevronLeft, ChevronRight, CircleAlert, Database, ExternalLink, Link2, Loader2, Pencil, RefreshCw } from "lucide-react";
+import { ArrowUpRight, ChevronLeft, ChevronRight, CircleAlert, CloudDownload, Database, ExternalLink, Link2, Loader2, Pencil, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -159,7 +159,7 @@ export function RedTrackView({ apiBase }: { apiBase: string }) {
           presetOptions={[{ value: "today", label: "Today" }, { value: "yesterday", label: "Yesterday" }, { value: "last7", label: "Last 7 days" }, { value: "last30", label: "Last 30 days" }, { value: "monthToDate", label: "Month to date" }]}
           triggerLabel={calendarDateRangeLabel(dateRange)} />
         <Button className="icon-button" aria-label="Refresh saved RedTrack data" title="Refresh saved data" onClick={() => { setRefresh(value => value + 1); setNotice(""); }} disabled={loading}><RefreshCw size={15} className={loading ? "spin" : ""} /></Button>
-        <Button className="secondary-button" aria-label="Sync from RedTrack" title="Sync from RedTrack" onClick={() => { syncRequest.current = query; setRefresh(value => value + 1); setNotice(""); }} disabled={loading}><RefreshCw size={15} /><span>Sync<span className="compact-action-label"> from RedTrack</span></span></Button>
+        <Button className="secondary-button" aria-label="Sync from RedTrack" title="Sync from RedTrack" onClick={() => { syncRequest.current = query; setRefresh(value => value + 1); setNotice(""); }} disabled={loading}><CloudDownload size={15} /><span>Sync<span className="compact-action-label"> from RedTrack</span></span></Button>
       </div>
     </header>
     {(error || rangeError) && <div className="integration-alert" role="alert"><CircleAlert size={17} /><span>{rangeError ?? error}</span></div>}
