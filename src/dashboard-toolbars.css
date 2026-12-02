@@ -95,6 +95,8 @@
 
 .media-spend-status-and-views { display: flex; align-items: center; gap: 8px; min-width: 0; }
 @media (min-width: 901px) {
+  .document-library-toolbar { flex-wrap: nowrap; }
+  .document-library-title, .document-library-actions { flex: none; }
   .media-spend-page-header { align-items: center; }
   .media-spend-toolbar:has(> .media-spend-status-and-views) { flex-wrap: nowrap; }
   .media-spend-status-and-views + .media-spend-toolbar-controls {
