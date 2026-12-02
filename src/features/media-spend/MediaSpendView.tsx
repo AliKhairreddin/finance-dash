@@ -1035,7 +1035,7 @@ function CognitiveSpendView({
             </FilterPopover>
             <Button className="icon-button" aria-label="Export media spend CSV" title={`Export all ${visibleRowCount} filtered rows`} disabled={isLoading || visibleRowCount === 0} onClick={exportTable} type="button"><Download size={15} /></Button>
             {selectedAssignmentTargets.length > 0 && (
-              <ResponsiveToolbarGroup label="Selected media spend actions" activeCount={selectedAssignmentTargets.length} compactBelow={1480}>
+              <ResponsiveToolbarGroup label="Selected media spend actions" activeCount={selectedAssignmentTargets.length} compactBelow={1780}>
                 <span><strong>{selectedAssignmentTargets.length.toLocaleString()}</strong> {viewMode === "accounts" ? "ad accounts" : "business managers"} selected</span>
                 {viewMode === "accounts" && <Button className="secondary-button" onClick={() => setPaymentDialogOpen(true)} type="button">Set payment method</Button>}
                 <Button className="secondary-button" onClick={() => setSelectedTargets(new Set())} type="button">Clear</Button>
