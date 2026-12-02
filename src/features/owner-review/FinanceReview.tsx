@@ -73,7 +73,8 @@ function PublishForm({ apiBase, dashboard, selectedPeriod }: { apiBase: string; 
       const review = list.data?.find(r => r.current && r.period === p);
       return <option value={p} key={p}>{monthLabel(p)}{review ? " · " + reviewStatus(review) : ""}</option>;
     })}</select></label></div>
-    {list.data && !sameImport && canPublishPeriod(dashboard, period) &&
+    {current?.balanceUpdateAvailable && <p role="status">A partner’s Distribution statement has changed since this version was published.</p>}
+    {list.data && (!sameImport || current?.balanceUpdateAvailable) && canPublishPeriod(dashboard, period) &&
       <PartnerSelector selected={publishTo} addresses={contacts.data} onSelect={setPublishTo} disabled={busy || !contacts.data}
         action={current ? "Publish revised report and email" : "Publish and email"}
         onSend={recipients => save("publish", { period, importId: dashboard.metadata.importId, expectedRevision: current?.revision ?? 0, recipients }, "Report published.")} />}
@@ -85,13 +86,13 @@ function PublishForm({ apiBase, dashboard, selectedPeriod }: { apiBase: string; 
     {shown && <section><div className="owner-heading"><label>Published version<select value={shown.id} onChange={e => setVersion(e.target.value)}>
       {versions.map(r => <option key={r.id} value={r.id}>Version {r.revision} · {new Date(r.publishedAt).toLocaleDateString()}</option>)}</select></label><ReviewStatus review={shown} /></div>
       <Signers review={shown} />
-      {shown.current && !shown.priorConfirmation && shown.invitedOwners.length < owners.length &&
+      {shown.current && !shown.priorConfirmation && !shown.balanceUpdateAvailable && shown.invitedOwners.length < owners.length &&
         <PartnerSelector selected={followUp?.reviewId === shown.id ? followUp.recipients : []} invited={shown.invitedOwners} addresses={contacts.data}
           onSelect={recipients => setFollowUp({ reviewId: shown.id, recipients })} disabled={busy || !contacts.data} action="Send sign-off to"
           onSend={recipients => save<Owner[]>("invite", { id: shown.id, recipients }, added =>
             added.length ? "Sign-off emails queued." : "The selected partners were already invited.")} />}
       <div className="review-mail">{shown.mail?.map(m => <div key={m.owner}><span>{m.owner} · Email {m.state === "sent" ? "accepted" : m.state}</span>
-        {m.error && <small>{m.error}</small>}{shown.current && (m.state === "failed" || m.state === "unconfirmed") &&
+        {m.error && <small>{m.error}</small>}{shown.current && !shown.balanceUpdateAvailable && (m.state === "failed" || m.state === "unconfirmed") &&
           <button className="owner-link" disabled={busy} onClick={() => save("retry-email", { id: shown.id, owner: m.owner }, "Email queued again.")}>Resend to {m.owner}</button>}</div>)}</div></section>}
     {message && <p role="status">{message}</p>}{(error || list.error || contacts.error) && <p role="alert">{error || list.error || contacts.error} <button className="owner-link" onClick={() => { setError(""); setRevision(n => n + 1); }}>Reload</button></p>}</div>;
 }

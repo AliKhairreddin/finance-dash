@@ -1,8 +1,9 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalMutation, mutation, query } from "./_generated/server";
-import { addresses, decisionState, owner } from "./ownerReviewSchema";
-import { canPublishPeriod, ownerReport, owners, ownerTransaction, type Owner } from "../shared/ownerReview";
+import { addresses, decisionState, distributionReference, mailReceipt, owner } from "./ownerReviewSchema";
+import { canPublishPeriod, ownerReport, owners, ownerTransaction, type Owner, type ReviewBalance } from "../shared/ownerReview";
+import { recordReviewedBalance } from "./partnerBalances";
 import type { ManagementReportDashboard } from "../shared/managementReport";
 import type { Doc, Id } from "./_generated/dataModel";
 
@@ -18,20 +19,26 @@ function authorize(token: string) {
   if (!process.env.CONVEX_SERVICE_TOKEN || token !== process.env.CONVEX_SERVICE_TOKEN) throw new ConvexError("Unauthorized");
 }
 
-function summary(row: Doc<"ownerReviews">, finance: boolean) {
+function summary(row: Doc<"ownerReviews">, finance: boolean, viewer?: Owner) {
   const { _id: id, period, revision, importId, current, publishedAt, decisions } = row;
+  const balances = row.mail.flatMap(m => m.distribution && (finance || m.owner === viewer) ? [[m.owner, m.distribution]] : []);
   return { id, period, revision, importId, current, publishedAt, decisions, invitedOwners: row.mail.map(m => m.owner),
+    ...(balances.length && { combinedBalances: Object.fromEntries(balances) }),
     ...(row.signOffSource ? { priorConfirmation: { by: row.publishedBy, at: publishedAt } } : {}),
     ...(finance ? { mail: row.mail.map(({ owner, state, error }) => ({ owner, state, error })) } : {}) };
 }
 
 export const list = query({
-  args: { ...service, ...pageArgs, finance: v.boolean() }, returns: v.any(),
+  args: { ...service, ...pageArgs, finance: v.boolean(), viewer: v.optional(owner) }, returns: v.any(),
   handler: async (ctx, args) => {
     authorize(args.serviceToken);
     const result = await ctx.db.query("ownerReviews").withIndex("by_period_revision").order("desc")
       .paginate({ cursor: args.cursor, numItems: 40 });
-    return { rows: result.page.map(row => summary(row, args.finance)), next: result.isDone ? null : result.continueCursor };
+    const snapshot = args.finance && result.page.some(row => row.current && row.mail.some(m => m.distribution))
+      ? await latestBalanceSnapshot(ctx) : null;
+    return { rows: result.page.map(row => ({ ...summary(row, args.finance, args.viewer),
+      ...(snapshot && row.current && balancesChanged(row, snapshot) && { balanceUpdateAvailable: true })
+    })), next: result.isDone ? null : result.continueCursor };
   }
 });
 
@@ -103,13 +110,25 @@ async function readableMonth(ctx: QueryCtx, id: Id<"ownerReviews"> | { importId:
   return { review, source, period: review.period };
 }
 
-async function queueInvitations(ctx: MutationCtx, id: Id<"ownerReviews">, mail: Doc<"ownerReviews">["mail"], recipients: Owner[]) {
+async function queueInvitations(ctx: MutationCtx, id: Id<"ownerReviews">, recipients: Owner[]) {
   if (!recipients.length) throw new ConvexError("Select at least one partner.");
+  const review = await ctx.db.get(id);
+  if (!review?.current) throw new ConvexError("Open the current report version before inviting partners.");
+  const { mail } = review;
   const added = owners.filter(name => recipients.includes(name) && !mail.some(item => item.owner === name));
   if (!added.length) return added;
   const contacts = await ctx.db.query("ownerReviewContacts").unique();
   const updatedAt = Date.now();
-  const invitations = added.map(owner => ({ owner, email: recipientEmail(contacts, owner), state: "queued" as const, attempt: 1, updatedAt, error: "" }));
+  const latest = await latestWorkbook(ctx);
+  if (mail.some(m => m.distribution) && latest?.importId !== review.importId) {
+    throw new ConvexError("Publish the latest Management workbook before inviting partners.");
+  }
+  const snapshot = latest?.reportingThrough === review.period && latest.importId === review.importId ? await latestBalanceSnapshot(ctx) : null;
+  const invitations = added.map(owner => {
+    const distribution = statementReference(snapshot, owner);
+    return { owner, email: recipientEmail(contacts, owner), state: "queued" as const, attempt: 1, updatedAt, error: "",
+      ...(distribution && { distribution }) };
+  });
   await ctx.db.patch(id, { mail: [...mail, ...invitations] });
   for (const owner of added) await ctx.scheduler.runAfter(0, internal.ownerReviewMail.deliver, { id, owner, attempt: 1 });
   return added;
@@ -122,7 +141,7 @@ export const invite = mutation({
     const review = await ctx.db.get(args.id);
     if (!review?.current) throw new ConvexError("Open the current report version before inviting partners.");
     if (review.signOffSource) throw new ConvexError("This report was already signed off.");
-    return await queueInvitations(ctx, review._id, review.mail, args.recipients);
+    return await queueInvitations(ctx, review._id, args.recipients);
   }
 });
 
@@ -135,8 +154,13 @@ export const publish = mutation({
     if (!canPublishPeriod(latest.dashboard, args.period)) throw new ConvexError("This month needs a validated report with revenue, gross profit and net profit.");
     const previous = await ctx.db.query("ownerReviews").withIndex("by_current_period", q => q.eq("current", true).eq("period", args.period)).unique();
     if (previous?.importId === latest.importId) {
-      if (!previous.signOffSource) await queueInvitations(ctx, previous._id, previous.mail, args.recipients);
-      return previous._id;
+      if (!args.recipients.length) throw new ConvexError("Select at least one partner.");
+      if (previous.revision === args.expectedRevision + 1 && args.recipients.every(owner => previous.mail.some(m => m.owner === owner))) return previous._id;
+      if (previous.revision !== args.expectedRevision) throw new ConvexError("A newer review was published. Reload before continuing.");
+      if (!balancesChanged(previous, await latestBalanceSnapshot(ctx))) {
+        if (!previous.signOffSource) await queueInvitations(ctx, previous._id, args.recipients);
+        return previous._id;
+      }
     }
     if ((previous?.revision ?? 0) !== args.expectedRevision) throw new ConvexError("A newer review was published. Reload before continuing.");
     if (previous) await ctx.db.patch(previous._id, { current: false });
@@ -145,7 +169,52 @@ export const publish = mutation({
       period: args.period, revision: args.expectedRevision + 1, importId: latest.importId,
       current: true, publishedAt, publishedBy: args.actor, decisions: [], mail: []
     });
-    await queueInvitations(ctx, id, [], args.recipients);
+    await queueInvitations(ctx, id, args.recipients);
+    return id;
+  }
+});
+
+function sameDistribution(a: ReviewBalance | undefined, b: ReviewBalance) {
+  return !!a && a.asOf === b.asOf && a.revision === b.revision && a.owed === b.owed;
+}
+
+function latestBalanceSnapshot(ctx: QueryCtx) {
+  return ctx.db.query("partnerBalanceSnapshots").withIndex("by_asOf").order("desc").first();
+}
+
+function statementReference(snapshot: Doc<"partnerBalanceSnapshots"> | null, owner: Owner): ReviewBalance | undefined {
+  const statement = snapshot?.partners.find(p => p.name === owner);
+  if (snapshot && statement && Number.isFinite(statement.owed)) {
+    return { asOf: snapshot.asOf, revision: snapshot.revisions?.[owner] ?? 1, owed: statement.owed };
+  }
+}
+
+function balancesChanged(review: Doc<"ownerReviews">, snapshot: Doc<"partnerBalanceSnapshots"> | null) {
+  return review.mail.some(m => m.distribution && !sameDistribution(statementReference(snapshot, m.owner), m.distribution));
+}
+
+export const reopenLatestForAmin = internalMutation({
+  args: { previousId: reviewId, distribution: distributionReference }, returns: reviewId,
+  handler: async (ctx, { previousId, distribution }) => {
+    const previous = await ctx.db.get(previousId);
+    const source = await latestWorkbook(ctx);
+    if (!previous?.signOffSource || !source?.dashboard || source.importId !== previous.importId ||
+      source.reportingThrough !== previous.period || !canPublishPeriod(source.dashboard, previous.period)) {
+      throw new ConvexError("The selected review must be the historical sign-off for the latest validated reporting close.");
+    }
+    const current = await ctx.db.query("ownerReviews").withIndex("by_current_period", q =>
+      q.eq("current", true).eq("period", previous.period)).unique();
+    if (current?.reopenedFrom === previousId && sameDistribution(current.mail.find(m => m.owner === "Amin")?.distribution, distribution)) return current._id;
+    if (current?._id !== previousId) throw new ConvexError("The selected review has already been superseded.");
+    if (!sameDistribution(statementReference(await latestBalanceSnapshot(ctx), "Amin"), distribution)) {
+      throw new ConvexError("The latest Distribution statement differs from the selected balance.");
+    }
+    await ctx.db.patch(previousId, { current: false });
+    const id = await ctx.db.insert("ownerReviews", {
+      period: previous.period, revision: previous.revision + 1, importId: previous.importId, current: true,
+      publishedAt: Date.now(), publishedBy: "Finance", decisions: [], mail: [], reopenedFrom: previousId
+    });
+    await queueInvitations(ctx, id, ["Amin"]);
     return id;
   }
 });
@@ -182,7 +251,7 @@ export const report = query({
   args: { ...service, id: readTarget, owner }, returns: v.any(), handler: async (ctx, args) => {
     authorize(args.serviceToken);
     const { review, source, period } = await readableMonth(ctx, args.id);
-    return { review: review ? summary(review, false) : null, report: ownerReport(source.dashboard, period, args.owner) };
+    return { review: review ? summary(review, false, args.owner) : null, report: ownerReport(source.dashboard, period, args.owner) };
   }
 });
 
@@ -198,19 +267,36 @@ export const transactions = query({
 });
 
 export const decide = mutation({
-  args: { ...service, id: reviewId, owner, state: decisionState, comment: v.string() }, returns: v.null(),
+  args: { ...service, id: reviewId, owner, state: decisionState, comment: v.string(),
+    expectedBalance: v.optional(v.object({ asOf: v.string(), revision: v.number() })) }, returns: v.null(),
   handler: async (ctx, args) => {
     authorize(args.serviceToken);
     const row = await ctx.db.get(args.id);
     if (!row?.current) throw new ConvexError("Finance published a newer version. Open the current version to sign off.");
     if (row.signOffSource) throw new ConvexError("This version was already signed off.");
-    if (!row.mail.some(m => m.owner === args.owner)) throw new ConvexError("Finance has not invited you to sign off on this version yet.");
+    const invitation = row.mail.find(m => m.owner === args.owner);
+    if (!invitation) throw new ConvexError("Finance has not invited you to sign off on this version yet.");
+    const balance = invitation.distribution;
+    if (balance && args.state === "approved" &&
+      (args.expectedBalance?.asOf !== balance.asOf || args.expectedBalance.revision !== balance.revision)) {
+      throw new ConvexError("Review the linked Distribution statement before approving.");
+    }
     const comment = args.comment.trim();
     if (comment.length > 2000 || (args.state === "changes" && !comment)) throw new ConvexError("Describe the requested changes in 1 to 2,000 characters.");
     const existing = row.decisions.find(d => d.owner === args.owner);
     if (existing?.state === args.state && existing.comment === comment) return null;
     if (existing) throw new ConvexError("Your decision has already been recorded for this version.");
-    await ctx.db.patch(row._id, { decisions: [...row.decisions, { owner: args.owner, state: args.state, comment, at: Date.now() }] });
+    const at = Date.now();
+    if (balance) {
+      const source = await latestWorkbook(ctx);
+      if (source?.importId !== row.importId || !sameDistribution(statementReference(await latestBalanceSnapshot(ctx), args.owner), balance)) {
+        throw new ConvexError("The Management report or Distribution statement changed. Finance must publish a current review.");
+      }
+      if (args.state === "approved") await recordReviewedBalance(ctx, {
+        reviewId: row._id, login: args.owner, partner: args.owner, asOf: balance.asOf, revision: balance.revision, signedAt: at
+      });
+    }
+    await ctx.db.patch(row._id, { decisions: [...row.decisions, { owner: args.owner, state: args.state, comment, at }] });
     return null;
   }
 });
@@ -232,25 +318,39 @@ export const retryEmail = mutation({
 });
 
 export const claimMail = internalMutation({
-  args: attemptArgs, returns: v.union(v.null(), v.object({ email: v.string(), period: v.string(), revision: v.number() })),
+  args: attemptArgs, returns: v.union(v.null(), v.object({ email: v.string(), period: v.string(), revision: v.number(), distribution: v.optional(distributionReference) })),
   handler: async (ctx, args) => {
     const row = await ctx.db.get(args.id);
     const item = row?.mail.find(m => m.owner === args.owner);
     if (!row?.current || item?.attempt !== args.attempt || item.state !== "queued") return null;
+    const distribution = item.distribution;
+    if (distribution && ((await latestWorkbook(ctx))?.importId !== row.importId ||
+      !sameDistribution(statementReference(await latestBalanceSnapshot(ctx), args.owner), distribution))) {
+      await ctx.db.patch(row._id, { mail: row.mail.map(m => m.owner === args.owner
+        ? { ...m, state: "failed", updatedAt: Date.now(), error: "The report or Distribution statement changed. Publish the current figures before sending." } : m) });
+      return null;
+    }
     await ctx.db.patch(row._id, { mail: row.mail.map(m => m.owner === args.owner ? { ...m, state: "sending", updatedAt: Date.now() } : m) });
     await ctx.scheduler.runAfter(120000, internal.ownerReviews.finishMail, { ...args, state: "unconfirmed", error: "Delivery was not confirmed. Check with the owner before resending." });
-    return { email: item.email, period: row.period, revision: row.revision };
+    return { email: item.email, period: row.period, revision: row.revision, ...(distribution && { distribution }) };
   }
 });
 
 export const finishMail = internalMutation({
-  args: { ...attemptArgs, state: v.union(v.literal("sent"), v.literal("failed"), v.literal("unconfirmed")), error: v.string() },
+  args: { ...attemptArgs, state: v.union(v.literal("sent"), v.literal("failed"), v.literal("unconfirmed")), error: v.string(), receipt: v.optional(mailReceipt) },
   returns: v.null(), handler: async (ctx, args) => {
     const row = await ctx.db.get(args.id);
     if (!row?.mail.some(m => m.owner === args.owner && m.attempt === args.attempt && m.state === "sending")) return null;
     await ctx.db.patch(row._id, { mail: row.mail.map(m =>
       m.owner === args.owner && m.attempt === args.attempt && m.state === "sending"
-        ? { ...m, state: args.state, updatedAt: Date.now(), error: args.error } : m) });
+        ? { ...m, state: args.state, updatedAt: Date.now(), error: args.error, ...(args.receipt && { receipt: args.receipt }) } : m) });
+    if (args.state === "sent" && args.receipt) {
+      for (const admin of ["Ali", "Ali M"] as const) {
+        const id = await ctx.db.insert("ownerReviewAdminNotices", { reviewId: row._id, owner: args.owner, emailAttempt: args.attempt,
+          admin, state: "queued", attempt: 1, updatedAt: Date.now(), error: "" });
+        await ctx.scheduler.runAfter(0, internal.ownerReviewMail.notifyAdmin, { id, attempt: 1 });
+      }
+    }
     return null;
   }
 });

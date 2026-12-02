@@ -20,7 +20,10 @@ export const balanceSnapshot = v.object({
 const reviewedStatement = v.object({
   ...partnerStatement.fields,
   revision: v.number(),
-  signedAt: v.union(v.null(), v.number())
+  review: v.union(v.null(), v.object({
+    id: v.string(), period: v.string(), state: v.union(v.literal("pending"), v.literal("approved"), v.literal("changes")),
+    decidedAt: v.union(v.number(), v.null())
+  }))
 });
 export type ReviewedStatement = Infer<typeof reviewedStatement>;
 

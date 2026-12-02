@@ -1,7 +1,7 @@
 import { convexToJson, ConvexError, v } from "convex/values";
-import { internalMutation, mutation, query, type QueryCtx } from "./_generated/server";
+import { internalMutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { balanceSnapshot, balanceView, balancePartner, type BalancePartner } from "../shared/partnerBalances";
-import { ownerForLogin } from "../shared/ownerReview";
+import type { Id } from "./_generated/dataModel";
 import { requireSyncLease } from "./integrationSync";
 
 const key = "ali-partner-balances";
@@ -13,11 +13,6 @@ function authorize(token: string) {
 
 function latest(ctx: QueryCtx) {
   return ctx.db.query("partnerBalanceSnapshots").withIndex("by_asOf").order("desc").first();
-}
-
-function signOff(ctx: QueryCtx, partner: BalancePartner, asOf: string, revision: number) {
-  return ctx.db.query("partnerBalanceSignOffs").withIndex("by_partner_asOf_revision", q =>
-    q.eq("partner", partner).eq("asOf", asOf).eq("revision", revision)).unique();
 }
 
 export const claim = internalMutation({
@@ -70,37 +65,38 @@ export const current = query({
   handler: async (ctx, { serviceToken, viewer }) => {
     authorize(serviceToken);
     const saved = await latest(ctx);
+    const review = await ctx.db.query("ownerReviews").withIndex("by_current_period", q => q.eq("current", true)).order("desc").first();
     const job = await ctx.db.query("integrationSyncJobs").withIndex("by_key", q => q.eq("key", key)).unique();
     return {
       checkedAt: job?.lastSuccessAt ? Date.parse(job.lastSuccessAt) : null, failed: !!job?.error,
       snapshot: saved && {
         asOf: saved.asOf, coverage: saved.coverage, openingPeriod: saved.openingPeriod,
         total: viewer === "finance" ? saved.total : null,
-        partners: await Promise.all(saved.partners.filter(p => viewer === "finance" || p.name === viewer).map(async p => {
+        partners: saved.partners.filter(p => viewer === "finance" || p.name === viewer).map(p => {
           const revision = saved.revisions?.[p.name] ?? 1;
-          const receipt = await signOff(ctx, p.name, saved.asOf, revision);
-          return { ...p, revision, signedAt: receipt?.signedAt ?? null };
-        }))
+          const pinned = review?.mail.find(m => m.owner === p.name)?.distribution;
+          const decision = review?.decisions.find(d => d.owner === p.name);
+          const linked = review && pinned?.asOf === saved.asOf && pinned.revision === revision && pinned.owed === p.owed;
+          return { ...p, revision, review: linked ? { id: review._id, period: review.period,
+            state: decision?.state ?? "pending" as const, decidedAt: decision?.at ?? null } : null };
+        })
       }
     };
   }
 });
 
-export const sign = mutation({
-  args: { serviceToken: v.string(), login: v.string(), partner: balancePartner, asOf: v.string(), revision: v.number() },
-  returns: v.null(),
-  handler: async (ctx, { serviceToken, login, partner, asOf, revision }) => {
-    authorize(serviceToken);
-    if (ownerForLogin(login) !== partner) throw new ConvexError("You can only sign your own balance.");
-    const saved = await latest(ctx);
-    const statement = saved?.partners.find(p => p.name === partner);
-    if (!saved || !statement || saved.asOf !== asOf || (saved.revisions?.[partner] ?? 1) !== revision) {
-      throw new ConvexError("Your statement has changed. Review the latest balance before signing.");
-    }
-    if (!await signOff(ctx, partner, asOf, revision)) {
-      await ctx.db.insert("partnerBalanceSignOffs", { partner, asOf, revision, signedAt: Date.now(), signedBy: login,
-        coverage: saved.coverage, openingPeriod: saved.openingPeriod, statement });
-    }
-    return null;
+export async function recordReviewedBalance(ctx: MutationCtx, { reviewId, login, partner, asOf, revision, signedAt }: {
+  reviewId: Id<"ownerReviews">; login: string; partner: BalancePartner; asOf: string; revision: number; signedAt: number;
+}) {
+  const saved = await latest(ctx);
+  const statement = saved?.partners.find(p => p.name === partner);
+  if (!saved || !statement || saved.asOf !== asOf || (saved.revisions?.[partner] ?? 1) !== revision) {
+    throw new ConvexError("Your Distribution statement changed. Finance must publish the updated figures for review.");
   }
-});
+  const receipt = await ctx.db.query("partnerBalanceSignOffs").withIndex("by_review_partner", q =>
+    q.eq("reviewId", reviewId).eq("partner", partner)).unique();
+  if (!receipt) {
+    await ctx.db.insert("partnerBalanceSignOffs", { reviewId, partner, asOf, revision, signedAt, signedBy: login,
+      coverage: saved.coverage, openingPeriod: saved.openingPeriod, statement });
+  }
+}

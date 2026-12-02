@@ -17,10 +17,13 @@ export function ownerForLogin(username: string): Owner | null {
 export const ownerMetrics = ["revenue", "marketing-spend", "gross-profit", "operating-spend", "net-profit"] as const;
 export type ReviewDecision = { owner: Owner; state: "approved" | "changes"; at: number; comment: string };
 export type MailState = "queued" | "sending" | "sent" | "failed" | "unconfirmed";
+export type ReviewBalance = { asOf: string; revision: number; owed: number };
 export type ReviewSummary = {
   id: string; period: string; revision: number; current: boolean; publishedAt: number;
   decisions: ReviewDecision[]; invitedOwners: Owner[]; importId: string;
   priorConfirmation?: { by: string; at: number };
+  combinedBalances?: Partial<Record<Owner, ReviewBalance>>;
+  balanceUpdateAvailable?: boolean;
   mail?: { owner: Owner; state: MailState; error: string }[];
 };
 export type ReviewAddresses = Record<typeof standingSigners[number], string> & { Ishan?: string };

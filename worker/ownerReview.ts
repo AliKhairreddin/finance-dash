@@ -9,7 +9,7 @@ import type { DashboardSession } from "../shared/types";
 import { canAccessPreviews, financeReviewAccess, ownerReviewAccess } from "../shared/dashboardAccess";
 import { monthLabel, ownerForLogin, owners, type Owner, type ReviewAddresses, type ReviewSummary } from "../shared/ownerReview";
 import { boundedBytes, secureHeaderMatches } from "./documentIntake";
-import { parseTelegramAuthUsers, sendPrivateTelegramNotice } from "./telegram";
+import { parseTelegramAuthUsers, sendPrivateTelegramNotice, TelegramRequestRejected } from "./telegram";
 
 type Env = BankConnectionIdentityEnvironment & Pick<WorkerEnv, "CONVEX_URL" | "CONVEX_SERVICE_TOKEN" | "OWNER_REVIEW_EMAIL">;
 function json(data: unknown, status = 200) {
@@ -47,13 +47,6 @@ export async function handleOwnerReview(request: Request, env: Env, session: Das
     switch (url.pathname) {
       case "/api/monthly-review/partner-balances":
         return json(await db.query(api.partnerBalances.current, { ...auth, viewer: finance ? "finance" : owner! }));
-      case "/api/monthly-review/sign-balance":
-        if (!owner || owner !== input.partner) return json({ message: "You can only sign your own balance." }, 403);
-        if (typeof input.asOf !== "string" || typeof input.revision !== "number" || !Number.isSafeInteger(input.revision) || input.revision < 1) {
-          return json({ message: "Choose a verified partner statement." }, 400);
-        }
-        return json(await db.mutation(api.partnerBalances.sign, { ...auth, login: session.username, partner: owner,
-          asOf: input.asOf, revision: input.revision }));
       case "/api/monthly-review/bank-balances": {
         const configured = await Promise.all(bankSources.filter(bank => isActiveBalanceSource(bank.id)).map(async ({ id: source }) => {
           const connectionKey = await bankConnectionKey(env, source);
@@ -67,7 +60,7 @@ export async function handleOwnerReview(request: Request, env: Env, session: Das
         return json(ownerBankBalances(accounts, rates, connections.map(c => c.source)));
       }
       case "/api/monthly-review/imported": return json(await db.query(api.ownerReviews.imported, auth));
-      case "/api/monthly-review/list": return json(await db.query(api.ownerReviews.list, { ...auth, finance, cursor }));
+      case "/api/monthly-review/list": return json(await db.query(api.ownerReviews.list, { ...auth, finance, cursor, ...(owner && { viewer: owner }) }));
       case "/api/monthly-review/contacts":
         if (request.method === "GET") return json(await db.query(api.ownerReviews.contacts, auth));
         return json(await db.mutation(api.ownerReviews.saveContacts, { ...auth, addresses: input.addresses as ReviewAddresses }));
@@ -83,9 +76,20 @@ export async function handleOwnerReview(request: Request, env: Env, session: Das
       }
       case "/api/monthly-review/report": return json(await db.query(api.ownerReviews.report, { ...auth, id: target, owner: owner! }));
       case "/api/monthly-review/transactions": return json(await db.query(api.ownerReviews.transactions, { ...auth, id: target, cursor }));
-      case "/api/monthly-review/decision":
+      case "/api/monthly-review/decision": {
+        const expected = input.expectedBalance;
+        let expectedBalance: { asOf: string; revision: number } | undefined;
+        if (expected !== undefined) {
+          if (!expected || typeof expected !== "object" || !("asOf" in expected) || typeof expected.asOf !== "string" ||
+            !("revision" in expected) || typeof expected.revision !== "number" || !Number.isSafeInteger(expected.revision) || expected.revision < 1) {
+            return json({ message: "Review the current Distribution statement before signing." }, 400);
+          }
+          expectedBalance = { asOf: expected.asOf, revision: expected.revision };
+        }
         if (input.state !== "approved" && input.state !== "changes") return json({ message: "Choose a review decision" }, 400);
-        return json(await db.mutation(api.ownerReviews.decide, { ...auth, id, owner: owner!, state: input.state, comment: String(input.comment ?? "") }));
+        return json(await db.mutation(api.ownerReviews.decide, { ...auth, id, owner: owner!, state: input.state, comment: String(input.comment ?? ""),
+          ...(expectedBalance && { expectedBalance }) }));
+      }
       case "/api/monthly-review/retry-email": {
         const recipient = owners.find(name => name === input.owner);
         if (!recipient) return json({ message: "Unknown recipient" }, 400);
@@ -144,18 +148,66 @@ export async function sendOwnerReviewEmail(request: Request, env: Env) {
   if (request.method !== "POST" || !env.CONVEX_SERVICE_TOKEN || !await secureHeaderMatches(request.headers.get("Authorization"), "Bearer " + env.CONVEX_SERVICE_TOKEN)) return json({ message: "Unauthorized" }, 401);
   if (!env.OWNER_REVIEW_EMAIL) return json({ message: "Email sending is not configured" }, 503);
   try {
-    const { owner, period, id, email, revision } = await readInput(request);
+    const { owner, period, id, email, revision, distribution } = await readInput(request);
     if (!owners.some(name => name === owner) || typeof id !== "string" || !/^[a-zA-Z0-9]+$/.test(id)
       || typeof email !== "string" || typeof period !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(period)
       || typeof revision !== "number" || !Number.isInteger(revision)) return json({ message: "Invalid publication" }, 400);
     const invitation = signOffInvitation(period, revision);
     const link = "https://finance.thatcanadian.dev/?page=owner&review=" + encodeURIComponent(id);
-    await env.OWNER_REVIEW_EMAIL.send({ from: "reviews@finance.thatcanadian.dev", to: email, subject: invitation.subject,
+    let message = { subject: invitation.subject,
       text: "Hi " + owner + ",\n\n" + invitation.body + "\n\n" + link,
-      html: "<p>Hi " + owner + ",</p><p>" + invitation.body + '</p><p><a href="' + link.replaceAll("&", "&amp;") + '">' + invitation.linkLabel + "</a></p>" });
-    return json({ accepted: true });
+      html: "<p>Hi " + owner + ",</p><p>" + invitation.body + '</p><p><a href="' + link.replaceAll("&", "&amp;") + '">' + invitation.linkLabel + "</a></p>" };
+    if (distribution !== undefined) {
+      if (!distribution || typeof distribution !== "object" ||
+        !("asOf" in distribution) || typeof distribution.asOf !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(distribution.asOf) ||
+        !("revision" in distribution) || typeof distribution.revision !== "number" || !Number.isSafeInteger(distribution.revision) || distribution.revision < 1 ||
+        !("owed" in distribution) || typeof distribution.owed !== "number" || !Number.isFinite(distribution.owed)) {
+        return json({ message: "Invalid Distribution statement" }, 400);
+      }
+      const date = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" });
+      const close = date.format(new Date(period + "T00:00:00Z"));
+      const cutoff = date.format(new Date(distribution.asOf + "T00:00:00Z"));
+      const amount = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(distribution.owed);
+      const management = "Please review the Management report for the month ended " + close + " (version " + revision + ").";
+      const balance = "Your Distribution balance as of " + cutoff + " is " + amount + " USD. One approval signs both the report and your balance. You can also request changes.";
+      const signOff = link + "&ownerView=sign-off";
+      const greeting = "Hi " + owner + ",";
+      message = {
+        subject: "Please sign off on your " + monthLabel(period) + " Management report and your Distribution balance",
+        text: [greeting, management, balance, signOff].join("\n\n"),
+        html: "<p>" + greeting + "</p><p>" + management + "</p><p>" + balance + '</p><p><a href="' + signOff.replaceAll("&", "&amp;") +
+          '">Review and sign off</a></p>'
+      };
+    }
+    const cc = ["ali@inch-digital.com", "finance@digital-nudge.com"].filter(address => address !== email.trim().toLowerCase());
+    const { messageId } = await env.OWNER_REVIEW_EMAIL.send({ from: "reviews@finance.thatcanadian.dev", to: email, cc, ...message });
+    return json({ accepted: true, messageId, cc });
   } catch (e) {
     const code = e && typeof e === "object" && "code" in e && typeof e.code === "string" && /^E_[A-Z_]+$/.test(e.code) ? e.code : null;
     return json({ message: code || "Email acceptance could not be confirmed." }, code ? 422 : 502);
+  }
+}
+
+export async function sendOwnerReviewAdminNotice(request: Request,
+  env: Pick<WorkerEnv, "CONVEX_SERVICE_TOKEN" | "TELEGRAM_AUTH_USERS_JSON" | "TELEGRAM_BOT_TOKEN">) {
+  if (request.method !== "POST" || !env.CONVEX_SERVICE_TOKEN || !await secureHeaderMatches(request.headers.get("Authorization"), "Bearer " + env.CONVEX_SERVICE_TOKEN)) {
+    return json({ message: "Unauthorized" }, 401);
+  }
+  const { admin, owner, period, revision, distributionAsOf } = await readInput(request).catch(() => ({} as Record<string, unknown>));
+  if ((admin !== "Ali" && admin !== "Ali M") || !owners.some(name => name === owner) ||
+    typeof period !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(period) || !Number.isSafeInteger(revision) ||
+    (distributionAsOf !== undefined && (typeof distributionAsOf !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(distributionAsOf)))) {
+    return json({ message: "Invalid sign-off notification" }, 400);
+  }
+  const target = parseTelegramAuthUsers(env.TELEGRAM_AUTH_USERS_JSON)?.find(u => u.normalizedUsername === admin.toLowerCase());
+  if (!target || !env.TELEGRAM_BOT_TOKEN) return json({ message: "Private admin Telegram contact is unavailable." }, 503);
+  const text = "Finance emailed " + owner + " the sign-off request for the " + monthLabel(period) + " Management report (version " + revision + ")." +
+    (distributionAsOf ? "\nThe approval includes the partner’s Distribution balance as of " + distributionAsOf + "." : "");
+  try {
+    return json({ messageId: await sendPrivateTelegramNotice(env, target.chatId, text) });
+  } catch (error) {
+    if (error instanceof TelegramRequestRejected) return json({ message: "Telegram rejected the notification.",
+      retryAfterSeconds: error.retryAfterSeconds }, error.code === 429 ? 429 : 422);
+    return json({ message: "Private Telegram delivery could not be confirmed." }, 502);
   }
 }
