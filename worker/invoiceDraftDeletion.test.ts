@@ -16,6 +16,7 @@ test("invoice deletion routes use atomic mutations and show production validatio
   t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     assert.equal(String(input), "https://deletion-test.convex.cloud/api/mutation");
     const body = JSON.parse(String(init?.body));
+    if (body.path === "dashboardActivity:record") return Response.json({ status: "success", value: null });
     calls.push(body);
     return rejection
       ? Response.json({ status: "error", errorMessage: "[Request ID: test] Server Error", errorData: rejection }, { status: 560 })

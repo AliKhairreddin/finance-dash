@@ -1203,7 +1203,7 @@ test("media spend sync rejects empty and truncated API data before replacing sto
         LEMONMAX_AUTH_TOKEN: "test-auth", LEMONMAX_BEARER_TOKEN: "test-bearer",
         LEMONMAX_SPEND_CURRENCY: "USD", LEMONMAX_SYNC_START_DATE: "2026-08-01" }));
       assert.equal(response.status, 502);
-      assert.deepEqual(mutations, ["mediaSpend:startSync", "mediaSpend:failSync"]);
+      assert.deepEqual(mutations, ["mediaSpend:startSync", "mediaSpend:failSync", "dashboardActivity:record"]);
     }
   } finally { globalThis.fetch = originalFetch; }
 });
@@ -1236,10 +1236,16 @@ test("Hetarth's Worker session enforces Media Spend access before any financial 
     CONVEX_URL: "https://test.convex.cloud", CONVEX_SERVICE_TOKEN: "test-service"
   });
   const paths: string[] = [];
+  const auditStatuses: number[] = [];
   const assignmentWrites: unknown[] = [];
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (_input, init) => {
     const body = JSON.parse(String(init?.body));
+    if (body.path === "dashboardActivity:record") {
+      assert.equal(body.args[0].username, "Hetarth");
+      auditStatuses.push(body.args[0].event.status);
+      return Response.json({ status: "success", value: null });
+    }
     paths.push(body.path);
     if (body.path === "mediaFunding:assignTargets") {
       assignmentWrites.push(body.args[0]);
@@ -1260,6 +1266,7 @@ test("Hetarth's Worker session enforces Media Spend access before any financial 
       assert.equal(response.status, 403, `${method} ${path}`);
     }
     assert.deepEqual(paths, []);
+    assert.deepEqual(auditStatuses, [403, 403, 403]);
     const assignments = await worker.fetch(await authenticatedRequest("https://finance.example/api/media-spend/assignments", {}, "hetarth"), env);
     assert.equal(assignments.status, 200);
     assert.deepEqual(await assignments.json(), { providers: [{ id: "provider-1", name: "Provider One" }], assignments: [], paymentMethods: [] });
@@ -1278,6 +1285,7 @@ test("Hetarth's Worker session enforces Media Spend access before any financial 
       body: JSON.stringify({ providerId: "provider-1", effectiveFrom: "2026-10-18", targets })
     }, "hetarth"), env);
     assert.equal(saved.status, 200);
+    assert.equal(auditStatuses.at(-1), 200);
     assert.deepEqual(paths.slice(-3), ["mediaFunding:assignTargets", "mediaFunding:rebuildDate", "mediaFunding:completeBillingRebuild"]);
     assert.equal(assignmentWrites.length, 1);
     assert.deepEqual((assignmentWrites[0] as { targets: unknown }).targets, targets);
@@ -1299,12 +1307,12 @@ test("manual media sync rejects overlapping imports and oversized ranges before 
   }), env);
   assert.equal(response.status, 409);
   assert.match(await response.text(), /already syncing/);
-  assert.deepEqual(calls, ["mediaSpend:startSync"]);
+  assert.deepEqual(calls, ["mediaSpend:startSync", "dashboardActivity:record"]);
   const tooLarge = await worker.fetch(await authenticatedRequest("https://finance.example/api/media-spend/sync", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fromDate: "2026-09-01", toDate: "2026-09-30" })
   }), env);
   assert.equal(tooLarge.status, 400);
-  assert.deepEqual(calls, ["mediaSpend:startSync"]);
+  assert.deepEqual(calls, ["mediaSpend:startSync", "dashboardActivity:record", "dashboardActivity:record"]);
 });
 
 test("signed-out visitors cannot fetch the top-up HTML filename directly", async () => {

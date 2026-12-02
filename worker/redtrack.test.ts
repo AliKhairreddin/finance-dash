@@ -13,10 +13,14 @@ test("RedTrack routes enforce sessions, administrator access, valid periods and 
   } as never;
   let calls = 0;
   t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    calls++;
     assert.equal(new URL(String(input)).hostname, "redtrack-test.convex.cloud");
     const body = JSON.parse(String(init?.body));
     assert.equal(body.args[0].serviceToken, "service");
+    if (body.path === "dashboardActivity:record") {
+      assert.equal(body.args[0].event.status, 403);
+      return Response.json({ status: "success", value: null });
+    }
+    calls++;
     if (body.path === "redtrack:links") return Response.json({ status: "success", value: [] });
     assert.equal(body.path, "redtrack:report");
     return Response.json({ status: "success", value: { rows: [], sources: [], syncedDates: [], savedAt: "2026-10-08T00:00:00Z" } });
