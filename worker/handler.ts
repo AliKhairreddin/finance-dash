@@ -276,7 +276,7 @@ import {
   createBankAnalyticsJobIdentity
 } from "../shared/analyticsJob";
 import { transactionReviewBootstrap } from "../shared/transactionReview";
-import { financeOperatorCanAccess, mediaSpendReviewerCanAccess } from "../shared/dashboardAccess";
+import { financeOperatorCanAccess, mediaSpendReviewerCanAccess, previewTarget } from "../shared/dashboardAccess";
 import { handleManagementReportUpload } from "./managementReportUpload";
 import { buildTransactionCsv, transactionCsvFileName } from "../shared/transactionCsv";
 import {
@@ -7404,17 +7404,17 @@ async function getPartnerReportData(env: Env) {
 async function handleApi(
   request: Request,
   env: Env,
+  session: DashboardSession,
   executionContext?: { waitUntil(promise: Promise<unknown>): void }
 ): Promise<Response> {
   const url = new URL(request.url);
 
   try {
     if (url.pathname.startsWith("/api/manual-bank-transactions")) {
-      return (await handleManualBankApi(request, env, await getDashboardSession(request, env)))!;
+      return (await handleManualBankApi(request, env, session))!;
     }
     if (url.pathname.startsWith("/api/partner-updates")) {
-      const session = await getDashboardSession(request, env);
-      if (!session || session.role !== "administrator" || !canSharePartnerUpdates(session.username)) throw new ApiError(403, "Partner sharing requires administrator access for Ali, Ali M or Alaa.");
+      if (session.role !== "administrator" || !canSharePartnerUpdates(session.username)) throw new ApiError(403, "Partner sharing requires administrator access for Ali, Ali M or Alaa.");
       partnerSender(env, session.username);
       if (url.pathname === "/api/partner-updates" && request.method === "GET") return json({ recipients: partnerRecipients(env).map(user => user.username) });
       const match = url.pathname.match(/^\/api\/partner-updates\/([a-f0-9-]{36})(\/retry)?$/);
@@ -9253,7 +9253,34 @@ async function handleDashboardRequest(request: Request, env: Env, session: Dashb
   }
   const topUpResponse = await handleTopUpApi(request, env);
   if (topUpResponse) return topUpResponse;
-  return handleApi(request, env, executionContext);
+  return handleApi(request, env, session, executionContext);
+}
+
+async function handleDashboardPreview(request: Request, env: Env, url: URL, context?: ExecutionContext) {
+  const page = /^\/preview\/([^/]+)\/?$/.exec(url.pathname);
+  const apiRoute = /^\/api\/preview\/([^/]+)\/(.+)$/.exec(url.pathname);
+  const target = previewTarget(page?.[1] ?? apiRoute?.[1] ?? "");
+  if (!target) return json({ message: "Preview not found" }, { status: 404 });
+  const session = await getDashboardSession(request, env, target);
+  if (!session) return json({ message: "Preview access denied" }, { status: 403 });
+  if (request.method !== "GET" && !(page && request.method === "HEAD")) {
+    return json({ message: "This dashboard preview is read-only." }, { status: 403 });
+  }
+
+  let response: Response;
+  if (apiRoute) {
+    url.pathname = "/api/" + apiRoute[2];
+    // Only the effective role is forwarded to the normal dashboard handler.
+    response = await handleDashboardRequest(new Request(url), env, session, context);
+  } else {
+    response = await env.ASSETS.fetch(new Request(new URL("/", url), request));
+  }
+  const headers = new Headers(response.headers);
+  headers.set("Cache-Control", "private, no-store");
+  if (page) {
+    headers.append("Content-Security-Policy", `connect-src ${url.origin}/api/preview/${target.toLowerCase()}/ blob:; form-action 'none'`);
+  }
+  return new Response(response.body, { status: response.status, headers });
 }
 
 export default {
@@ -9403,6 +9430,9 @@ export default {
     if (authenticationResponse) return authenticationResponse;
 
     const url = new URL(request.url);
+    if (url.pathname.startsWith("/preview/") || url.pathname.startsWith("/api/preview/")) {
+      return handleDashboardPreview(request, env, url, executionContext);
+    }
     if (url.pathname.startsWith("/api/")) {
       const session = await getDashboardSession(request, env);
       if (!session) {

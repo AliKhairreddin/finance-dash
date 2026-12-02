@@ -9,6 +9,11 @@ export function isAliAdministratorName(username: string | undefined): boolean {
 
 export const previewLoginNames = ["Meet", "Hetarth"] as const;
 
+export type PreviewTarget = typeof previewLoginNames[number];
+export function previewTarget(slug: string): PreviewTarget | undefined {
+  return previewLoginNames.find(name => name.toLowerCase() === slug);
+}
+
 export function canAccessPreviews(role: DashboardAccessRole, username: string | undefined): boolean {
   return role === "administrator" && isAliAdministratorName(username);
 }

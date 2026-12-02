@@ -1,3 +1,4 @@
+import { dashboardApiBase as apiBase } from "@/lib/dashboard-preview";
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, CircleAlert, Download, Loader2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -9,7 +10,7 @@ import { SortableTableHead, compareTableValues, type TableSortDirection } from "
 import { useUrlState } from "@/lib/url-state";
 import { amexStatementMaximumBytes, type AmexStatementDetail, type AmexStatementRecord, type AmexStatementRow } from "../../../shared/amexStatements";
 
-const apiBase = import.meta.env.VITE_API_BASE || "/api";
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${apiBase}/amex/statements${path}`, init);
   const body = await response.json();

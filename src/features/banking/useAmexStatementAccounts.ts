@@ -1,3 +1,4 @@
+import { dashboardApiBase } from "@/lib/dashboard-preview";
 import { useEffect, useState } from "react";
 
 export interface StatementAccount { id: string; name: string; source: "amex"; currency: string }
@@ -8,7 +9,7 @@ export function useAmexStatementAccounts(enabled: boolean): StatementAccount[] {
     let disposed = false;
     const load = async () => {
       try {
-        const response = await fetch(`${import.meta.env.VITE_API_BASE || "/api"}/amex/statements/accounts`);
+        const response = await fetch(`${dashboardApiBase}/amex/statements/accounts`);
         if (!response.ok) return;
         const rows: StatementAccount[] = await response.json();
         if (!disposed) setAccounts(rows);

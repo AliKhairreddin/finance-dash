@@ -106,6 +106,55 @@ function authenticatedEnv(values: Record<string, unknown>): WorkerEnv {
   return { ...workerTestAuth, ...values } as never;
 }
 
+test("workspace previews use the signed-in administrator's session for target-role reads only", async t => {
+  const origin = "https://finance.thatcanadian.dev";
+  const credential = { salt: "a".repeat(64), hash: "b".repeat(64) };
+  t.mock.method(ConvexHttpClient.prototype, "query", async () => ["saved fixture"]);
+  const env = authenticatedEnv({
+    ASSETS: { fetch: async (request: Request) => new Response(new URL(request.url).pathname) },
+    CONVEX_URL: "https://fixture.convex.cloud", CONVEX_SERVICE_TOKEN: "fixture",
+    TELEGRAM_AUTH_USERS_JSON: JSON.stringify({ Ali: "1", "Ali M": "2", Alaa: "3" }),
+    STATEMENT_PASSWORD_USERS_JSON: JSON.stringify({ "ali m": credential, alaa: credential }),
+    TELEGRAM_TRANSACTION_REVIEWER_USERS_JSON: JSON.stringify({ Meet: "4" }),
+    TELEGRAM_MEDIA_SPEND_USERS_JSON: JSON.stringify({ Hetarth: "5" }),
+    DASHBOARD_FINANCE_OPERATOR_USERS: "Meet", DASHBOARD_MEDIA_SPEND_USERS: "Hetarth"
+  });
+  for (const actor of ["ali", "statement-password:ali m:" + credential.salt]) {
+    const request = async (path: string, method = "GET") => worker.fetch(await authenticatedRequest(origin + path, { method }, actor), env);
+    for (const [slug, username, role, otherApi] of [
+      ["meet", "Meet", "finance-operator", "media-funding"],
+      ["hetarth", "Hetarth", "media-spend-reviewer", "dashboard"]
+    ]) {
+      const page = await request("/preview/" + slug);
+      assert.equal(page.status, 200);
+      assert.equal(await page.text(), "/");
+      assert.equal(page.headers.get("Set-Cookie"), null);
+      assert.match(page.headers.get("Content-Security-Policy") ?? "", new RegExp("/api/preview/" + slug + "/"));
+      const root = "/api/preview/" + slug + "/";
+      const preview = await request(root + "session");
+      assert.deepEqual(await preview.json(), { username, role });
+      assert.equal(preview.headers.get("Set-Cookie"), null);
+      const saved = await request(root + (slug === "meet" ? "manual-bank-transactions?source=trust" : "media-spend/assignments"));
+      assert.equal(saved.status, 200);
+      assert.deepEqual(await saved.json(), ["saved fixture"]);
+      assert.equal((await request(root + otherApi)).status, 403);
+      for (const [method, path] of [["POST", "sync"], ["PATCH", "manual-bank-transactions/1"], ["DELETE", "media-funding/providers/1"], ["PUT", "documents/config"]]) {
+        const response = await request(root + path, method);
+        assert.equal(response.status, 403);
+        assert.match(await response.text(), /read-only/);
+      }
+    }
+    assert.equal((await (await request("/api/session")).json() as { role: string }).role, "administrator");
+  }
+  for (const subject of ["meet", "hetarth", "preview/meet", "statement-password:alaa:" + credential.salt]) {
+    for (const path of ["/preview/meet", "/api/preview/hetarth/session"]) {
+      assert.equal((await worker.fetch(await authenticatedRequest(origin + path, {}, subject), env)).status, 403);
+    }
+  }
+  assert.equal((await worker.fetch(new Request(origin + "/api/preview/meet/session"), env)).status, 401);
+  assert.equal((await worker.fetch(await authenticatedRequest(origin + "/api/preview/unknown/session", {}, "ali"), env)).status, 404);
+});
+
 test("expense PDFs stream privately with their original filename after authentication", async t => {
   const document = { id: "receipt-1", storageId: "stored-pdf", fileName: "Supplier reçu.pdf", contentType: "application/pdf" };
   const env = authenticatedEnv({ CONVEX_URL: "https://test.convex.cloud", CONVEX_SERVICE_TOKEN: "test-service" });

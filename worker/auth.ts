@@ -1,4 +1,4 @@
-import { previewLoginNames } from "../shared/dashboardAccess";
+import { canAccessPreviews, previewLoginNames, type PreviewTarget } from "../shared/dashboardAccess";
 import { ownerForLogin } from "../shared/ownerReview";
 import { isPublicTopUpPath } from "./appShell";
 import {
@@ -942,7 +942,8 @@ export async function enforceSiteAuthentication(
 
 export async function getDashboardSession(
   request: Request,
-  env: AuthEnv
+  env: AuthEnv,
+  preview?: PreviewTarget
 ): Promise<DashboardSession | null> {
   const url = new URL(request.url);
   const config = telegramConfig(env, url.hostname);
@@ -950,7 +951,11 @@ export async function getDashboardSession(
   const normalizedUsername = await telegramSessionUsername(request, config, url.hostname);
   if (!normalizedUsername) return null;
   const user = config.users.find((candidate) => candidate.normalizedUsername === normalizedUsername);
-  return user ? { username: user.username, role: user.role } : null;
+  if (!user) return null;
+  if (!preview) return { username: user.username, role: user.role };
+  if (!canAccessPreviews(user.role, user.username)) return null;
+  const login = telegramUser(config, `Preview/${preview}`);
+  return login ? { username: preview, role: login.role } : null;
 }
 
 export function transactionReviewerCanAccess(request: Request): boolean {

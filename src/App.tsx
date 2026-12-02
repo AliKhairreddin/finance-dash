@@ -1,3 +1,4 @@
+import { activePreview, dashboardApiBase as apiBase } from "@/lib/dashboard-preview";
 import { dashboardPages, type DashboardPage } from "../shared/dashboardActivity";
 import { PreviewPage } from "./features/preview/PreviewPage";
 import { ActivityLog } from "./features/activity-log/ActivityLog";
@@ -245,7 +246,6 @@ import { SlashVirtualAccountFilter, slashVirtualAccountOptions, useSlashVirtualA
 
 import "./dashboard-toolbars.css";
 
-const apiBase = import.meta.env.VITE_API_BASE || "/api";
 type ActiveTab = DashboardPage;
 type BankTab = "all" | BankSource | ManualBankSource | "holdings";
 type ThemeMode = "light" | "dark";
@@ -767,7 +767,7 @@ function App() {
   );
   const [isLoading, setIsLoading] = useState(true);
   const pageReady = session && !isLoading && (dashboard || transactionReview || ["owner", "top-up-reviewer", "media-spend-reviewer"].includes(session.role));
-  useDashboardActivity(apiBase, pageReady ? session : null, activeTab);
+  useDashboardActivity(apiBase, pageReady && !activePreview ? session : null, activeTab);
   const [isSyncing, setIsSyncing] = useState(false);
   const [transactionPageState, setTransactionPageState] = useState<TransactionPageState>({
     requestKey: "",
@@ -1233,7 +1233,7 @@ function App() {
         isLoading: false,
         error: null
       });
-      if (!isTransactionReviewer && navigation === "reset") {
+      if (!activePreview && !isTransactionReviewer && navigation === "reset") {
         const requests = claimAutomaticHistoryRequests(page.coverage, request.dateRange, historicalSyncRequestKeysRef.current);
         if (requests.length > 0) {
           historicalSyncAbortRef.current?.abort();
@@ -2298,7 +2298,7 @@ function App() {
           <div className="transaction-reviewer-account">
             <span>{session.username}</span>
             <ThemeToggle themeMode={themeMode} onToggle={toggleThemeMode} />
-            <a className="secondary-button transaction-reviewer-logout" href="/logout"><LogOut aria-hidden="true" size={15} /> Log out</a>
+            {!activePreview && <a className="secondary-button transaction-reviewer-logout" href="/logout"><LogOut aria-hidden="true" size={15} /> Log out</a>}
           </div>
         </header>
         <div className="transaction-reviewer-content">
@@ -2912,7 +2912,7 @@ function TransactionReviewerWorkspace({
         <div className="transaction-reviewer-account">
           <span>{session.username}</span>
           <ThemeToggle themeMode={themeMode} onToggle={toggleThemeMode} />
-          <a className="secondary-button transaction-reviewer-logout" href="/logout"><LogOut aria-hidden="true" size={15} /> Log out</a>
+          {!activePreview && <a className="secondary-button transaction-reviewer-logout" href="/logout"><LogOut aria-hidden="true" size={15} /> Log out</a>}
         </div>
       </header>
       <div className="transaction-reviewer-content">
@@ -3117,10 +3117,10 @@ function SidebarActions({
             {isSyncing ? <Loader2 aria-hidden="true" className="spin" size={15} /> : <RefreshCw aria-hidden="true" size={15} />}
             <span>{isSyncing ? "Syncing" : "Sync data"}</span>
           </Button>}
-          <a className="sidebar-action-item sidebar-logout-action" href="/logout">
+          {!activePreview && <a className="sidebar-action-item sidebar-logout-action" href="/logout">
             <LogOut aria-hidden="true" size={15} />
             <span>Log out</span>
-          </a>
+          </a>}
         </div>
       )}
     </div>
@@ -3160,7 +3160,6 @@ function Sidebar({
   ];
   const operationsItems: SidebarItem[] = [
     { id: "management", label: "Management", icon: <BookOpen size={17} /> },
-    { id: "preview", label: "Preview", icon: <UserRound size={17} /> },
     { id: "distribution", label: "Distribution", icon: <CircleDollarSign size={17} /> }
   ];
   const accountingItems: SidebarItem[] = [
@@ -3179,6 +3178,7 @@ function Sidebar({
   const workspaceItems: SidebarItem[] = [
     { id: "providers", label: "Companies", icon: <Building2 size={17} /> },
     { id: "contracts", label: "Contracts", icon: <FileText size={17} /> },
+    { id: "preview", label: "Preview", icon: <UserRound size={17} /> },
     { id: "activity-log", label: "Activity Log", icon: <ShieldCheck size={17} /> },
     { id: "settings", label: "Settings", icon: <Settings size={17} /> }
   ];
@@ -3279,7 +3279,7 @@ function Sidebar({
           )}
         </div>
         <SidebarActions
-              canSync={role !== "top-up-reviewer"}
+              canSync={!activePreview && role !== "top-up-reviewer"}
           id="mobile-account-actions"
           isSyncing={isSyncing}
           mobile
@@ -3322,7 +3322,7 @@ function Sidebar({
       <div className="sidebar-footer">
         {activeTab === "management" && <p>Live operations · report imported separately</p>}
         <SidebarActions
-              canSync={role !== "top-up-reviewer"}
+              canSync={!activePreview && role !== "top-up-reviewer"}
           id="desktop-account-actions"
           isSyncing={isSyncing}
           onSync={onSync}
@@ -9203,4 +9203,13 @@ function RevenuePartnerModal({
   );
 }
 
-export default App;
+export default function DashboardWorkspace() {
+  if (!activePreview) return <App />;
+  return <>
+    <header className="flex items-center justify-between gap-2 border-b border-border bg-muted px-4 py-2 text-sm">
+      <strong>Read-only preview · {activePreview}</strong>
+      <a className="secondary-button" href="/?page=preview">Exit preview</a>
+    </header>
+    <App />
+  </>;
+}

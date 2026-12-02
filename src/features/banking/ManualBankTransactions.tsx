@@ -1,3 +1,4 @@
+import { dashboardApiBase as apiBase } from "@/lib/dashboard-preview";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -16,7 +17,7 @@ const columns: Array<{ key: ManualBankSortKey; label: string }> = [
   { key: "amount", label: "Amount" }, { key: "currency", label: "Currency" },
   { key: "direction", label: "Direction" }, { key: "createdBy", label: "Added by" }
 ];
-const apiBase = import.meta.env.VITE_API_BASE || "/api";
+
 
 export function ManualBankTransactions({ source }: { source: ManualBankSource }) {
   const label = manualBankSources.find(item => item.id === source)!.label;
