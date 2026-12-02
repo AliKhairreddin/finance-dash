@@ -179,6 +179,87 @@ test("Meet's existing authenticated login gains finance operator access without 
   }), { ...env as object, DASHBOARD_FINANCE_OPERATOR_USERS: "Unknown" } as never), null);
 });
 
+for (const [target, role, personalChat] of [
+  ["Meet", "finance-operator", "7070707070"],
+  ["Hetarth", "media-spend-reviewer", "8181818181"]
+]) {
+  test(`Preview/${target} uses both admins' Telegram chats and ${target}'s restricted Finance role`, async () => {
+    const states = new Map<string, FakeTelegramOtpState>();
+    const env = {
+      ...telegramEnv(new FakeTelegramOtpState(), ["Ali", "Ali M"]) as object,
+      TELEGRAM_OTP_STATE: { getByName(name: string) {
+        if (!states.has(name)) states.set(name, new FakeTelegramOtpState());
+        return states.get(name)!;
+      } },
+      TELEGRAM_TRANSACTION_REVIEWER_USERS_JSON: JSON.stringify({ Meet: "7070707070" }),
+      DASHBOARD_FINANCE_OPERATOR_USERS: "Meet",
+      TELEGRAM_MEDIA_SPEND_USERS_JSON: JSON.stringify({ Hetarth: "8181818181" }),
+      DASHBOARD_MEDIA_SPEND_USERS: "Hetarth"
+    } as never;
+    const origin = "https://finance.thatcanadian.dev";
+    const login = origin + "/login";
+    const alias = "Preview/" + target;
+    const link = login + "?preview=" + target.toLowerCase();
+    const deliveries: [string, string, string | undefined][] = [];
+    const activity: string[] = [];
+    const dependencies = {
+      generateOtp: () => "654321",
+      async sendTelegramOtp(_env: unknown, chatId: string, code: string, label?: string) {
+        deliveries.push([chatId, code, label]);
+      },
+      async onSessionActivity(username: string) { activity.push(username); }
+    };
+    for (const subject of [null, "ali"]) {
+      const headers = new Headers();
+      if (subject) headers.set("Cookie", "__Host-finance_session=" + await createAuthSessionToken(testSessionSecret, "finance.thatcanadian.dev", subject));
+      const page = await enforceSiteAuthentication(new Request(link, { headers }), env);
+      assert.ok((await page!.text()).includes(`name="username" type="text" value="${alias}"`));
+    }
+    const requestCode = (username: string) => enforceSiteAuthentication(formRequest(login, { step: "request", username }), env, dependencies);
+    const requested = await requestCode(alias);
+    assert.equal(requested?.status, 200);
+    assert.match(await requested!.text(), /sent to Ali and Ali M on Telegram/);
+    assert.doesNotMatch(requested!.headers.get("Set-Cookie")!, /__Host-finance_session=/);
+    await requestCode(target);
+    assert.deepEqual(deliveries, [
+      ["5518715264", "654321", alias], ["6064572340", "654321", alias], [personalChat, "654321", undefined]
+    ]);
+    assert.equal(states.size, 2);
+    const challenge = cookieFrom(requested!, "__Host-finance_login");
+    const verify = (code: string) => enforceSiteAuthentication(formRequest(login, { step: "verify", code }, challenge), env, dependencies);
+    assert.equal((await verify("111111"))?.status, 401);
+    const verified = await verify("654321");
+    assert.equal(verified?.status, 303);
+    assert.equal((await verify("654321"))?.status, 401);
+    assert.deepEqual(activity, [alias]);
+    const request = new Request(origin + "/api/session", { headers: { Cookie: cookieFrom(verified!, "__Host-finance_session") } });
+    assert.deepEqual(await getDashboardSession(request, env), { username: alias, role });
+    if (target === "Meet") {
+      assert.deepEqual(await getDashboardSession(request, { ...env as object, DASHBOARD_FINANCE_OPERATOR_USERS: "" } as never),
+        { username: alias, role: "transaction-reviewer" });
+    }
+    for (const change of [
+      { TELEGRAM_TRANSACTION_REVIEWER_USERS_JSON: undefined, TELEGRAM_MEDIA_SPEND_USERS_JSON: undefined },
+      { DASHBOARD_ADMINISTRATOR_USERS: target },
+      { DASHBOARD_FINANCE_OPERATOR_USERS: "Ali,Meet" },
+      { TELEGRAM_AUTH_USERS_JSON: JSON.stringify({ Ali: "5518715264" }), TELEGRAM_PASSWORDLESS_USERS_JSON: "[]" }
+    ]) {
+      assert.equal(await getDashboardSession(request, { ...env as object, ...change } as never), null);
+    }
+    const otherSite = "https://statements.thatcanadian.dev/login";
+    const otherPage = await enforceSiteAuthentication(new Request(otherSite + "?preview=" + target), env);
+    assert.ok(!(await otherPage!.text()).includes(`value="${alias}"`));
+    await enforceSiteAuthentication(formRequest(otherSite, { step: "request", username: alias }), env, dependencies);
+    assert.equal(deliveries.length, 3);
+
+    const partial = await enforceSiteAuthentication(formRequest(login, { step: "request", username: alias }), env, {
+      async sendTelegramOtp(_env, chatId) { if (chatId === "6064572340") throw new Error("Delivery failed"); }
+    });
+    assert.equal(partial?.status, 503);
+    assert.equal(states.get("telegram-otp:" + alias.toLowerCase())?.state?.challenge, undefined);
+  });
+}
+
 test("authentication fails closed when Telegram secrets are missing or malformed", async () => {
   const pageResponse = await enforceSiteAuthentication(new Request("https://finance.example/"), {} as never);
   assert.equal(pageResponse?.status, 503);

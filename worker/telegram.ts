@@ -352,9 +352,9 @@ export async function sendTelegramImageAlbum(
   }
 }
 
-export function buildTelegramOtpMessage(chatId: string, code: string): TelegramOtpMessagePayload {
+export function buildTelegramOtpMessage(chatId: string, code: string, previewLogin?: string): TelegramOtpMessagePayload {
   if (!/^[0-9]{6}$/u.test(code)) throw new Error("Telegram OTP was invalid");
-  const text = `${code} — your Finance Dash sign-in code.\nExpires in 5 minutes. If you didn’t request it, ignore this message.`;
+  const text = `${code} — your Finance Dash sign-in code${previewLogin ? ` for ${previewLogin}` : ""}.\nExpires in 5 minutes. If you didn’t request it, ignore this message.`;
   return {
     chat_id: chatId,
     text,
@@ -392,9 +392,10 @@ export function formatTelegramTimestamp(value: string | number): string {
 export async function sendTelegramOtp(
   env: Pick<TelegramEnv, "TELEGRAM_BOT_TOKEN">,
   chatId: string,
-  code: string
+  code: string,
+  previewLogin?: string
 ): Promise<void> {
-  await telegramApi(env, "sendMessage", { ...buildTelegramOtpMessage(chatId, code) });
+  await telegramApi(env, "sendMessage", { ...buildTelegramOtpMessage(chatId, code, previewLogin) });
 }
 
 export function buildTelegramSignInAlertMessage(

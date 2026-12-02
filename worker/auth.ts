@@ -8,7 +8,7 @@ import {
   type TelegramAuthUser
 } from "./telegram";
 import { TELEGRAM_OTP_EXPIRY_MS } from "./telegramOtp";
-import { parseStatementPasswords, usesStatementPassword, verifyStatementPassword } from "./statementPassword";
+import { financePasswordHostname, parseStatementPasswords, usesStatementPassword, verifyStatementPassword } from "./statementPassword";
 import type { DashboardSession } from "../shared/types";
 
 const AUTH_COOKIE_NAME = "__Host-finance_session";
@@ -44,13 +44,15 @@ type AuthEnv = Pick<
   DASHBOARD_ADMINISTRATOR_USERS?: string;
 };
 
+interface DashboardLogin extends DashboardSession {
+  normalizedUsername: string;
+  chatIds: [string, ...string[]];
+}
+
 interface TelegramAuthConfig {
   statementPasswords: ReturnType<typeof parseStatementPasswords>;
-  users: TelegramAuthUser[];
+  users: DashboardLogin[];
   passwordlessUsernames: Set<string>;
-  topUpUsernames: Set<string>;
-  transactionReviewerUsernames: Set<string>;
-  mediaSpendUsernames: Set<string>;
   sessionSecret: string;
 }
 
@@ -98,7 +100,7 @@ function base64UrlDecode(value: string): Uint8Array<ArrayBuffer> | null {
   }
 }
 
-function telegramConfig(env: AuthEnv): TelegramAuthConfig | null {
+function telegramConfig(env: AuthEnv, hostname: string): TelegramAuthConfig | null {
   const sessionSecret = env.AUTH_SESSION_SECRET?.trim();
   const botToken = env.TELEGRAM_BOT_TOKEN?.trim();
   const administratorUsers = parseTelegramAuthUsers(env.TELEGRAM_AUTH_USERS_JSON);
@@ -121,13 +123,41 @@ function telegramConfig(env: AuthEnv): TelegramAuthConfig | null {
   const transactionReviewerUsernames = new Set(transactionReviewerUsers.map((user) => user.normalizedUsername));
   if ([...transactionReviewerUsernames].some((username) => passwordlessUsernames.has(username))) return null;
   if ([...mediaSpendUsernames].some((username) => passwordlessUsernames.has(username))) return null;
+  const topUpUsernames = new Set(topUpUsers.map(user => user.normalizedUsername));
+  const admins = new Set(env.DASHBOARD_ADMINISTRATOR_USERS?.split(",").map(normalizeFinanceUsername));
+  const operators = new Set(env.DASHBOARD_FINANCE_OPERATOR_USERS?.split(",").map(normalizeFinanceUsername));
+  function roleFor(user: TelegramAuthUser): DashboardSession["role"] {
+    const name = user.normalizedUsername;
+    if (ownerForLogin(name)) return "owner";
+    if (admins.has(name)) return "administrator";
+    if (topUpUsernames.has(name)) return "top-up-reviewer";
+    if (mediaSpendUsernames.has(name)) return "media-spend-reviewer";
+    if (operators.has(name)) return "finance-operator";
+    if (transactionReviewerUsernames.has(name)) return "transaction-reviewer";
+    return "administrator";
+  }
+
+  const logins = users.map((user): DashboardLogin => ({
+    username: user.username, normalizedUsername: user.normalizedUsername, role: roleFor(user), chatIds: [user.chatId]
+  }));
+  if (hostname === financePasswordHostname) {
+    const ali = logins.find(user => user.normalizedUsername === "ali" && user.role === "administrator");
+    const aliM = logins.find(user => user.normalizedUsername === "ali m" && user.role === "administrator");
+    if (ali && aliM) {
+      for (const target of ["Meet", "Hetarth"]) {
+        const source = logins.find(user => user.normalizedUsername === normalizeFinanceUsername(target));
+        if (!source || !["finance-operator", "transaction-reviewer", "media-spend-reviewer"].includes(source.role)) continue;
+        // Configured usernames cannot contain slashes. Each preview gets its own OTP state and audit identity.
+        const username = `Preview/${target}`;
+        logins.push({ username, normalizedUsername: normalizeFinanceUsername(username), role: source.role,
+          chatIds: [ali.chatIds[0], aliM.chatIds[0]] });
+      }
+    }
+  }
   return {
     statementPasswords: parseStatementPasswords(env.STATEMENT_PASSWORD_USERS_JSON),
-    users,
-    topUpUsernames: new Set(topUpUsers.map(user => user.normalizedUsername)),
+    users: logins,
     passwordlessUsernames,
-    transactionReviewerUsernames,
-    mediaSpendUsernames,
     sessionSecret
   };
 }
@@ -414,7 +444,8 @@ function loginForm(options: LoginPageOptions): string {
       <div class="secondary-actions"><a href="/login?returnTo=${encodeURIComponent(options.returnTo)}">Use another username</a></div>`;
   }
   if (options.mode === "telegram-code") {
-    return `<p class="subhead">Enter the 6-digit code sent to ${username} on Telegram.</p>
+    const recipient = options.username?.startsWith("Preview/") ? "Ali and Ali M" : username;
+    return `<p class="subhead">Enter the 6-digit code sent to ${recipient} on Telegram.</p>
       <form method="post" action="/login">
         <input type="hidden" name="step" value="verify">
         <input type="hidden" name="returnTo" value="${returnTo}">
@@ -430,7 +461,7 @@ function loginForm(options: LoginPageOptions): string {
       <form method="post" action="/login">
         <input type="hidden" name="step" value="request">
         <input type="hidden" name="returnTo" value="${returnTo}">
-        <div class="field"><label for="username">Username</label><input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></div>
+        <div class="field"><label for="username">Username</label><input id="username" name="username" type="text" value="${username}" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></div>
         <button class="submit" type="submit">Continue</button>
       </form>`;
 }
@@ -567,7 +598,7 @@ async function telegramSessionUsername(
   return username;
 }
 
-function telegramUser(config: TelegramAuthConfig, username: string): TelegramAuthUser | undefined {
+function telegramUser(config: TelegramAuthConfig, username: string): DashboardLogin | undefined {
   const normalized = normalizeFinanceUsername(username);
   return config.users.find((user) => user.normalizedUsername === normalized);
 }
@@ -648,7 +679,7 @@ async function requestTelegramLogin(
 
   if (config.passwordlessUsernames.has(user.normalizedUsername) && (url.hostname === "statements.thatcanadian.dev" || !ownerForLogin(user.username))) {
     try {
-      await (dependencies.sendTelegramSignInAlert ?? sendTelegramSignInAlert)(env, user.chatId, {
+      await (dependencies.sendTelegramSignInAlert ?? sendTelegramSignInAlert)(env, user.chatIds[0], {
         username: user.username,
         occurredAt: requestOccurredAt(now),
         ipAddress: requestIpAddress(request),
@@ -693,11 +724,9 @@ async function requestTelegramLogin(
   }
   if (result.status === "issued") {
     try {
-      await (dependencies.sendTelegramOtp ?? sendTelegramOtp)(
-        env,
-        user.chatId,
-        generatedCode
-      );
+      const send = dependencies.sendTelegramOtp ?? sendTelegramOtp;
+      const previewLogin = user.chatIds.length > 1 ? user.username : undefined;
+      await Promise.all(user.chatIds.map(chatId => send(env, chatId, generatedCode, previewLogin)));
     } catch {
       await state.cancelOtp(result.challengeId, now);
       return loginHtmlResponse(
@@ -796,7 +825,7 @@ async function enforceTelegramAuth(
   url: URL,
   dependencies: AuthDependencies
 ): Promise<Response | null> {
-  const config = telegramConfig(env);
+  const config = telegramConfig(env, url.hostname);
   if (!config) return authUnavailable(url.pathname);
   if (url.pathname === "/logout") {
     if (dependencies.onSessionActivity) {
@@ -809,9 +838,10 @@ async function enforceTelegramAuth(
   if (url.pathname === "/login") {
     const returnTo = safeReturnTo(request.method === "GET" ? url.searchParams.get("returnTo") : null);
     if (request.method === "GET") {
-      return (await hasValidTelegramSession(request, config, url.hostname))
-        ? redirect(returnTo)
-        : loginHtmlResponse({ mode: "telegram-username", returnTo });
+      const previewLogin = telegramUser(config, `Preview/${url.searchParams.get("preview") ?? ""}`);
+      const currentUser = await telegramSessionUsername(request, config, url.hostname);
+      if (currentUser && (!previewLogin || previewLogin.normalizedUsername === currentUser)) return redirect(returnTo);
+      return loginHtmlResponse({ mode: "telegram-username", returnTo, username: previewLogin?.username });
     }
     if (request.method !== "POST") {
       return loginHtmlResponse(
@@ -914,24 +944,12 @@ export async function getDashboardSession(
   env: AuthEnv
 ): Promise<DashboardSession | null> {
   const url = new URL(request.url);
-  const config = telegramConfig(env);
+  const config = telegramConfig(env, url.hostname);
   if (!config) return null;
   const normalizedUsername = await telegramSessionUsername(request, config, url.hostname);
   if (!normalizedUsername) return null;
   const user = config.users.find((candidate) => candidate.normalizedUsername === normalizedUsername);
-  if (!user) return null;
-  return {
-    username: user.username,
-    role: ownerForLogin(user.username) ? "owner" : env.DASHBOARD_ADMINISTRATOR_USERS?.split(",").some(username => normalizeFinanceUsername(username) === normalizedUsername)
-      ? "administrator"
-      : config.topUpUsernames.has(normalizedUsername) ? "top-up-reviewer" : config.mediaSpendUsernames.has(normalizedUsername)
-      ? "media-spend-reviewer"
-      : env.DASHBOARD_FINANCE_OPERATOR_USERS?.split(",").some((username) => normalizeFinanceUsername(username) === normalizedUsername)
-      ? "finance-operator"
-      : config.transactionReviewerUsernames.has(normalizedUsername)
-      ? "transaction-reviewer"
-      : "administrator"
-  };
+  return user ? { username: user.username, role: user.role } : null;
 }
 
 export function transactionReviewerCanAccess(request: Request): boolean {
