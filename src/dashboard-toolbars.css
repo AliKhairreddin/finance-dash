@@ -243,6 +243,9 @@
   .bank-overview-header:has(.bank-header-controls > .searchable-select) .bank-header-controls { grid-column: 2 / -1; }
   .bank-header-controls > .searchable-select { display: block; flex: 1 1 6rem; min-width: 0; }
   .bank-header-controls .bank-source-select { min-width: 0; flex: 0 1 8rem; }
+  .bank-overview-header > .bank-sync-status > span:not(.note-popover) { white-space: normal; }
+  .holdings-stack .income-panel-header { display: flex; flex-flow: row wrap; align-items: center; }
+  .holdings-stack .income-panel-header > div { min-width: 0; max-width: 100%; }
   .holdings-stack .income-panel-header .row-actions { display: flex; gap: 6px; }
   .holdings-stack .income-panel-header .row-actions > button { flex: 0 1 auto; width: auto; min-width: 0; }
 }
@@ -251,6 +254,7 @@
   .analytics-header .analytics-global-filters { display: flex; flex-wrap: nowrap; align-items: center; width: 100%; }
   .analytics-global-filters .analytics-period-status { flex: 1 1 auto; width: auto; }
   .analytics-header .analytics-period-value { white-space: normal; }
+  .bank-overview-header .bank-headline-metrics:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .income-schedule-strip { grid-template-columns: minmax(0, 1fr) auto; }
   .income-schedule-strip .schedule-icon { display: none; }
   .income-schedule-strip .schedule-primary { grid-column: 1; }
