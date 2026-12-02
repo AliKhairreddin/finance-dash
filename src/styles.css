@@ -2515,11 +2515,17 @@ th.amount .sortable-table-heading {
   min-width: 0;
 }
 
+.bank-source-labels,
+.transaction-counterparty-heading:has(.bank-entity-badge) {
+  flex-wrap: wrap;
+}
+
 .transaction-counterparty-heading strong {
   flex: 1 1 auto;
 }
 
-.wise-entity-badge {
+.bank-entity-badge {
+  max-width: 100%;
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
@@ -2537,13 +2543,13 @@ th.amount .sortable-table-heading {
   line-height: 1;
 }
 
-.wise-entity-badge.entity-dn {
+.bank-entity-badge.entity-dn {
   color: var(--source-wise-foreground);
   border-color: var(--source-wise-border);
   background: var(--source-wise-background);
 }
 
-.wise-entity-badge.entity-lmd {
+.bank-entity-badge.entity-lmd {
   color: var(--amber);
   border-color: var(--amber-border);
   background: var(--amber-soft);
@@ -13024,11 +13030,11 @@ body {
   .invoice-control-table td:nth-child(7) { grid-column: 1 / -1; grid-row: 2; }
   .invoice-control-table td:nth-child(9) { grid-column: 1 / -1; grid-row: 3; }
   .invoice-control-table td:nth-child(9) .row-actions { flex-wrap: wrap; }
-  .unified-bank-table td:nth-child(4) { grid-column: 1; grid-row: 1; }
-  .unified-bank-table td:nth-child(7) { grid-column: 2; grid-row: 1; }
-  .unified-bank-table td:nth-child(5) { grid-column: 1; grid-row: 2; }
-  .unified-bank-table td:nth-child(8) { grid-column: 2; grid-row: 2; }
-  .unified-bank-table td:nth-child(6) { grid-column: 1 / -1; grid-row: 3; }
+  .unified-bank-table td:nth-child(3) { grid-column: 1; grid-row: 1; }
+  .unified-bank-table td:nth-child(6) { grid-column: 2; grid-row: 1; }
+  .unified-bank-table td:nth-child(4) { grid-column: 1; grid-row: 2; }
+  .unified-bank-table td:nth-child(7) { grid-column: 2; grid-row: 2; }
+  .unified-bank-table td:nth-child(5) { grid-column: 1 / -1; grid-row: 3; }
   .unified-bank-table .unified-bank-classification-cell { min-width: 0; }
   .invoice-control-table .amount, .unified-bank-table .amount, .expense-table .amount { white-space: nowrap; font-weight: 700; }
 }

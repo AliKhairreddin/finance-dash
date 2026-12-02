@@ -213,11 +213,11 @@ import {
 } from "../shared/transactionPresentation";
 import {
   wiseEntities,
-  wiseEntityLabel,
   wiseEntityShortLabel,
   wiseEntityViews,
   type WiseEntityView
 } from "../shared/wiseEntities";
+import { TransactionSourceBadge } from "@/features/banking/TransactionSourceBadge";
 import { AllBankTransactionsView, HoldingsView } from "@/features/banking/BankingViews";
 import {
   BankAccountActivityView,
@@ -318,7 +318,6 @@ const themeStorageKey = "finance-dash-theme";
 const incomeAutomationReadStorageKey = "finance-dash-income-automation-read-at";
 const bankTabs: readonly BankTab[] = ["all", "wise", "revolut", "slash", "amex", "mercury", "flex", "kraken", "trust", "holdings"];
 const transactionSortKeys: readonly TransactionSortKey[] = [
-  "account",
   "amount",
   "category",
   "company",
@@ -6874,23 +6873,11 @@ function TransactionTable({
                 <tr key={transaction.id}>
                   <td>{dateLabel(transaction.date)}</td>
                   {source === "all" && (
-                    <td><span className={`bank-source-badge source-${transaction.source}`}>{sourceLabel(transaction.source)}</span></td>
+                    <td><TransactionSourceBadge transaction={transaction} showBank /></td>
                   )}
                   <td className="counterparty-cell">
                     <div className="transaction-counterparty-heading">
-                      {transaction.revolutEntity && (
-                        <span className={`wise-entity-badge entity-${transaction.revolutEntity}`} title={revolutLabel(transaction.revolutEntity)}>
-                          {transaction.revolutEntity.toUpperCase()}
-                        </span>
-                      )}
-                      {showWiseEntity && transaction.wiseEntity && (
-                        <span
-                          className={`wise-entity-badge entity-${transaction.wiseEntity}`}
-                          title={wiseEntityLabel(transaction.wiseEntity)}
-                        >
-                          {wiseEntityShortLabel(transaction.wiseEntity)}
-                        </span>
-                      )}
+                      {source !== "all" && (source !== "wise" || showWiseEntity) && <TransactionSourceBadge transaction={transaction} />}
                       <strong>{counterpartyLabel}</strong>
                     </div>
                     <small className="transaction-detail-line">

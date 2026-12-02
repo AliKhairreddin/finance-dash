@@ -29,7 +29,7 @@ import type {
   BankCardGroupSummary,
   BankMerchantGroupSummary
 } from "../../../shared/bankMerchantGroups";
-import { bankSources, bankSourceMatches, selectedBankSources, transactionSourceEntity } from "../../../shared/banks";
+import { bankSources, bankSourceMatches, selectedBankSources } from "../../../shared/banks";
 import { transactionBusinessCategory, transactionCategoryOptionsForDirection } from "../../../shared/categories";
 import {
   isInternalTransferTransaction,
@@ -38,10 +38,7 @@ import {
   transactionDescriptionLabel,
   transactionMovementLabel
 } from "../../../shared/transactionPresentation";
-import {
-  wiseEntityLabel,
-  wiseEntityShortLabel
-} from "../../../shared/wiseEntities";
+import { TransactionSourceBadge } from "./TransactionSourceBadge";
 import { SlashVirtualAccountFilter, slashVirtualAccountOptions, useSlashVirtualAccountFilter } from "./SlashVirtualAccountFilter";
 import {
   BankActivityViewToggle,
@@ -436,7 +433,6 @@ export function AllBankTransactionsView({
           <thead><tr>
             <SortableTableHead activeSortKey={sortKey} direction={sortDirection} onSort={requestSort} sortKey="date">Date</SortableTableHead>
             <SortableTableHead activeSortKey={sortKey} direction={sortDirection} onSort={requestSort} sortKey="source">Source</SortableTableHead>
-            <SortableTableHead activeSortKey={sortKey} direction={sortDirection} onSort={requestSort} sortKey="account">Account</SortableTableHead>
             <SortableTableHead activeSortKey={sortKey} direction={sortDirection} onSort={requestSort} sortKey="counterparty">Counterparty</SortableTableHead>
             <SortableTableHead activeSortKey={sortKey} direction={sortDirection} onSort={requestSort} sortKey="direction">Direction</SortableTableHead>
             <SortableTableHead activeSortKey={sortKey} direction={sortDirection} onSort={requestSort} sortKey="category">Category / company</SortableTableHead>
@@ -458,21 +454,11 @@ export function AllBankTransactionsView({
                 ? directionCategories
                 : [displayCategory, ...directionCategories];
               const voided = transaction.status === "voided";
-              const entity = transactionSourceEntity(transaction);
               return <tr key={transaction.id}>
                 <td>{dateLabel(transaction.date)}</td>
-                <td>
-                  <div className="bank-source-labels">
-                    <span className={`bank-source-badge source-${transaction.source}`}>{sourceLabel(transaction.source)}</span>
-                    {entity && (
-                      <span className={`wise-entity-badge entity-${entity}`} title={entity === "unverified" ? "Wallet owner unverified" : wiseEntityLabel(entity)}>
-                        {entity === "unverified" ? "Unverified" : wiseEntityShortLabel(entity)}
-                      </span>
-                    )}
-                  </div>
-                </td>
-                <td><span>{transaction.slashVirtualAccountName ?? transaction.accountName}</span>{transaction.slashVirtualAccountName && <small>{transaction.accountName}</small>}</td><td className="counterparty-cell"><strong>{transactionCounterpartyLabel(transaction)}</strong><small>{transactionDescriptionLabel(transaction)}</small></td><td><span className={`direction-label ${internalTransfer ? "transfer" : transaction.direction}`}>{transaction.direction === "in" ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}{transactionMovementLabel(transaction)}</span></td><td><div className="unified-bank-classification-cell">{voided ? <span className="status-pill" title="Card authorization cancelled or reversed before settlement; no category is required.">Voided</span> : <NativeSelect aria-label={`Category for ${transaction.merchantName ?? transaction.counterparty}`} className="unified-bank-category-select" size="sm" value={displayCategory} onValueChange={(value) => setPendingOverride({ kind: "category", transaction, value })}>{categoryOptions.map((category) => <NativeSelectOption key={category} value={category}>{category}</NativeSelectOption>)}</NativeSelect>}{nonOperatingMovement ? <span className="status-pill">No company needed</span> : <NativeSelect aria-label={`Company for ${transaction.counterparty}`} className="unified-bank-company-select" size="sm" value={provider?.id ?? ""} onValueChange={(value) => { if (value) setPendingOverride({ kind: "company", transaction, value }); }}><NativeSelectOption value="" disabled>{transaction.direction === "in" ? "Optional client" : "Optional supplier"}</NativeSelectOption>{providerOptions.map((item) => <NativeSelectOption key={item.id} value={item.id}>{item.name}</NativeSelectOption>)}</NativeSelect>}</div></td><td className="amount">{money(transaction.amount, transaction.currency)}</td><td>{transaction.direction === "in" && !nonOperatingMovement && !expense && <Button className={`icon-button ${transaction.matchedInvoiceId ? "matched-action" : ""}`} type="button" title={transaction.matchedInvoiceId ? "Invoice matched — review or replace" : "Match to an existing invoice"} onClick={() => onMatchInvoice(transaction)}>{transaction.matchedInvoiceId ? <Check size={16} /> : <Link2 size={16} />}</Button>}</td></tr>;
-            }) : <tr><td colSpan={8}>{isLoading ? "Loading transactions…" : "No loaded transactions match these filters"}</td></tr>}
+                <td><TransactionSourceBadge transaction={transaction} showBank /></td>
+                <td className="counterparty-cell"><strong>{transactionCounterpartyLabel(transaction)}</strong><small>{transactionDescriptionLabel(transaction)}</small></td><td><span className={`direction-label ${internalTransfer ? "transfer" : transaction.direction}`}>{transaction.direction === "in" ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}{transactionMovementLabel(transaction)}</span></td><td><div className="unified-bank-classification-cell">{voided ? <span className="status-pill" title="Card authorization cancelled or reversed before settlement; no category is required.">Voided</span> : <NativeSelect aria-label={`Category for ${transaction.merchantName ?? transaction.counterparty}`} className="unified-bank-category-select" size="sm" value={displayCategory} onValueChange={(value) => setPendingOverride({ kind: "category", transaction, value })}>{categoryOptions.map((category) => <NativeSelectOption key={category} value={category}>{category}</NativeSelectOption>)}</NativeSelect>}{nonOperatingMovement ? <span className="status-pill">No company needed</span> : <NativeSelect aria-label={`Company for ${transaction.counterparty}`} className="unified-bank-company-select" size="sm" value={provider?.id ?? ""} onValueChange={(value) => { if (value) setPendingOverride({ kind: "company", transaction, value }); }}><NativeSelectOption value="" disabled>{transaction.direction === "in" ? "Optional client" : "Optional supplier"}</NativeSelectOption>{providerOptions.map((item) => <NativeSelectOption key={item.id} value={item.id}>{item.name}</NativeSelectOption>)}</NativeSelect>}</div></td><td className="amount">{money(transaction.amount, transaction.currency)}</td><td>{transaction.direction === "in" && !nonOperatingMovement && !expense && <Button className={`icon-button ${transaction.matchedInvoiceId ? "matched-action" : ""}`} type="button" title={transaction.matchedInvoiceId ? "Invoice matched — review or replace" : "Match to an existing invoice"} onClick={() => onMatchInvoice(transaction)}>{transaction.matchedInvoiceId ? <Check size={16} /> : <Link2 size={16} />}</Button>}</td></tr>;
+            }) : <tr><td colSpan={7}>{isLoading ? "Loading transactions…" : "No loaded transactions match these filters"}</td></tr>}
           </tbody>
         </table>
       </div>

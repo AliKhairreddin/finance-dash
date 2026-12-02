@@ -89,6 +89,31 @@ test("all-bank and multi-bank pages identify Revolut wallet owners independently
   assert.equal(calls.filter(call => call.path === "banking:getRevolutLmdActivityPage").length, 0);
 });
 
+test("source search and sorting identify verified businesses and Amex accounts while preserving account filtering", async t => {
+  const base = { ...rows[0], accountName: "Checking", counterparty: "Supplier" };
+  storage(t, { transactions: [
+    { ...base, id: "a", source: "slash", slashEntity: "mojo", accountId: "cash" },
+    { ...base, id: "b", source: "slash", slashEntity: "coveragebird", accountId: "credit" },
+    { ...base, id: "c", source: "mercury", mercuryEntity: "coveragepro" },
+    { ...base, id: "d", source: "mercury", mercuryEntity: "coveragebird" },
+    { ...base, id: "e", source: "slash", mercuryEntity: "mojo" },
+    { ...base, id: "f", source: "flex", accountName: "Operating" },
+    { ...base, id: "g", source: "amex", accountName: "Amex •1003", cardLastFour: "1029" }
+  ] });
+  async function ids(query: string) {
+    const response = await request("", `${period}&${query}`);
+    assert.equal(response.status, 200);
+    return ((await response.json()) as TransactionPage).transactions.map(row => row.id);
+  }
+  assert.deepEqual(await ids("sort=source&order=asc"), ["g", "f", "d", "c", "b", "a", "e"]);
+  assert.deepEqual(await ids("sort=source&order=desc"), ["e", "a", "b", "c", "d", "f", "g"]);
+  assert.deepEqual(await ids("search=CoverageBird+LLC&accountId=credit"), ["b"]);
+  assert.deepEqual(await ids("search=Mercury+CoveragePro"), ["c"]);
+  assert.deepEqual(await ids("search=Slash+Unverified"), ["e"]);
+  assert.deepEqual(await ids("search=Flex+Mojo+Labs+LLC"), ["f"]);
+  assert.deepEqual(await ids("search=Amex+%E2%80%A21003"), ["g"]);
+});
+
 test("multi-bank pages and summaries use both source indexes and retain date/category/sort filters", async t => {
   const calls = storage(t);
   const query = `${period}&source=slash,revolut,slash&category=Software&sort=amount&order=asc&limit=100`;

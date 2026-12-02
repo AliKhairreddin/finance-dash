@@ -1,3 +1,5 @@
+import { bankLegalEntities } from "./bankLegalEntities";
+import { wiseEntities } from "./wiseEntities";
 import type { DataSource, Transaction } from "./types";
 
 export type BankSource = Extract<DataSource, "wise" | "revolut" | "slash" | "amex" | "mercury" | "flex">;
@@ -25,14 +27,30 @@ export function bankSourceLabel(source: DataSource): string {
   return bankSources.find((item) => item.id === source)?.label ?? source.charAt(0).toUpperCase() + source.slice(1);
 }
 
+const legalEntityLabels = bankLegalEntities.map(({ id, legalName }) => ({ id, label: legalName, shortLabel: legalName }));
+const unverifiedEntity = { id: "unverified", label: "Account ownership unverified", shortLabel: "Unverified" };
+
 export function transactionSourceEntity(row: Transaction) {
-  if (row.source === "wise") return row.wiseEntity;
-  if (row.source === "revolut") return row.revolutEntity ?? "unverified";
+  switch (row.source) {
+    case "wise": return wiseEntities.find(entity => entity.id === row.wiseEntity) ?? unverifiedEntity;
+    case "revolut": return wiseEntities.find(entity => entity.id === row.revolutEntity) ?? unverifiedEntity;
+    case "slash":
+    case "mercury":
+    case "flex": {
+      const id = row.source === "slash" ? row.slashEntity : row.source === "mercury" ? row.mercuryEntity : "mojo";
+      return legalEntityLabels.find(entity => entity.id === id) ?? unverifiedEntity;
+    }
+    case "amex": {
+      const account = row.accountName.trim();
+      return account && account.toLowerCase() !== "amex"
+        ? { id: "account", label: account, shortLabel: account.replace(/^Amex\s+(?=•)/i, "") }
+        : unverifiedEntity;
+    }
+  }
 }
 
 export function transactionSourceLabel(row: Transaction): string {
-  const entity = transactionSourceEntity(row);
-  return [bankSourceLabel(row.source), entity].filter(Boolean).join(" ");
+  return [bankSourceLabel(row.source), transactionSourceEntity(row)?.shortLabel].filter(Boolean).join(" ");
 }
 
 export function isBankSourceFilter(value: string): boolean {
