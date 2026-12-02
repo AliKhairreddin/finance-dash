@@ -5,9 +5,25 @@
   gap: 8px;
 }
 .activity-header { justify-content: space-between; flex-wrap: wrap; }
+.activity-header .activity-title { flex-wrap: nowrap; gap: 4px; }
+.activity-title h2 { line-height: 1.15; }
+.activity-title .note-popover-trigger {
+  width: 28px;
+  height: 28px;
+  box-shadow: none;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+}
+.activity-title .note-popover-trigger:is(:hover, :focus-visible) {
+  background: var(--violet-soft);
+  transform: none;
+}
+.activity-title .note-popover-trigger svg { width: 16px; height: 16px; }
+.activity-coverage { margin: 0; color: var(--app-muted); font-size: .8rem; }
+.activity-header-actions > .calendar-date-picker-trigger { width: auto; white-space: nowrap; }
 .activity-event-count { color: var(--app-muted); font-size: .8rem; white-space: nowrap; }
 .activity-inline-filters .searchable-select { max-width: 14rem; }
-.activity-inline-filters input { width: auto; }
 .activity-compact-filters { display: none; }
 @container (max-width: 46rem) {
   .activity-inline-filters { display: none; }

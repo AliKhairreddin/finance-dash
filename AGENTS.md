@@ -28,6 +28,8 @@ Treat vertical and horizontal interface space as valuable. Do not add persistent
 
 For dashboard and website headers, put the title, count, filters, page actions, and bulk actions on one row whenever they fit. Use at most two rows as the available width narrows. Let search fields flex and group related controls before adding a row. On small screens, use accessible compact actions or an overflow menu to preserve readable labels and usable targets. Verify the layout at desktop and phone widths, including with items selected.
 
+Always use the dashboard’s shared calendar button and popup for date selection. Use `CalendarDatePicker` for a single date and `CalendarPeriodPicker` or its existing wrapper for a date range. Both live in `src/components/ui/calendar-period-picker.tsx`. Reuse them in filters, forms, and dialogs on desktop and mobile. Replace native date inputs when touching a date control. Verify the full date label fits and the shared calendar opens, selects, applies, and cancels.
+
 Whenever you create or modify a data-bearing table or columnar data list, make each meaningful data column sortable in both ascending and descending order. Use the shared accessible sort-header control, keep the active column and direction visibly indicated, and preserve sort state in the URL. New data columns must ship with their sort behavior; action-only columns are exempt.
 
 When finishing any repo task with file changes, always verify the change, commit the code, push the branch, deploy Convex, and deploy Cloudflare before reporting completion. If a commit, push, or deploy cannot be completed, report the blocker clearly.

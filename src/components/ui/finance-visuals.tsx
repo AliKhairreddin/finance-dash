@@ -92,9 +92,11 @@ export function AnimatedNumber({
 }
 
 export function InfoPopover({
+  align = "end",
   children,
   label
 }: {
+  align?: "start" | "end";
   children: ReactNode;
   label: string;
 }) {
@@ -108,7 +110,7 @@ export function InfoPopover({
           <Info aria-hidden="true" size={13} />
         </BasePopover.Trigger>
         <BasePopover.Portal>
-          <BasePopover.Positioner align="end" className="note-popover-positioner" side="bottom" sideOffset={7}>
+          <BasePopover.Positioner align={align} className="note-popover-positioner" side="bottom" sideOffset={7}>
             <BasePopover.Popup className="note-popover-panel" role="tooltip">
               {children}
             </BasePopover.Popup>

@@ -4,13 +4,19 @@ import { Button } from "@/components/ui/button";
 import { FilterPopover } from "@/components/ui/filter-toolbar";
 import "./activityLog.css";
 import { InfoPopover } from "@/components/ui/finance-visuals";
-import { Input } from "@/components/ui/input";
+import { CalendarDatePicker } from "@/components/ui/calendar-period-picker";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { SortableTableHead, compareTableValues, type TableSortDirection } from "@/components/ui/sortable-table-head";
 import { isIsoDate, useUrlState } from "@/lib/url-state";
 import {
   activityDayMs, activityKindLabels, activityRetentionDays, type ActivityReportPage, type DashboardEvent
 } from "../../../shared/dashboardActivity";
+
+// The first production Worker with dashboard activity tracking went live at this instant.
+const trackingStarted = Date.parse("2026-12-02T21:48:04.174Z");
+const trackingStartLabel = new Intl.DateTimeFormat("en-US", {
+  timeZone: "UTC", dateStyle: "medium", timeStyle: "short", hourCycle: "h23"
+}).format(trackingStarted) + " UTC";
 
 const columns = { at: "Time (UTC)", username: "User", kind: "Event", detail: "Activity", result: "Result" } as const;
 type SortKey = keyof typeof columns;
@@ -71,42 +77,53 @@ export function ActivityLog({ apiBase }: { apiBase: string }) {
   const users = data?.users ?? [];
   const minDate = utcDate(Date.parse(today) - (activityRetentionDays - Number(days)) * activityDayMs);
 
+  const periodEndExclusive = Date.parse(end) + activityDayMs;
+  const beforeTracking = periodEndExclusive <= trackingStarted;
+  const includesTrackingStart = !beforeTracking && periodEndExclusive - Number(days) * activityDayMs < trackingStarted;
+
   const filters = <>
     <NativeSelect aria-label="Activity user" value={user} onValueChange={value => { setUser(value); setPage(0); }}>
-          <NativeSelectOption value="">All users</NativeSelectOption>
-          {[...new Set(user ? [...users, user] : users)].map(name => <NativeSelectOption key={name} value={name}>{name}</NativeSelectOption>)}
-        </NativeSelect>
-        <NativeSelect aria-label="Activity period" value={days} onValueChange={value => { setDays(value === "1" ? "1" : "7"); setPage(0); }}>
-          <NativeSelectOption value="7">7 days ending</NativeSelectOption><NativeSelectOption value="1">Single day</NativeSelectOption>
-        </NativeSelect>
-        <Input type="date" aria-label="Period ending (UTC)" min={minDate} max={today} value={end} className="w-auto"
-          onChange={e => { if (isIsoDate(e.target.value)) { setEnd(e.target.value); setPage(0); } }} />
+      <NativeSelectOption value="">All users</NativeSelectOption>
+      {[...new Set(user ? [...users, user] : users)].map(name => <NativeSelectOption key={name} value={name}>{name}</NativeSelectOption>)}
+    </NativeSelect>
+    <NativeSelect aria-label="Activity period" value={days} onValueChange={value => { setDays(value === "1" ? "1" : "7"); setPage(0); }}>
+      <NativeSelectOption value="7">7 days ending</NativeSelectOption><NativeSelectOption value="1">Single day</NativeSelectOption>
+    </NativeSelect>
   </>;
 
   return <section className="media-spend-page activity-page">
     <header className="activity-header">
-      <div className="media-spend-title-row"><h2>Activity Log</h2>{data && <span className="activity-event-count">{rows.length.toLocaleString()} {rows.length === 1 ? "event" : "events"}</span>}<InfoPopover label="About dashboard activity">
-        Activity from other Finance accounts is recorded from rollout and kept for {activityRetentionDays} days. A page visit, focus, or interaction in a visible, focused tab counts once per user per UTC minute. Actions show the dashboard request outcome.
-      </InfoPopover></div>
+      <div className="media-spend-title-row activity-title">
+        <h2>Activity Log</h2>
+        <InfoPopover align="start" label="dashboard activity">
+          <span>Tracking began {trackingStartLabel}. Records from other Finance accounts are kept for {activityRetentionDays} days.</span>
+          <span>A visit, focus, or interaction in a visible, focused tab counts once per user per UTC minute. Actions show the outcome of each dashboard request.</span>
+        </InfoPopover>
+        {data && (rows.length > 0 || !beforeTracking) && <span className="activity-event-count">{rows.length.toLocaleString()} {rows.length === 1 ? "event" : "events"}</span>}
+      </div>
       <div className="activity-header-actions">
         <div className="activity-inline-filters">{filters}</div>
         <div className="activity-compact-filters">
-          <FilterPopover label="Activity filters" iconOnly activeCount={Number(!!user) + Number(days !== "7" || end !== today)}>
+          <FilterPopover label="Activity filters" iconOnly activeCount={Number(!!user) + Number(days !== "7")}>
             {filters}
           </FilterPopover>
         </div>
+        <CalendarDatePicker ariaLabel="Period ending (UTC)" min={minDate} max={today} value={end}
+          onChange={value => { setEnd(value); setPage(0); }} />
         <Button className="icon-button" aria-label="Refresh activity log" disabled={loading} onClick={() => setRevision(v => v + 1)}><RefreshCw size={15} className={loading ? "spin" : ""} /></Button>
       </div>
     </header>
     {error && <div className="integration-alert" role="alert">{error} {data && "Showing the last loaded activity."}</div>}
+    {data && includesTrackingStart && <p className="activity-coverage">Coverage starts {trackingStartLabel}.</p>}
     <div className="media-spend-summary">
       {[
         { label: "Sign-ins", value: count("login"), Icon: LogIn }, { label: "Active minutes", value: activeMinutes, Icon: Clock3 },
         { label: "Page visits", value: count("view"), Icon: LayoutDashboard }, { label: "Actions", value: count("action"), Icon: Activity }
-      ].map(({ label, value, Icon }) => <article className="media-spend-summary-card" key={label}><span className="media-spend-summary-icon"><Icon size={18} aria-hidden="true" /></span><div><span>{label}</span><strong>{data ? value?.toLocaleString() : "—"}</strong>{label === "Active minutes" && !!lastActive && <small>Last active {new Date(lastActive).toLocaleString(undefined, { timeZone: "UTC", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} UTC</small>}</div></article>)}
+      ].map(({ label, value, Icon }) => <article className="media-spend-summary-card" key={label}><span className="media-spend-summary-icon"><Icon size={18} aria-hidden="true" /></span><div><span>{label}</span><strong>{data && (value || !beforeTracking) ? value?.toLocaleString() : "—"}</strong>{label === "Active minutes" && !!lastActive && <small>Last active {new Date(lastActive).toLocaleString(undefined, { timeZone: "UTC", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} UTC</small>}</div></article>)}
     </div>
     <section className="panel media-spend-panel" aria-label="Activity history">
       {!data ? <div className="empty-state" role="status">{error ? "Activity history is unavailable." : "Loading activity history…"}</div>
+        : beforeTracking && !rows.length ? <div className="empty-state"><Activity size={22} /><strong>This period predates activity tracking.</strong><span>Tracking began {trackingStartLabel}.</span></div>
         : !rows.length ? <div className="empty-state"><Activity size={22} /><strong>No activity recorded{user ? " for " + user : ""} in this period.</strong></div>
         : <><div className="table-wrap"><table className="data-table dense"><thead><tr>
           {keys.map(key => <SortableTableHead key={key} activeSortKey={sort} sortKey={key} direction={direction} onSort={key => {
