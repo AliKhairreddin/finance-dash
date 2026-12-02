@@ -26,6 +26,8 @@ Default to saving reusable API data in Convex and serving the dashboard from sav
 
 Treat vertical and horizontal interface space as valuable. Do not add persistent explanatory or helper copy when the interface is understandable without it. Put nonessential explanations in an accessible `i` information control with a tooltip or popover, while keeping essential labels, values, validation, errors, and actionable state visible.
 
+For dashboard and website headers, put the title, count, filters, page actions, and bulk actions on one row whenever they fit. Use at most two rows as the available width narrows. Let search fields flex and group related controls before adding a row. On small screens, use accessible compact actions or an overflow menu to preserve readable labels and usable targets. Verify the layout at desktop and phone widths, including with items selected.
+
 Whenever you create or modify a data-bearing table or columnar data list, make each meaningful data column sortable in both ascending and descending order. Use the shared accessible sort-header control, keep the active column and direction visibly indicated, and preserve sort state in the URL. New data columns must ship with their sort behavior; action-only columns are exempt.
 
 When finishing any repo task with file changes, always verify the change, commit the code, push the branch, deploy Convex, and deploy Cloudflare before reporting completion. If a commit, push, or deploy cannot be completed, report the blocker clearly.

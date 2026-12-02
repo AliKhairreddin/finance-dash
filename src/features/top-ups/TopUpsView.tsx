@@ -68,9 +68,51 @@ export function TopUpsView({ apiBase, administrator = false }: { apiBase: string
       await refresh().catch(e => setError(String(e))); setDeleting(false);
     }
   }
-  return <section className="panel wide-panel topup-requests"><div className="panel-header"><div><p className="eyebrow">Accounting</p><h2>Top-up requests</h2></div><div className="row-actions"><Button variant="outline" onClick={() => { setBusy(true); void refresh().catch(e => setError(String(e))).finally(() => setBusy(false)); }} disabled={busy}><RefreshCw className={busy ? "spin" : ""} size={15} /> Refresh</Button><a className="secondary-button" href="/top-up" target="_blank" rel="noreferrer"><ExternalLink size={15} /> Request form</a></div></div>
-    <div className="list-toolbar"><Input aria-label="Search top-up requests" placeholder="Search requests" value={search} onChange={e => setSearch(e.target.value)} /><NativeSelect aria-label="Filter top-up status" value={status} onValueChange={value => setStatus(value as typeof status)}><NativeSelectOption value="all">All statuses</NativeSelectOption><NativeSelectOption value="pending">Pending approval</NativeSelectOption><NativeSelectOption value="approved">Approved · awaiting payment</NativeSelectOption><NativeSelectOption value="paid">Paid</NativeSelectOption><NativeSelectOption value="rejected">Rejected</NativeSelectOption><NativeSelectOption value="deleted">Deleted requests</NativeSelectOption></NativeSelect><span className="muted">{visible.length} {visible.length === 1 ? "request" : "requests"}</span></div>
-    {administrator && !deleted && <div className="list-toolbar"><Button variant="outline" disabled={!selectable.length || deleting} onClick={() => setSelectedIds(allSelected ? [] : selectable.map(r => r._id))}>{allSelected ? "Clear selection" : "Select all"}</Button><Button variant="destructive" disabled={!chosen.length || deleting} onClick={() => { setDeleteTargets(chosen); setDeleteError(""); }}><Trash2 size={15} /> Delete selected{chosen.length ? ` (${chosen.length})` : ""}</Button>{selectable.length < visible.length && <InfoPopover label="Requests unavailable for deletion">Requests with a Revolut draft being created or awaiting reconciliation cannot be deleted yet.</InfoPopover>}</div>}
+  const deleteLabel = chosen.length ? `Delete selected (${chosen.length})` : "Delete selected";
+  return <section className="panel wide-panel topup-requests">
+    <header className="panel-header topup-toolbar">
+      <div className="topup-heading">
+        <div>
+          <h2>Top-up requests</h2>
+          <div className="topup-request-count">
+            {chosen.length > 0 ? `${chosen.length} of ${visible.length} selected` : `${visible.length} ${visible.length === 1 ? "request" : "requests"}`}
+            {administrator && !deleted && selectable.length < visible.length && (
+              <InfoPopover label="Requests unavailable for deletion">Requests with a Revolut draft being created or awaiting reconciliation cannot be deleted yet.</InfoPopover>
+            )}
+          </div>
+        </div>
+        <div className="row-actions">
+          <Button variant="outline" aria-label="Refresh" title="Refresh" disabled={busy} onClick={() => {
+            setBusy(true);
+            void refresh().catch(e => setError(String(e))).finally(() => setBusy(false));
+          }}>
+            <RefreshCw className={busy ? "spin" : ""} size={15} /><span className="topup-action-label">Refresh</span>
+          </Button>
+          <a className="secondary-button" aria-label="Request form" title="Request form" href="/top-up" target="_blank" rel="noreferrer">
+            <ExternalLink size={15} /><span className="topup-form-label">Request form</span>
+          </a>
+        </div>
+      </div>
+      <div className="topup-list-controls">
+        <Input aria-label="Search top-up requests" placeholder="Search requests" value={search} onChange={e => setSearch(e.target.value)} />
+        <NativeSelect aria-label="Filter top-up status" value={status} onValueChange={value => setStatus(value as typeof status)}>
+          <NativeSelectOption value="all">All statuses</NativeSelectOption>
+          <NativeSelectOption value="pending">Pending approval</NativeSelectOption>
+          <NativeSelectOption value="approved">Approved · awaiting payment</NativeSelectOption>
+          <NativeSelectOption value="paid">Paid</NativeSelectOption>
+          <NativeSelectOption value="rejected">Rejected</NativeSelectOption>
+          <NativeSelectOption value="deleted">Deleted requests</NativeSelectOption>
+        </NativeSelect>
+        {administrator && !deleted && <>
+          <Button className="topup-select-all" variant="outline" disabled={!selectable.length || deleting} onClick={() => setSelectedIds(allSelected ? [] : selectable.map(r => r._id))}>
+            {allSelected ? "Clear selection" : "Select all"}
+          </Button>
+          <Button variant="destructive" aria-label={deleteLabel} title={deleteLabel} disabled={!chosen.length || deleting} onClick={() => { setDeleteTargets(chosen); setDeleteError(""); }}>
+            <Trash2 size={15} /><span className="topup-action-label">{deleteLabel}</span>
+          </Button>
+        </>}
+      </div>
+    </header>
     {notice && <p role="status">{notice}</p>}
     {error && <p role="alert" className="inline-error">{error}</p>}
     {busy && !rows.length ? <p role="status"><Loader2 className="spin" size={18} /> Loading requests…</p> : <div className="table-wrap"><table className="data-table topup-request-table"><thead><tr>{administrator && !deleted && <th scope="col"><Checkbox aria-label="Select all matching deletable requests" disabled={!selectable.length || deleting} checked={allSelected} indeterminate={!allSelected && chosen.length > 0} onCheckedChange={checked => setSelectedIds(checked === true ? selectable.map(r => r._id) : [])} /></th>}{columns.map(key => <SortableTableHead key={key} sortKey={key} activeSortKey={sort} direction={direction} onSort={key => { if (sort === key) setDirection(direction === "asc" ? "desc" : "asc"); else { setSort(key); setDirection("asc"); } }}>{labels[key]}</SortableTableHead>)}<th scope="col">Invoice</th></tr></thead><tbody>{visible.map(r => <tr key={r._id}>{administrator && !deleted && <td><Checkbox aria-label={`Select request #${r.number}`} disabled={deleting || !selectable.some(item => item._id === r._id)} checked={chosen.some(item => item._id === r._id)} onCheckedChange={checked => setSelectedIds(ids => checked === true ? [...ids.filter(id => id !== r._id), r._id] : ids.filter(id => id !== r._id))} /></td>}<td><Button variant="link" onClick={() => setSelected(r._id)}>#{r.number}</Button></td><td>{isCryptoTopUp(r.currency) ? "Purchase" : "Ad spend"}</td><td><Button className="topup-company-button" variant="link" onClick={() => setSelected(r._id)}>{r.companyName}</Button>{!r.providerId && !isCryptoTopUp(r.currency) && <small>New provider · awaiting approval</small>}</td><td>{r.team}<small>{r.member}</small></td><td>{amount(r.amount, r.currency)}</td><td>{amount(r.lastThreeDaysSpend, "USD")}</td><td>{amount(r.expectedThreeDaysSpend, "USD")}</td><td><span className={`status-pill ${r.status === "paid" ? "good" : "warning"}`}>{title(r.status)}</span>{r.notificationError && <small className="inline-error">Telegram delivery failed</small>}</td><td>{new Date(r.createdAt).toLocaleString()}</td><td>{!r.documentId || !r.fileName ? "—" : r.contentType === "application/pdf" ? <PdfPreviewButton sourceUrl={`${apiBase}/top-ups/${r._id}/invoice`} fileName={r.fileName} /> : <a href={`${apiBase}/top-ups/${r._id}/invoice`} target="_blank" rel="noreferrer">View invoice</a>}</td></tr>)}{!visible.length && <tr><td colSpan={columns.length + 1 + (administrator && !deleted ? 1 : 0)}>No top-up requests{search || status !== "all" ? " match these filters" : " yet"}.</td></tr>}</tbody></table></div>}
