@@ -1,0 +1,17 @@
+.activity-page { container-type: inline-size; min-width: 0; }
+.activity-header, .activity-header-actions, .activity-inline-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.activity-header { justify-content: space-between; flex-wrap: wrap; }
+.activity-event-count { color: var(--app-muted); font-size: .8rem; white-space: nowrap; }
+.activity-inline-filters .searchable-select { max-width: 14rem; }
+.activity-inline-filters input { width: auto; }
+.activity-compact-filters { display: none; }
+@container (max-width: 46rem) {
+  .activity-inline-filters { display: none; }
+  .activity-compact-filters { display: block; }
+  .activity-page .media-spend-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .activity-header-actions button { min-width: 40px; min-height: 40px; }
+}

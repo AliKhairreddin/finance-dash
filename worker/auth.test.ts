@@ -281,7 +281,9 @@ test("Telegram OTP creates a secure session that authenticates the next request"
   const now = Date.now();
   const env = telegramEnv();
   const delivered: Array<{ chatId: string; code: string }> = [];
+  const activity: string[] = [];
   const dependencies = {
+    async onSessionActivity(username: string, kind: string) { activity.push(username + " " + kind); },
     now: () => now,
     generateOtp: () => "123456",
     async sendTelegramOtp(_env: unknown, chatId: string, code: string) {
@@ -306,6 +308,7 @@ test("Telegram OTP creates a secure session that authenticates the next request"
   assert.match(await requestResponse?.text() ?? "", /Enter the 6-digit code sent to Ali M on Telegram/);
   const loginCookie = cookieFrom(requestResponse as Response, "__Host-finance_login");
 
+  assert.deepEqual(activity, []);
   const verifyResponse = await enforceSiteAuthentication(
     formRequest("https://finance.example/login", {
       step: "verify",
@@ -327,6 +330,7 @@ test("Telegram OTP creates a secure session that authenticates the next request"
     dependencies as never
   );
   assert.equal(authenticatedResponse, null);
+  assert.deepEqual(activity, ["Ali M login"]);
 });
 
 test("configured passwordless user signs in immediately after the mandatory Telegram alert", async () => {

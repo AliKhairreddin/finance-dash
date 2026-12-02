@@ -1,3 +1,4 @@
+import { dashboardActionLabel, handleDashboardActivity, recordServerActivity } from "./dashboardActivity";
 import { fetchFlexActivityBatch, flexRefreshMs, FlexRateLimitError } from "../shared/flexApi";
 import { flexCardObservations, flexBalanceObservations } from "../shared/flexAlerts";
 import { handleTrackerApi, runTrackerMaintenance, deliverTrackerNotifications, trackerTelegramCommand } from "./receivablesTracker";
@@ -74,6 +75,7 @@ import type {
   CreateRevenuePartnerPayload,
   CreateTeamPayload,
   CreateTransactionCategoryPayload,
+  DashboardSession,
   DashboardSnapshot,
   DataSource,
   DeleteInvoicesPayload,
@@ -9197,6 +9199,33 @@ export async function handleTelegramCommand(
   }
 }
 
+async function handleDashboardRequest(request: Request, env: Env, session: DashboardSession, executionContext?: ExecutionContext) {
+  const url = new URL(request.url);
+  if (session.role === "owner" && !ownerReviewAccess(request)) return json({ message: "Owner dashboard access only" }, { status: 403 });
+  if (url.pathname.startsWith("/api/monthly-review/")) return handleOwnerReview(request, env, session);
+  if (session.role === "top-up-reviewer" && !topUpReviewerCanAccess(request)) {
+    return json({ message: "This account can access Top-up requests and Documents only" }, { status: 403 });
+  }
+  if (session.role === "transaction-reviewer" && !transactionReviewerCanAccess(request)) {
+    return json({ message: "This account can access bank transaction review only" }, { status: 403 });
+  }
+  if (session.role === "finance-operator" && !financeOperatorCanAccess(request)) {
+    return json({ message: "This account can access Banks, Documents, Analytics, and Management only" }, { status: 403 });
+  }
+  if (session.role === "media-spend-reviewer" && !mediaSpendReviewerCanAccess(request)) {
+    return json({ message: "This account can access Media Spend and provider assignments only" }, { status: 403 });
+  }
+  if (url.pathname === "/api/session" && request.method === "GET") {
+    return json(session);
+  }
+  if (url.pathname === "/api/transaction-review" && request.method === "GET") {
+    return json(transactionReviewBootstrap(await getSnapshot(env)));
+  }
+  const topUpResponse = await handleTopUpApi(request, env);
+  if (topUpResponse) return topUpResponse;
+  return handleApi(request, env, executionContext);
+}
+
 export default {
   async fetch(
     request: Request,
@@ -9338,7 +9367,9 @@ export default {
         return json({ ok: true });
       } catch (error) { return json({ message: "Top-up processing failed" }, { status: error instanceof WagnerNoticeError ? 424 : 502 }); }
     }
-    const authenticationResponse = await enforceSiteAuthentication(request, env);
+    const authenticationResponse = await enforceSiteAuthentication(request, env, {
+      onSessionActivity: (username, kind) => recordServerActivity(env, executionContext, username, kind, "Finance dashboard")
+    });
     if (authenticationResponse) return authenticationResponse;
 
     const url = new URL(request.url);
@@ -9347,29 +9378,19 @@ export default {
       if (!session) {
         return json({ message: "Authentication required" }, { status: 401 });
       }
-      if (session.role === "owner" && !ownerReviewAccess(request)) return json({ message: "Owner dashboard access only" }, { status: 403 });
-      if (url.pathname.startsWith("/api/monthly-review/")) return handleOwnerReview(request, env, session);
-      if (session.role === "top-up-reviewer" && !topUpReviewerCanAccess(request)) {
-        return json({ message: "This account can access Top-up requests and Documents only" }, { status: 403 });
+      if (url.pathname === "/api/activity-log" || url.pathname === "/api/activity-log/visit") {
+        return handleDashboardActivity(request, env, session);
       }
-      if (session.role === "transaction-reviewer" && !transactionReviewerCanAccess(request)) {
-        return json({ message: "This account can access bank transaction review only" }, { status: 403 });
+      const label = dashboardActionLabel(request);
+      if (!label) return handleDashboardRequest(request, env, session, executionContext);
+      let status = 500;
+      try {
+        const response = await handleDashboardRequest(request, env, session, executionContext);
+        status = response.status;
+        return response;
+      } finally {
+        await recordServerActivity(env, executionContext, session.username, "action", label, status);
       }
-      if (session.role === "finance-operator" && !financeOperatorCanAccess(request)) {
-        return json({ message: "This account can access Banks, Documents, Analytics, and Management only" }, { status: 403 });
-      }
-      if (session.role === "media-spend-reviewer" && !mediaSpendReviewerCanAccess(request)) {
-        return json({ message: "This account can access Media Spend and provider assignments only" }, { status: 403 });
-      }
-      if (url.pathname === "/api/session" && request.method === "GET") {
-        return json(session);
-      }
-      if (url.pathname === "/api/transaction-review" && request.method === "GET") {
-        return json(transactionReviewBootstrap(await getSnapshot(env)));
-      }
-      const topUpResponse = await handleTopUpApi(request, env);
-      if (topUpResponse) return topUpResponse;
-      return handleApi(request, env, executionContext);
     }
     if (isPublicTopUpPath(url.pathname)) {
       return fetchAppShell(env.ASSETS, request, "top-up");

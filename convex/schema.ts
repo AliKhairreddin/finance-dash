@@ -7,6 +7,7 @@ import {
   transactionTeamAssignment,
   wiseEntity
 } from "./dashboardSchema";
+import { activityTables } from "./dashboardActivitySchema";
 import { flexTables } from "./flexSchema";
 import { receivablesTables } from "./receivablesSchema";
 import { mediaFundingSourceReference } from "./mediaFundingSourceSchema";
@@ -45,6 +46,7 @@ const profitDistributionPaymentFact = v.object({
 });
 
 export default defineSchema({
+  ...activityTables,
   ...ownerReviewTables,
   partnerBalanceSnapshots: defineTable(balanceSnapshot).index("by_asOf", ["asOf"]),
   ...flexTables,

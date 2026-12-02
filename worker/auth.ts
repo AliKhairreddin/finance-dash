@@ -60,6 +60,7 @@ interface LoginChallenge {
 }
 
 interface AuthDependencies {
+  onSessionActivity?: (username: string, kind: "login" | "logout") => Promise<void>;
   now?: () => number;
   generateOtp?: () => string;
   sendTelegramOtp?: typeof sendTelegramOtp;
@@ -461,7 +462,7 @@ function loginPage(options: LoginPageOptions): string {
 </head>
 <body>
   <header><div class="brand"><svg aria-hidden="true" viewBox="0 0 24 24"><rect width="18" height="14" x="3" y="5" rx="2" fill="none" stroke="currentColor"></rect><path d="M3 10h18M7 15h.01" fill="none" stroke="currentColor"></path></svg><span>Finance</span></div><button class="theme" type="button" data-theme-toggle aria-label="Switch color theme"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4 12h2M18 12h2"></path></svg></button></header>
-  <main><section class="card" aria-labelledby="login-title"><p class="eyebrow">Secure access</p><h1 id="login-title">Sign in to Finance</h1>${error}${loginForm(options)}<p class="session"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-8 9-4.5-1.5-8-4-8-9V5l8-3 8 3v8Z"></path><path d="m9 12 2 2 4-4"></path></svg>Secure session · 12 hours</p></section></main>
+  <main><section class="card" aria-labelledby="login-title"><p class="eyebrow">Secure access</p><h1 id="login-title">Sign in to Finance</h1>${error}${loginForm(options)}<p class="session"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-8 9-4.5-1.5-8-4-8-9V5l8-3 8 3v8Z"></path><path d="m9 12 2 2 4-4"></path></svg>12-hour session · Dashboard activity is logged</p></section></main>
   <script nonce="${options.scriptNonce}">(()=>{const key="finance-dash-theme";const root=document.documentElement;let theme="light";try{theme=localStorage.getItem(key)==="dark"?"dark":"light"}catch{}const apply=()=>{root.dataset.theme=theme};apply();document.querySelector("[data-theme-toggle]")?.addEventListener("click",()=>{theme=theme==="dark"?"light":"dark";try{localStorage.setItem(key,theme)}catch{}apply()})})();</script>
 </body>
 </html>`;
@@ -669,6 +670,7 @@ async function requestTelegramLogin(
       `${PASSWORDLESS_SESSION_SUBJECT_PREFIX}${user.normalizedUsername}`,
       now
     );
+    await dependencies.onSessionActivity?.(user.username, "login");
     return redirect(returnTo, [sessionCookie(sessionToken), expiredCookie(LOGIN_COOKIE_NAME)]);
   }
 
@@ -767,6 +769,7 @@ async function verifyTelegramOtp(
       user.normalizedUsername,
       now
     );
+    await dependencies.onSessionActivity?.(user.username, "login");
     return redirect(returnTo, [sessionCookie(sessionToken), expiredCookie(LOGIN_COOKIE_NAME)]);
   }
   if (result.status === "invalid") {
@@ -796,6 +799,11 @@ async function enforceTelegramAuth(
   const config = telegramConfig(env);
   if (!config) return authUnavailable(url.pathname);
   if (url.pathname === "/logout") {
+    if (dependencies.onSessionActivity) {
+      const username = await telegramSessionUsername(request, config, url.hostname);
+      const user = username && telegramUser(config, username);
+      if (user) await dependencies.onSessionActivity(user.username, "logout");
+    }
     return redirect("/login", [expiredCookie(AUTH_COOKIE_NAME), expiredCookie(LOGIN_COOKIE_NAME)]);
   }
   if (url.pathname === "/login") {
@@ -830,6 +838,7 @@ async function enforceTelegramAuth(
           return loginHtmlResponse({ mode: "statement-password", returnTo: formReturnTo, username: user.username, error: "Incorrect password." }, { status: 401 });
         }
         const token = await createAuthSessionToken(config.sessionSecret, url.hostname, `${STATEMENT_PASSWORD_SESSION_PREFIX}${username}:${credential.salt}`, dependencies.now?.() ?? Date.now());
+        await dependencies.onSessionActivity?.(user.username, "login");
         return redirect(formReturnTo, [sessionCookie(token), expiredCookie(LOGIN_COOKIE_NAME)]);
       }
       if (form.get("step") === "request") {
@@ -893,6 +902,7 @@ export async function enforceSiteAuthentication(
     .replace(/href="\/site\.webmanifest\?[^\"]*"/, 'href="/statement.webmanifest?v=1"')
     .replace('<meta name="theme-color" content="#09090b">', '<meta name="theme-color" content="#4f46e5">')
     .replace('<meta name="apple-mobile-web-app-title" content="Finance">', '<meta name="apple-mobile-web-app-title" content="Statements">')
+    .replace("12-hour session · Dashboard activity is logged", "Secure session · 12 hours")
     .replace('<span>Finance</span>', '<span>Statements</span>')
     .replace('Sign in to Finance</h1>', 'Sign in to Statements</h1>')
     .replace('<title>Sign in · Finance Dashboard</title>', '<title>Sign in · Statements Dashboard</title>');

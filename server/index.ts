@@ -332,6 +332,12 @@ app.get("/api/session", (_request, response) => {
   response.json({ username: "Local developer", role: "administrator" });
 });
 
+// The local server always uses the synthetic Local developer session.
+app.post("/api/activity-log/visit", (_request, response) => response.sendStatus(204));
+app.get("/api/activity-log", (_request, response) => {
+  response.status(403).set("Cache-Control", "private, no-store").json({ message: "Access denied" });
+});
+
 app.get("/api/transaction-review", (_request, response) => {
   response.json(transactionReviewBootstrap(getSnapshot()));
 });

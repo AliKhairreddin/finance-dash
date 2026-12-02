@@ -20,6 +20,8 @@ import type * as companyDocumentSchema from "../companyDocumentSchema.js";
 import type * as companyDocuments from "../companyDocuments.js";
 import type * as crons from "../crons.js";
 import type * as dashboard from "../dashboard.js";
+import type * as dashboardActivity from "../dashboardActivity.js";
+import type * as dashboardActivitySchema from "../dashboardActivitySchema.js";
 import type * as dashboardSchema from "../dashboardSchema.js";
 import type * as documentProcessing from "../documentProcessing.js";
 import type * as documentPurchases from "../documentPurchases.js";
@@ -102,6 +104,8 @@ declare const fullApi: ApiFromModules<{
   companyDocuments: typeof companyDocuments;
   crons: typeof crons;
   dashboard: typeof dashboard;
+  dashboardActivity: typeof dashboardActivity;
+  dashboardActivitySchema: typeof dashboardActivitySchema;
   dashboardSchema: typeof dashboardSchema;
   documentProcessing: typeof documentProcessing;
   documentPurchases: typeof documentPurchases;

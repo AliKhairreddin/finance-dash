@@ -1,3 +1,6 @@
+import { dashboardPages, type DashboardPage } from "../shared/dashboardActivity";
+import { ActivityLog } from "./features/activity-log/ActivityLog";
+import { useDashboardActivity } from "./features/activity-log/useDashboardActivity";
 import { canSharePartnerUpdates } from "../shared/partnerUpdates";
 import { mercuryEntities, mercuryEntityLabel, mercuryEntityViews, type MercuryEntityView } from "../shared/mercuryEntities";
 import { slashEntities, slashEntityLabel, slashEntityViews, type SlashEntityView } from "../shared/slashEntities";
@@ -239,8 +242,7 @@ import { RedTrackView } from "@/features/redtrack/RedTrackView";
 import { SlashVirtualAccountFilter, slashVirtualAccountOptions, useSlashVirtualAccountFilter } from "./features/banking/SlashVirtualAccountFilter";
 
 const apiBase = import.meta.env.VITE_API_BASE || "/api";
-const activeTabs = ["overview", "owner", "amin-preview", "management", "media-spend", "redtrack", "media-funding", "banks", "analytics", "distribution", "cash-flow", "cash-flow-invoices", "revenue", "invoices", "expenses", "documents", "top-ups", "contracts", "providers", "settings"] as const;
-type ActiveTab = (typeof activeTabs)[number];
+type ActiveTab = DashboardPage;
 type BankTab = "all" | BankSource | ManualBankSource | "holdings";
 type ThemeMode = "light" | "dark";
 type SortDirection = "asc" | "desc";
@@ -688,7 +690,7 @@ function App() {
   const [session, setSession] = useState<DashboardSession | null>(null);
   const [transactionReview, setTransactionReview] = useState<TransactionReviewBootstrap | null>(null);
   const [requestedTab, setActiveTab] = useUrlState<ActiveTab>("page", "overview", {
-    allowedValues: activeTabs,
+    allowedValues: dashboardPages,
     history: "push"
   });
   const activeTab = session && !dashboardPageAllowed(session.role, requestedTab, session.username) ? dashboardHomePage(session.role) : requestedTab;
@@ -759,6 +761,8 @@ function App() {
     defaultSlashRange
   );
   const [isLoading, setIsLoading] = useState(true);
+  const pageReady = session && !isLoading && (dashboard || transactionReview || ["owner", "top-up-reviewer", "media-spend-reviewer"].includes(session.role));
+  useDashboardActivity(apiBase, pageReady ? session : null, activeTab);
   const [isSyncing, setIsSyncing] = useState(false);
   const [transactionPageState, setTransactionPageState] = useState<TransactionPageState>({
     requestKey: "",
@@ -2185,6 +2189,23 @@ function App() {
     if (fromDate) setAllBankDateRange({ fromDate, toDate: financeOperatingDate() });
   }
 
+  const sidebar = session && (
+      <Sidebar
+        activeTab={activeTab}
+        role={session.role}
+        username={session.username}
+        incomeAutomationUnreadCount={incomeAutomationUnreadCount}
+        topUpPendingCount={topUpPendingCount}
+        themeMode={themeMode}
+        onToggleTheme={toggleThemeMode}
+        onSync={syncNow}
+        isSyncing={isSyncing}
+      />
+  );
+  if (session && activeTab === "activity-log") {
+    return <main className="app-shell">{sidebar}<div className="main-column"><div className="route-stage"><ActivityLog apiBase={apiBase} /></div></div></main>;
+  }
+
   if (isLoading) {
     return (
       <main className="loading-screen" role="status" aria-live="polite">
@@ -2322,17 +2343,7 @@ function App() {
     .map((status) => status.label);
   return (
     <main className="app-shell">
-      <Sidebar
-        activeTab={activeTab}
-        role={session.role}
-        username={session.username}
-        incomeAutomationUnreadCount={incomeAutomationUnreadCount}
-        topUpPendingCount={topUpPendingCount}
-        themeMode={themeMode}
-        onToggleTheme={toggleThemeMode}
-        onSync={syncNow}
-        isSyncing={isSyncing}
-      />
+      {sidebar}
       <div className="main-column">
         {(error || notice) && (
           <div className={error ? "toast error" : "toast"} role={error ? "alert" : "status"} aria-live={error ? "assertive" : "polite"}>
@@ -3151,6 +3162,7 @@ function Sidebar({
   const workspaceItems: SidebarItem[] = [
     { id: "providers", label: "Companies", icon: <Building2 size={17} /> },
     { id: "contracts", label: "Contracts", icon: <FileText size={17} /> },
+    { id: "activity-log", label: "Activity Log", icon: <ShieldCheck size={17} /> },
     { id: "settings", label: "Settings", icon: <Settings size={17} /> }
   ];
   const activeItem = [...primaryItems, ...cashFlowItems, ...accountingItems, ...operationsItems, ...workspaceItems]
