@@ -1,7 +1,8 @@
+import { ResponsiveToolbarGroup } from "@/components/ui/filter-toolbar";
 import { PdfPreviewButton } from "@/components/PdfPreview";
 import { Menu } from "@base-ui/react/menu";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
-import { ChevronDown, ChevronRight, Search, Download, FilePlus2, FileText, Folder, Plus, Loader2, RefreshCw, RotateCcw, Trash2, Upload, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Search, Download, FilePlus2, FileText, Plus, Loader2, RefreshCw, RotateCcw, Trash2, Upload, X } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -61,7 +62,7 @@ export function DocumentUploadButton({ apiBase, onUploaded, defaultEntity }: { a
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   return <>
-    <Button ref={triggerRef} className="primary-button" title="Import existing invoices or receipts from files" onClick={() => setOpen(true)}><Upload size={15} /> Upload documents</Button>
+    <Button ref={triggerRef} className="primary-button" aria-label="Upload documents" title="Import existing invoices or receipts from files" onClick={() => setOpen(true)}><Upload size={15} /><span className="compact-action-label">Upload documents</span></Button>
     {open && <DocumentUploadDialog apiBase={apiBase} onUploaded={onUploaded} defaultEntity={defaultEntity} onClose={() => setOpen(false)} finalFocus={triggerRef} />}
   </>;
 }
@@ -228,44 +229,47 @@ export function DocumentsView({ apiBase }: { apiBase: string }) {
   const onSort = (key: SortKey) => { if (key === sort) setOrder(order === "asc" ? "desc" : "asc"); else { setSort(key); setOrder("asc"); } };
   const head = (key: SortKey, label: string) => <SortableTableHead activeSortKey={sort} direction={order} onSort={onSort} sortKey={key}>{label}</SortableTableHead>;
   return <div className="documents-page">
-    <div className="panel-header document-header">
-      <div className="document-heading"><p className="eyebrow">Receipts and invoices</p><h1>Documents</h1></div>
-      <div className="document-view-controls">
-        <div className="segmented-control document-kind-switch" role="group" aria-label="Document view">
-          <Button variant="ghost" className={kind === "expense" ? "active" : ""} aria-pressed={kind === "expense"} onClick={() => switchView("expense")}>Expenses</Button>
-          <Button variant="ghost" className={kind === "invoice" ? "active" : ""} aria-pressed={kind === "invoice"} onClick={() => switchView("invoice")}>Invoices</Button>
-        </div>
-        <NativeSelect aria-label="Document company" value={entity} onValueChange={value => { setEntity(value as DocumentCompany); setMonth("all"); }}>
-          <NativeSelectOption value="all">All companies</NativeSelectOption><NativeSelectOption value="dn">Digital Nudge</NativeSelectOption><NativeSelectOption value="lmd">Love Me Do</NativeSelectOption><NativeSelectOption value="unassigned">Unassigned</NativeSelectOption>
-        </NativeSelect>
-        <NativeSelect aria-label="File view" value={fileView} onValueChange={value => { setFileView(value as DocumentFileView); setMonth("all"); setStatus("all"); setBulkError(""); setBulkMessage(""); }}>
-          <NativeSelectOption value="grouped">Grouped documents</NativeSelectOption><NativeSelectOption value="all">All files</NativeSelectOption><NativeSelectOption value="trash">Trash</NativeSelectOption>
-        </NativeSelect>
-        {(view.unclassified > 0 || kind === "unknown") && <Button variant="outline" className="document-unclassified" aria-pressed={kind === "unknown"} onClick={() => switchView("unknown")}>Unclassified <span>{view.unclassified}</span></Button>}
-      </div>
-      <div className="row-actions document-header-actions"><Button variant="outline" disabled={recheckBusy || recheck?.status === "running"} onClick={async () => { setRecheckBusy(true); try { await request(`${apiBase}/documents/recheck`, { method: "POST" }); await refresh(); } catch (error) { setError(error instanceof Error ? error.message : "Could not start recheck"); } finally { setRecheckBusy(false); } }}>{recheck?.status === "running" ? <Loader2 size={15} className="spin" /> : <RefreshCw size={15} />}{recheck?.status === "running" ? `Checking files · ${recheck.checked}` : recheck?.failed ? `Retry ${recheck.failed} file checks` : "Check saved files"}</Button><InfoPopover label="Check saved files"><p>Reads purchase references from existing expense files and connects confirmed invoice/receipt pairs. Successful checks are saved and reused. Original files, amounts and payment status are preserved. Uncertain relationships need review.</p>{recheck && <p>{recheck.checked} checked, {recheck.skipped} already checked or ineligible, {recheck.failed} need attention.</p>}</InfoPopover><InfoPopover label="Document intake"><p>Forward to <strong>{documentInbox}</strong> from any email, upload here, or send files to the Telegram bot as Ali or Ali M. Originals are saved before AI processing. Unclassified files remain available while processing or awaiting review. A match does not mark an invoice paid.</p></InfoPopover><DocumentUploadButton apiBase={apiBase} defaultEntity={entity === "dn" || entity === "lmd" ? entity : undefined} /></div>
-    </div>
-    <div className="document-folders" role="group" aria-label={`Monthly ${kind === "expense" ? "expense" : kind === "invoice" ? "invoice" : "unclassified document"} folders`}>
-      <Button className={month === "all" ? "document-folder active" : "document-folder"} aria-pressed={month === "all"} onClick={() => setMonth("all")}><Folder size={21} /><span>All months</span>{!loading && <small>{view.documents.length}</small>}</Button>
-      {Object.entries(view.months).sort(([a], [b]) => b.localeCompare(a)).map(([key, count]) => <Button key={key} className={`document-folder ${month === key ? "active" : ""}`} aria-pressed={month === key} onClick={() => setMonth(key)}><Folder size={21} /><span>{new Intl.DateTimeFormat("en", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${key}-01T00:00:00Z`))}</span><small>{count}</small></Button>)}
-    </div>
     <section className="panel">
-      <div className="list-toolbar document-toolbar">
-        <Input aria-label="Search documents" placeholder="Search documents" value={search} onChange={e => setSearch(e.target.value)} />
-        <NativeSelect aria-label="Filter processing status" value={status} onValueChange={setStatus}><NativeSelectOption value="all">All statuses</NativeSelectOption>{Object.entries(labels).map(([key, label]) => <NativeSelectOption key={key} value={key}>{label}</NativeSelectOption>)}</NativeSelect>
-        <div className="document-selection-actions">
-          <Button variant="outline" className="secondary-button" disabled={!rows.length || loading || busy} onClick={selectAll}>{allSelected ? "Deselect all" : "Select all"}</Button>
-          <span className="document-selection-count" role="status">{selected.length ? `${selected.length} ${selected.length === 1 ? "file" : "files"} selected` : fileView === "grouped" ? `${rows.length} ${rows.length === 1 ? "document" : "documents"} · ${rows.reduce((sum, row) => sum + row.files.length, 0)} files` : `${rows.length} files`}</span>
-          <Button variant="outline" className="secondary-button document-download" disabled={!selected.length || busy} onClick={() => void downloadSelected()}>{download ? <Loader2 size={15} className="spin" /> : <Download size={15} />}{download ? `${download.completed} / ${download.total}` : "Download ZIP"}</Button>
-          {selected.length > 0 && (fileView === "trash"
-            ? <Button variant="outline" disabled={busy} onClick={() => void changeTrash(selected, "restore")}><RotateCcw size={15} />Restore selected</Button>
-            : <Button variant="outline" disabled={busy} onClick={() => { setDeleteRequest([...selected]); setBulkError(""); }}><Trash2 size={15} />Delete selected</Button>)}
-          {download && <Button variant="ghost" size="icon" aria-label="Cancel download" onClick={() => downloading.current?.abort()}><X size={15} /></Button>}
-          <InfoPopover label="Download selected documents"><p>A grouped row includes all its original files. Choose All files to select an individual copy. Select all includes every file matching the current view, company, month, search, and status. The ZIP contains the original PDFs and images, organized by company and month. Changing filters clears the selection.</p></InfoPopover>
+      <header className="panel-header document-library-toolbar">
+        <div className="document-library-title"><h1>Documents</h1><span className="document-selection-count" role="status">{selected.length ? `${selected.length} ${selected.length === 1 ? "file" : "files"} selected` : fileView === "grouped" ? `${rows.length} ${rows.length === 1 ? "document" : "documents"} · ${rows.reduce((sum, row) => sum + row.files.length, 0)} files` : `${rows.length} files`}</span></div>
+        <Input className="document-library-search" aria-label="Search documents" placeholder="Search documents" value={search} onChange={e => setSearch(e.target.value)} />
+        <NativeSelect className="document-kind-select" aria-label="Document view" value={kind} onValueChange={value => switchView(value as FinancialDocument["kind"])}>
+          <NativeSelectOption value="expense">Expenses</NativeSelectOption>
+          <NativeSelectOption value="invoice">Invoices</NativeSelectOption>
+          {(view.unclassified > 0 || kind === "unknown") && <NativeSelectOption value="unknown">Unclassified ({view.unclassified})</NativeSelectOption>}
+        </NativeSelect>
+        <ResponsiveToolbarGroup filters label="Document filters" compactBelow={1250} activeCount={[entity !== "all", fileView !== "grouped", month !== "all", status !== "all"].filter(Boolean).length}>
+          <NativeSelect aria-label="Document company" value={entity} onValueChange={value => { setEntity(value as DocumentCompany); setMonth("all"); }}>
+            <NativeSelectOption value="all">All companies</NativeSelectOption><NativeSelectOption value="dn">Digital Nudge</NativeSelectOption><NativeSelectOption value="lmd">Love Me Do</NativeSelectOption><NativeSelectOption value="unassigned">Unassigned</NativeSelectOption>
+          </NativeSelect>
+          <NativeSelect aria-label="File view" value={fileView} onValueChange={value => { setFileView(value as DocumentFileView); setMonth("all"); setStatus("all"); setBulkError(""); setBulkMessage(""); }}>
+            <NativeSelectOption value="grouped">Grouped documents</NativeSelectOption><NativeSelectOption value="all">All files</NativeSelectOption><NativeSelectOption value="trash">Trash</NativeSelectOption>
+          </NativeSelect>
+          <NativeSelect aria-label="Document month" value={month} onValueChange={setMonth}>
+            <NativeSelectOption value="all">All months{!loading && ` (${view.documents.length})`}</NativeSelectOption>
+            {Object.entries(view.months).sort(([a], [b]) => b.localeCompare(a)).map(([key, count]) => (
+              <NativeSelectOption key={key} value={key}>{new Intl.DateTimeFormat("en", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${key}-01T00:00:00Z`))} ({count})</NativeSelectOption>
+            ))}
+          </NativeSelect>
+          <NativeSelect aria-label="Filter processing status" value={status} onValueChange={setStatus}><NativeSelectOption value="all">All statuses</NativeSelectOption>{Object.entries(labels).map(([key, label]) => <NativeSelectOption key={key} value={key}>{label}</NativeSelectOption>)}</NativeSelect>
+        </ResponsiveToolbarGroup>
+        <div className="document-library-actions">
+          <ResponsiveToolbarGroup label="Document actions" compactBelow={1450}>
+            <Button variant="outline" className="secondary-button" disabled={!rows.length || loading || busy} onClick={selectAll}>{allSelected ? "Deselect all" : "Select all"}</Button>
+            <Button variant="outline" className="secondary-button document-download" disabled={!selected.length || busy} onClick={() => void downloadSelected()}>{download ? <Loader2 size={15} className="spin" /> : <Download size={15} />}{download ? `${download.completed} / ${download.total}` : "Download ZIP"}</Button>
+            {selected.length > 0 && (fileView === "trash"
+              ? <Button variant="outline" disabled={busy} onClick={() => void changeTrash(selected, "restore")}><RotateCcw size={15} />Restore selected</Button>
+              : <Button variant="outline" disabled={busy} onClick={() => { setDeleteRequest([...selected]); setBulkError(""); }}><Trash2 size={15} />Delete selected</Button>)}
+            {download && <Button variant="ghost" size="icon" aria-label="Cancel download" onClick={() => downloading.current?.abort()}><X size={15} /></Button>}
+            <InfoPopover label="Download selected documents"><p>A grouped row includes all its original files. Choose All files to select an individual copy. Select all includes every file matching the current view, company, month, search, and status. The ZIP contains the original PDFs and images, organized by company and month. Changing filters clears the selection.</p></InfoPopover>
+            <Button variant="outline" disabled={recheckBusy || recheck?.status === "running"} onClick={async () => { setRecheckBusy(true); try { await request(`${apiBase}/documents/recheck`, { method: "POST" }); await refresh(); } catch (error) { setError(error instanceof Error ? error.message : "Could not start recheck"); } finally { setRecheckBusy(false); } }}>{recheck?.status === "running" ? <Loader2 size={15} className="spin" /> : <RefreshCw size={15} />}{recheck?.status === "running" ? `Checking files · ${recheck.checked}` : recheck?.failed ? `Retry ${recheck.failed} file checks` : "Check saved files"}</Button><InfoPopover label="Check saved files"><p>Reads purchase references from existing expense files and connects confirmed invoice/receipt pairs. Successful checks are saved and reused. Original files, amounts and payment status are preserved. Uncertain relationships need review.</p>{recheck && <p>{recheck.checked} checked, {recheck.skipped} already checked or ineligible, {recheck.failed} need attention.</p>}</InfoPopover><InfoPopover label="Document intake"><p>Forward to <strong>{documentInbox}</strong> from any email, upload here, or send files to the Telegram bot as Ali or Ali M. Originals are saved before AI processing. Unclassified files remain available while processing or awaiting review. A match does not mark an invoice paid.</p></InfoPopover>
+            <Button variant="ghost" size="icon" aria-label="Refresh documents" onClick={() => void refresh()}><RefreshCw size={16} /></Button>
+          </ResponsiveToolbarGroup>
+          <DocumentUploadButton apiBase={apiBase} defaultEntity={entity === "dn" || entity === "lmd" ? entity : undefined} />
         </div>
-        <Button variant="ghost" size="icon" aria-label="Refresh documents" onClick={() => void refresh()}><RefreshCw size={16} /></Button>
-        {download && <span className="screen-reader-only" role="status">Preparing ZIP: {download.completed} of {download.total} files</span>}
-      </div>
+      </header>
+      {download && <div className="document-bulk-message" role="status">Preparing ZIP · {download.completed} of {download.total} files</div>}
+      {(recheck?.status === "running" || Boolean(recheck?.failed)) && <div className="document-bulk-message" role="status">{recheck?.status === "running" ? `Checking files · ${recheck.checked} checked` : `${recheck?.failed} file checks need attention`}</div>}
       {bulkMessage && <p className="document-bulk-message" role="status">{bulkMessage}</p>}
       {bulkError && !deleteRequest && <p role="alert" className="inline-error">{bulkError}</p>}
       {(error || downloadError) && <p role="alert" className="inline-error">{downloadError || error}</p>}

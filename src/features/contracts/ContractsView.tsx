@@ -1,3 +1,4 @@
+import { ResponsiveToolbarGroup } from "@/components/ui/filter-toolbar";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Copy, Download, FileText, Loader2, RefreshCw, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -46,16 +47,18 @@ export function ContractsView({ apiBase, providers }: { apiBase: string; provide
   const head = (key: SortKey, label: string) => <SortableTableHead activeSortKey={sort} direction={direction} onSort={key => { setDirection(sort === key && direction === "asc" ? "desc" : "asc"); setSort(key); }} sortKey={key}>{label}</SortableTableHead>;
   const orderedProviders = [...providers].sort((a, b) => a.name.localeCompare(b.name));
   return <section className="panel contracts-panel">
-    <div className="panel-header"><div><p className="eyebrow">Company documents</p><h2>{providerMap.get(company)?.name ?? "Contracts"}</h2></div><div className="row-actions">
-      <Button className="secondary-button" disabled={loading} onClick={() => void load()} aria-label="Refresh contracts"><RefreshCw size={15} className={loading ? "spin" : ""} /></Button>
-      <Button className="primary-button" onClick={() => setUploadOpen(true)}><Upload size={15} /> Upload documents</Button>
-    </div></div>
-    <div className="contracts-toolbar">
-      <div className="segmented-control"><Button className={company === "all" ? "active" : ""} onClick={() => setCompany("all")}>All documents</Button><Button className={company === "unassigned" ? "active" : ""} onClick={() => setCompany("unassigned")}>Unassigned{!loading && ` ${unassigned}`}</Button></div>
-      <NativeSelect className="contracts-company-filter" aria-label="Filter contracts by company" value={company} onValueChange={setCompany}><NativeSelectOption value="all">All companies</NativeSelectOption><NativeSelectOption value="unassigned">Unassigned</NativeSelectOption>{orderedProviders.map(p => <NativeSelectOption key={p.id} value={p.id}>{p.name} · {p.type === "client" ? "Client" : "Supplier"}</NativeSelectOption>)}</NativeSelect>
+    <header className="panel-header contracts-header">
+      <h2>Contracts</h2>
+      <NativeSelect className="contracts-company-filter" aria-label="Filter contracts by company" value={company} onValueChange={setCompany}><NativeSelectOption value="all">All companies</NativeSelectOption><NativeSelectOption value="unassigned">Unassigned{!loading && ` (${unassigned})`}</NativeSelectOption>{orderedProviders.map(p => <NativeSelectOption key={p.id} value={p.id}>{p.name} · {p.type === "client" ? "Client" : "Supplier"}</NativeSelectOption>)}</NativeSelect>
       <Input type="search" aria-label="Search contracts" placeholder="Search documents" value={search} onChange={e => setSearch(e.target.value)} />
-      <div className="contracts-inbox"><a href={`mailto:${contractsInbox}`}>{contractsInbox}</a><Button className="icon-button" aria-label="Copy contracts email" onClick={() => { void navigator.clipboard.writeText(contractsInbox).then(() => setNotice("Contracts email copied"), () => setError("Could not copy the email address")); }}><Copy size={14} /></Button><InfoPopover label="Email contracts">Forward attachments here to recognize the company automatically. Uncertain matches appear in Unassigned. Supports PDF, Word (.docx), text and images up to 10 MB each. Sender restrictions are shared with the receipts inbox in Documents settings.</InfoPopover></div>
-    </div>
+      <div className="contracts-header-actions">
+        <ResponsiveToolbarGroup label="Contract actions">
+          <div className="contracts-inbox"><a href={`mailto:${contractsInbox}`}>{contractsInbox}</a><Button className="icon-button" aria-label="Copy contracts email" onClick={() => { void navigator.clipboard.writeText(contractsInbox).then(() => setNotice("Contracts email copied"), () => setError("Could not copy the email address")); }}><Copy size={14} /></Button><InfoPopover label="Email contracts">Forward attachments here to recognize the company automatically. Uncertain matches appear in Unassigned. Supports PDF, Word (.docx), text and images up to 10 MB each. Sender restrictions are shared with the receipts inbox in Documents settings.</InfoPopover></div>
+          <Button className="secondary-button" disabled={loading} onClick={() => void load()} aria-label="Refresh contracts"><RefreshCw size={15} className={loading ? "spin" : ""} /></Button>
+        </ResponsiveToolbarGroup>
+        <Button className="primary-button" onClick={() => setUploadOpen(true)}><Upload size={15} /> Upload documents</Button>
+      </div>
+    </header>
     {error && <div className="inline-error" role="alert">{error}</div>}{notice && <p role="status" className="contracts-notice">{notice}</p>}
     <div className="table-wrap"><table className="data-table"><thead><tr>{head("file", "Document")}{head("company", "Company")}{head("received", "Received")}{head("source", "Source / sender")}{head("status", "Status")}<th scope="col">Actions</th></tr></thead><tbody>
       {rows.map(d => <tr key={d._id}><td className="wrap"><strong>{d.fileName}</strong></td><td>{companyFor(d)?.name ?? "Unassigned"}</td><td>{new Date(d.createdAt).toLocaleDateString()}</td><td className="wrap">{d.source === "email" ? "Email" : "Upload"}{d.sender && <small>{d.sender}</small>}</td><td><div className="row-actions"><span className={`status-pill ${companyFor(d) ? "good" : ""}`}>{labelFor(d)}</span><InfoPopover label={`Recognition details for ${d.fileName}`}>{d.providerId && !companyFor(d) ? "The previous company was removed. Assign this document to another company." : d.error ?? d.matchReason ?? "Company recognition is pending."}</InfoPopover></div></td><td><div className="row-actions"><a className="icon-button" href={`${apiBase}/contracts/${d._id}/file`} aria-label={`Download ${d.fileName}`}><Download size={15} /></a><Button className="secondary-button" disabled={busy} onClick={() => setAssigning(d)}>{companyFor(d) ? "Move" : "Assign"}</Button>{d.status === "needs_review" && <Button className="icon-button" disabled={busy} aria-label={`Retry company recognition for ${d.fileName}`} onClick={async () => { setBusy(true); setError(""); try { await request(`${apiBase}/contracts/${d._id}/retry`, { method: "POST" }); await load(); } catch (err) { setError(err instanceof Error ? err.message : "Retry failed"); } finally { setBusy(false); } }}><RefreshCw size={14} /></Button>}</div></td></tr>)}

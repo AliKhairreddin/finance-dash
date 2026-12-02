@@ -274,8 +274,8 @@ export function MediaFundingView({
         <div className="media-funding-panel-header">
           <div><strong>Funding providers</strong><span>{data?.coveredThrough ? `LemonMax spend through ${dateLabel(data.coveredThrough)}` : "Awaiting LemonMax spend coverage"}</span></div>
           <div className="media-funding-detail-actions">
-            {onOpenBankFunding && <Button className="secondary-button" onClick={() => onOpenBankFunding()} type="button"><ReceiptText size={15} /> Review bank funding</Button>}
-            <Button className="secondary-button" onClick={onOpenMediaSpend} type="button"><Landmark size={15} /> Assign BMs and accounts</Button>
+            {onOpenBankFunding && <Button className="secondary-button" aria-label="Review bank funding" title="Review bank funding" onClick={() => onOpenBankFunding()} type="button"><ReceiptText size={15} /><span className="compact-action-label">Review bank funding</span></Button>}
+            <Button className="secondary-button" aria-label="Assign BMs and accounts" title="Assign BMs and accounts" onClick={onOpenMediaSpend} type="button"><Landmark size={15} /><span className="compact-action-label">Assign BMs and accounts</span></Button>
           </div>
         </div>
         {isLoading && !data ? (
@@ -318,7 +318,7 @@ export function MediaFundingView({
               <Button aria-label={`Delete ${selectedProvider.name}`} className="icon-button danger" onClick={() => void removeProvider(selectedProvider)} type="button"><Trash2 size={14} /></Button>
               <Button className="secondary-button" onClick={() => setProviderDialog(selectedProvider)} type="button"><Pencil size={14} /> Edit</Button>
               {!restricted && <Button className="secondary-button" onClick={() => setAdjustmentDialogOpen(true)} type="button"><Plus size={14} /> Adjustment</Button>}
-              {onOpenBankFunding && <Button className="primary-button" onClick={() => onOpenBankFunding(selectedProvider.name, shiftFinanceOperatingDate(selectedProvider.openingBalanceDate, 1))} type="button"><ReceiptText size={14} /> Review bank funding</Button>}
+              {onOpenBankFunding && <Button className="primary-button" onClick={() => onOpenBankFunding(selectedProvider.name, shiftFinanceOperatingDate(selectedProvider.openingBalanceDate, 1))} type="button"><ReceiptText size={14} /><span className="compact-action-label">Review bank funding</span></Button>}
             </div>
           </div>
           {!selectedProvider.balanceVerified && (
@@ -403,7 +403,7 @@ export function MediaFundingView({
           <div className="media-funding-detail-section">
             <div className="media-funding-section-title"><strong>Assignments</strong><span>{selectedAssignments.length.toLocaleString()} historical and current</span></div>
             {selectedAssignments.length === 0 ? (
-              <div className="empty-state compact"><Landmark size={20} /><strong>No BMs or ad accounts assigned</strong><Button className="secondary-button" onClick={onOpenMediaSpend} type="button">Open media spend</Button></div>
+              <div className="empty-state compact"><Landmark size={20} /><strong>No BMs or ad accounts assigned</strong><Button className="secondary-button" aria-label="Assign BMs and accounts" title="Assign BMs and accounts" onClick={onOpenMediaSpend} type="button">Open media spend</Button></div>
             ) : (
               <div className="table-wrap media-funding-ledger-wrap">
                 <table className="data-table dense media-funding-ledger-table">

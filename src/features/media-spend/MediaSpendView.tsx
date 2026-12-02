@@ -31,7 +31,7 @@ import {
   calendarDateRangeLabel,
   type CalendarDateRange
 } from "@/components/ui/calendar-period-picker";
-import { ActiveFilterBar, FilterFieldGroup, FilterPopover, ToolbarSearchField } from "@/components/ui/filter-toolbar";
+import { ActiveFilterBar, FilterFieldGroup, FilterPopover, ResponsiveToolbarGroup, ToolbarSearchField } from "@/components/ui/filter-toolbar";
 import { InfoPopover } from "@/components/ui/finance-visuals";
 import {
   compareTableValues,
@@ -289,12 +289,10 @@ function mediaSpendPreset(value: string): CalendarDateRange {
 
 export function MediaSpendView(props: { apiBase: string; onOpenProviderBalances?: () => void }) {
   const [team, setTeam] = useUrlState<"cognitive" | "wagner">("mediaTeam", "cognitive", { allowedValues: ["cognitive", "wagner"] });
-  const teamPicker = <div className="segmented-control media-team-switch" role="group" aria-label="Media spend team">
-    {(["cognitive", "wagner"] as const).map(value => <button key={value} type="button"
-      aria-pressed={team === value} className={team === value ? "active" : ""} onClick={() => setTeam(value)}>
-      {value === "cognitive" ? "Cognitive" : "Wagner"}
-    </button>)}
-  </div>;
+  const teamPicker = <NativeSelect className="media-team-picker" aria-label="Media spend team" value={team} onValueChange={value => setTeam(value as typeof team)}>
+    <NativeSelectOption value="cognitive">Cognitive</NativeSelectOption>
+    <NativeSelectOption value="wagner">Wagner</NativeSelectOption>
+  </NativeSelect>;
   return team === "wagner" ? <WagnerSpendView apiBase={props.apiBase} teamPicker={teamPicker} />
     : <CognitiveSpendView {...props} teamPicker={teamPicker} />;
 }
@@ -819,6 +817,14 @@ function CognitiveSpendView({
   const selectedPeriodCovered = data ? mediaSpendPeriodStatus(data).complete : false;
   const hasSavedDays = data !== null && data.summary.days > 0;
 
+  const mediaResultLabel = viewMode === "accounts"
+    ? showingAccountDetail
+      ? `${visibleDailyRows.length.toLocaleString()} daily rows shown for ${selectedAccount?.accountName ?? selectedAccount?.accountId ?? "the selected ad account"}`
+      : `${visibleAccountGroups.length.toLocaleString()} ad accounts shown`
+    : viewMode === "businessManagers"
+      ? `${visibleBusinessManagers.length.toLocaleString()} business managers shown`
+      : `${visibleProviders.length.toLocaleString()} providers shown`;
+
   return (
     <section className="media-spend-page">
       <header className="media-spend-page-header">
@@ -834,11 +840,11 @@ function CognitiveSpendView({
               <span>Daily ad delivery reported by LemonMax. It is intentionally excluded from official cash spend, management reporting, profit, and cash-flow calculations.</span>
               <span>Funding-provider assignments feed the separate Provider balances ledger without changing official accounting.</span>
             </InfoPopover>
-            {teamPicker}
           </div>
           <MediaSpendSyncSummary data={data} isLoading={isLoading} />
         </div>
         <div className="media-spend-header-actions">
+          {teamPicker}
           <CalendarPeriodPicker
             ariaLabel="Choose media spend period"
             dateRange={dateRange}
@@ -931,16 +937,6 @@ function CognitiveSpendView({
                 <span>Provider view</span>
               </button>
             </div>
-            {canIncludeZeroSpend && (
-              <Button
-                aria-pressed={includeZeroSpend}
-                className="secondary-button media-spend-zero-toggle"
-                onClick={() => setZeroSpendVisibility(includeZeroSpend ? "hide" : "include")}
-                type="button"
-              >
-                {includeZeroSpend ? "Hide $0" : "Include $0"}
-              </Button>
-            )}
             <ToolbarSearchField
               ariaLabel="Search media spend"
               onChange={setSearch}
@@ -951,7 +947,17 @@ function CognitiveSpendView({
                   : "Search provider, account, BM"}
               value={search}
             />
-            <FilterPopover activeCount={Number(Boolean(selectedPlatform)) + Number(Boolean(selectedProviderId)) + Number(Boolean(selectedBusinessManagerKey)) + Number(Boolean(paymentFilter)) + Number(Boolean(billingFilter)) + Number(Boolean(reportedMethodFilter))} title="Filter media spend">
+            <FilterPopover activeCount={Number(canIncludeZeroSpend && includeZeroSpend) + Number(Boolean(selectedAccountKey)) + Number(Boolean(selectedPlatform)) + Number(Boolean(selectedProviderId)) + Number(Boolean(selectedBusinessManagerKey)) + Number(Boolean(paymentFilter)) + Number(Boolean(billingFilter)) + Number(Boolean(reportedMethodFilter))} title="Filter media spend">
+              {canIncludeZeroSpend && (
+                <Button
+                  aria-pressed={includeZeroSpend}
+                  className="secondary-button media-spend-zero-toggle"
+                  onClick={() => setZeroSpendVisibility(includeZeroSpend ? "hide" : "include")}
+                  type="button"
+                >
+                  {includeZeroSpend ? "Hide $0" : "Include $0"}
+                </Button>
+              )}
               <FilterFieldGroup title="Accounts">
                 <label>Platform
                   <NativeSelect aria-label="Filter media spend by platform" value={selectedPlatform} onValueChange={setSelectedPlatform}>
@@ -993,64 +999,55 @@ function CognitiveSpendView({
                   </NativeSelect>
                 </label>
               </FilterFieldGroup>
+              <ActiveFilterBar
+                filters={[
+                  ...(selectedPlatform ? [{ key: "platform", label: `Platform: ${selectedPlatform}`, onRemove: () => setSelectedPlatform("") }] : []),
+                  ...(reportedMethodFilter ? [{ key: "reportedPaymentMethod", label: `LemonMax: ${reportedMethodFilter}`, onRemove: () => setReportedMethodFilter("") }] : []),
+                  ...(billingFilter ? [{ key: "billingType", label: `Billing: ${billingFilter === "needs_choice" ? "Needs billing choice" : mediaFundingBillingTypeLabels[billingFilter]}`, onRemove: () => setBillingFilter("") }] : []),
+                  ...(paymentFilter ? [{ key: "paymentMethod", label: `Payment: ${mediaPaymentMethodLabels[paymentFilter]}`, onRemove: () => setPaymentFilter("") }] : []),            ...(selectedAccountKey ? [{
+                    key: "account",
+                    label: `Ad account: ${selectedAccount?.accountName ?? selectedAccount?.accountId ?? "Selected"}`,
+                    onRemove: () => setSelectedAccountKey("")
+                  }] : []),
+                  ...(selectedBusinessManagerKey ? [{
+                    key: "businessManager",
+                    label: `BM: ${selectedBusinessManager?.businessManagerName ?? selectedBusinessManager?.businessManagerId ?? "Selected"}`,
+                    onRemove: () => setSelectedBusinessManagerKey("")
+                  }] : []),
+                  ...(selectedProviderId ? [{
+                    key: "provider",
+                    label: `Provider: ${selectedProvider?.name ?? (selectedProviderId === "unassigned" ? "Unassigned provider" : "Selected")}`,
+                    onRemove: () => setSelectedProviderId("")
+                  }] : [])
+                ]}
+                onClearAll={() => {
+                  setSelectedPlatform("");
+                  setPaymentFilter("");
+                  setReportedMethodFilter("");
+                  setBillingFilter("");
+                  setSelectedAccountKey("");
+                  setSelectedBusinessManagerKey("");
+                  setSelectedProviderId("");
+                }}
+              />
             </FilterPopover>
             <Button className="icon-button" aria-label="Export media spend CSV" title={`Export all ${visibleRowCount} filtered rows`} disabled={isLoading || visibleRowCount === 0} onClick={exportTable} type="button"><Download size={15} /></Button>
+            {selectedAssignmentTargets.length > 0 && (
+              <ResponsiveToolbarGroup label="Selected media spend actions" activeCount={selectedAssignmentTargets.length} compactBelow={1480}>
+                <span><strong>{selectedAssignmentTargets.length.toLocaleString()}</strong> {viewMode === "accounts" ? "ad accounts" : "business managers"} selected</span>
+                {viewMode === "accounts" && <Button className="secondary-button" onClick={() => setPaymentDialogOpen(true)} type="button">Set payment method</Button>}
+                <Button className="secondary-button" onClick={() => setSelectedTargets(new Set())} type="button">Clear</Button>
+                {(funding?.providers.length ?? 0) > 0 ? (
+                  <Button className="primary-button" disabled={selectedAssignmentTargets.some((target) => target.scope === "ad_account" && funding?.assignments.some((a) => a.scope === "business_manager" && a.platform === target.platform && a.businessManagerId === target.businessManagerId && mediaFundingAssignmentIsActive(a, dateRange.toDate)))} onClick={() => setAssignmentDialogOpen(true)} type="button"><Link2 size={15} /> Assign provider</Button>
+                ) : onOpenProviderBalances ? (
+                  <Button className="primary-button" onClick={onOpenProviderBalances} type="button"><Link2 size={15} /> Add a provider first</Button>
+                ) : <span role="status">Ask an administrator to add a provider first.</span>}
+              </ResponsiveToolbarGroup>
+            )}
           </div>
         </div>
 
-        <ActiveFilterBar
-          filters={[
-            ...(selectedPlatform ? [{ key: "platform", label: `Platform: ${selectedPlatform}`, onRemove: () => setSelectedPlatform("") }] : []),
-            ...(reportedMethodFilter ? [{ key: "reportedPaymentMethod", label: `LemonMax: ${reportedMethodFilter}`, onRemove: () => setReportedMethodFilter("") }] : []),
-            ...(billingFilter ? [{ key: "billingType", label: `Billing: ${billingFilter === "needs_choice" ? "Needs billing choice" : mediaFundingBillingTypeLabels[billingFilter]}`, onRemove: () => setBillingFilter("") }] : []),
-            ...(paymentFilter ? [{ key: "paymentMethod", label: `Payment: ${mediaPaymentMethodLabels[paymentFilter]}`, onRemove: () => setPaymentFilter("") }] : []),            ...(selectedAccountKey ? [{
-              key: "account",
-              label: `Ad account: ${selectedAccount?.accountName ?? selectedAccount?.accountId ?? "Selected"}`,
-              onRemove: () => setSelectedAccountKey("")
-            }] : []),
-            ...(selectedBusinessManagerKey ? [{
-              key: "businessManager",
-              label: `BM: ${selectedBusinessManager?.businessManagerName ?? selectedBusinessManager?.businessManagerId ?? "Selected"}`,
-              onRemove: () => setSelectedBusinessManagerKey("")
-            }] : []),
-            ...(selectedProviderId ? [{
-              key: "provider",
-              label: `Provider: ${selectedProvider?.name ?? (selectedProviderId === "unassigned" ? "Unassigned provider" : "Selected")}`,
-              onRemove: () => setSelectedProviderId("")
-            }] : [])
-          ]}
-          onClearAll={() => {
-            setSelectedPlatform("");
-            setPaymentFilter("");
-            setReportedMethodFilter("");
-            setBillingFilter("");
-            setSelectedAccountKey("");
-            setSelectedBusinessManagerKey("");
-            setSelectedProviderId("");
-          }}
-          resultLabel={viewMode === "accounts"
-            ? showingAccountDetail
-              ? `${visibleDailyRows.length.toLocaleString()} daily rows shown for ${selectedAccount?.accountName ?? selectedAccount?.accountId ?? "the selected ad account"}`
-              : `${visibleAccountGroups.length.toLocaleString()} ad accounts shown`
-            : viewMode === "businessManagers"
-              ? `${visibleBusinessManagers.length.toLocaleString()} business managers shown`
-              : `${visibleProviders.length.toLocaleString()} providers shown`}
-        />
-
-        {selectedAssignmentTargets.length > 0 && (
-          <div className="media-funding-selection-bar">
-            <span><strong>{selectedAssignmentTargets.length.toLocaleString()}</strong> {viewMode === "accounts" ? "ad accounts" : "business managers"} selected</span>
-            <div>
-              {viewMode === "accounts" && <Button className="secondary-button" onClick={() => setPaymentDialogOpen(true)} type="button">Set payment method</Button>}
-              <Button className="secondary-button" onClick={() => setSelectedTargets(new Set())} type="button">Clear</Button>
-              {(funding?.providers.length ?? 0) > 0 ? (
-                <Button className="primary-button" disabled={selectedAssignmentTargets.some((target) => target.scope === "ad_account" && funding?.assignments.some((a) => a.scope === "business_manager" && a.platform === target.platform && a.businessManagerId === target.businessManagerId && mediaFundingAssignmentIsActive(a, dateRange.toDate)))} onClick={() => setAssignmentDialogOpen(true)} type="button"><Link2 size={15} /> Assign provider</Button>
-              ) : onOpenProviderBalances ? (
-                <Button className="primary-button" onClick={onOpenProviderBalances} type="button"><Link2 size={15} /> Add a provider first</Button>
-              ) : <span role="status">Ask an administrator to add a provider first.</span>}
-            </div>
-          </div>
-        )}
+        <span className="screen-reader-only" role="status">{mediaResultLabel}</span>
 
         {isLoading && !data ? (
           <div className="media-spend-loading"><Loader2 className="spin" size={22} /><span>Loading media spend</span></div>

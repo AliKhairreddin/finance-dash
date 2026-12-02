@@ -1,3 +1,4 @@
+import { ResponsiveToolbarGroup } from "@/components/ui/filter-toolbar";
 import { PartnerBalances } from "../owner-review/PartnerBalances";
 import { FinanceReview } from "../owner-review/FinanceReview";
 import { BreakdownLink, ManagementBreakdown, ReportValueLink } from "./ManagementBreakdown";
@@ -582,14 +583,14 @@ function BusinessUnitTable({ selectedPeriod, units }: { selectedPeriod: SummaryP
 
   return (
     <section className="management-report-panel" aria-labelledby="management-report-units-title">
-      <div className="management-report-panel-header">
+      <div className="management-report-panel-header management-list-toolbar">
         <div className="management-report-panel-heading"><h3 id="management-report-units-title">Business unit snapshot</h3><p>Workbook-classified teams, offers, and affiliates.</p></div>
         <span className="management-report-source-badge">{visibleRows.length} of {periodUnitCount}</span>
-      </div>
-      <div className="management-report-filter-grid">
         <label className="management-report-field">Search<span className="management-report-search"><Search size={14} aria-hidden="true" /><Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Business unit" /></span></label>
-        <label className="management-report-field">Type<NativeSelect value={type} onValueChange={(value) => setType(value as typeof type)}><NativeSelectOption value="all">All types</NativeSelectOption><NativeSelectOption value="team">Teams</NativeSelectOption><NativeSelectOption value="offer">Offers</NativeSelectOption><NativeSelectOption value="affiliate">Affiliates</NativeSelectOption></NativeSelect></label>
-        <label className="management-report-field">Status<NativeSelect value={status} onValueChange={(value) => setStatus(value as typeof status)}><NativeSelectOption value="all">All statuses</NativeSelectOption><NativeSelectOption value="active">Active</NativeSelectOption><NativeSelectOption value="inactive">Inactive</NativeSelectOption></NativeSelect></label>
+        <ResponsiveToolbarGroup filters label="Business unit filters" activeCount={Number(type !== "all") + Number(status !== "all")}>
+          <label className="management-report-field">Type<NativeSelect value={type} onValueChange={(value) => setType(value as typeof type)}><NativeSelectOption value="all">All types</NativeSelectOption><NativeSelectOption value="team">Teams</NativeSelectOption><NativeSelectOption value="offer">Offers</NativeSelectOption><NativeSelectOption value="affiliate">Affiliates</NativeSelectOption></NativeSelect></label>
+          <label className="management-report-field">Status<NativeSelect value={status} onValueChange={(value) => setStatus(value as typeof status)}><NativeSelectOption value="all">All statuses</NativeSelectOption><NativeSelectOption value="active">Active</NativeSelectOption><NativeSelectOption value="inactive">Inactive</NativeSelectOption></NativeSelect></label>
+        </ResponsiveToolbarGroup>
       </div>
       <div className="management-report-table-wrap">
         <table className="management-report-table">
@@ -924,17 +925,18 @@ function LedgerTab({ dashboard }: { dashboard: ManagementReportDashboard }) {
       {dashboard.bank.unconvertedEntryCount > 0 && <div className="management-report-summary-note warning"><TriangleAlert size={16} aria-hidden="true" /><span><strong>{wholeNumber.format(dashboard.bank.unconvertedEntryCount)} entries have no USD conversion.</strong> Native amounts remain visible and are excluded from USD totals.</span></div>}
       <BankAggregateTable aggregates={bankAggregates} />
       <section className="management-report-panel" aria-labelledby="management-report-ledger-title">
-        <div className="management-report-panel-header"><div className="management-report-panel-heading"><h3 id="management-report-ledger-title">Recent ledger entries</h3><p>Sanitized business fields only. Account, card, user, and full reference identifiers remain backend-only.</p></div><span className="management-report-source-badge">{visibleEntries.length} of {dashboard.bank.recentEntries.length}</span></div>
-        <div className="management-report-filter-grid">
+        <div className="management-report-panel-header management-list-toolbar"><div className="management-report-panel-heading"><h3 id="management-report-ledger-title">Recent ledger entries</h3><p>Sanitized business fields only. Account, card, user, and full reference identifiers remain backend-only.</p></div><span className="management-report-source-badge">{visibleEntries.length} of {dashboard.bank.recentEntries.length}</span>
           <label className="management-report-field">Search
             <span className="management-report-search"><Search size={14} aria-hidden="true" /><Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Company, team, nature" /></span>
           </label>
-          <label className="management-report-field">Team / segment
-            <NativeSelect value={team} onValueChange={setTeam}><NativeSelectOption value="all">All teams</NativeSelectOption>{teamOptions.map((option) => <NativeSelectOption key={option} value={option}>{option}</NativeSelectOption>)}</NativeSelect>
-          </label>
-          <label className="management-report-field">Bank source
-            <NativeSelect value={bank} onValueChange={setBank}><NativeSelectOption value="all">All banks</NativeSelectOption>{bankOptions.map((option) => <NativeSelectOption key={option} value={option}>{option}</NativeSelectOption>)}</NativeSelect>
-          </label>
+          <ResponsiveToolbarGroup filters label="Ledger filters" activeCount={Number(team !== "all") + Number(bank !== "all")}>
+            <label className="management-report-field">Team / segment
+              <NativeSelect value={team} onValueChange={setTeam}><NativeSelectOption value="all">All teams</NativeSelectOption>{teamOptions.map((option) => <NativeSelectOption key={option} value={option}>{option}</NativeSelectOption>)}</NativeSelect>
+            </label>
+            <label className="management-report-field">Bank source
+              <NativeSelect value={bank} onValueChange={setBank}><NativeSelectOption value="all">All banks</NativeSelectOption>{bankOptions.map((option) => <NativeSelectOption key={option} value={option}>{option}</NativeSelectOption>)}</NativeSelect>
+            </label>
+          </ResponsiveToolbarGroup>
         </div>
         <div className="management-report-table-wrap">
           <table className="management-report-table">

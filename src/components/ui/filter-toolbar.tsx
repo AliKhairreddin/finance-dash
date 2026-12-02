@@ -1,8 +1,9 @@
 import { Popover } from "@base-ui/react/popover";
-import { Filter, Search, X } from "lucide-react";
+import { Ellipsis, Filter, Search, X } from "lucide-react";
 import {
   type ChangeEvent,
   type ReactNode,
+  useEffect,
   useState
 } from "react";
 import { cn } from "@/lib/utils";
@@ -49,12 +50,14 @@ export function FilterPopover({
   activeCount = 0,
   children,
   iconOnly = false,
+  actions = false,
   label = "Filters",
   title = label
 }: {
   activeCount?: number;
   children: ReactNode;
   iconOnly?: boolean;
+  actions?: boolean;
   label?: string;
   title?: string;
 }) {
@@ -84,7 +87,7 @@ export function FilterPopover({
         )}
         title={title}
       >
-        <Filter size={15} aria-hidden="true" />
+        {actions ? <Ellipsis size={16} aria-hidden="true" /> : <Filter size={15} aria-hidden="true" />}
         <span className={iconOnly ? "screen-reader-only" : undefined}>{label}</span>
         {activeCount > 0 && <span className="toolbar-filter-count" aria-label={`${activeCount} active`}>{activeCount}</span>}
       </Popover.Trigger>
@@ -98,6 +101,31 @@ export function FilterPopover({
       </Popover.Portal>
     </Popover.Root>
   );
+}
+
+/** Keep related controls inline until the dashboard needs a compact toolbar. */
+export function ResponsiveToolbarGroup({
+  children, label, compactBelow = 900, filters = false, activeCount = 0
+}: {
+  children: ReactNode;
+  label: string;
+  compactBelow?: number;
+  filters?: boolean;
+  activeCount?: number;
+}) {
+  const query = `(max-width: ${compactBelow}px)`;
+  const [compact, setCompact] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const media = window.matchMedia(query);
+    const update = () => setCompact(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, [query]);
+  if (!compact) return <>{children}</>;
+  return <FilterPopover actions={!filters} activeCount={activeCount} iconOnly label={label}>
+    <div className="compact-toolbar-options">{children}</div>
+  </FilterPopover>;
 }
 
 export function FilterFieldGroup({
@@ -122,11 +150,11 @@ export function ActiveFilterBar({
 }: {
   filters: ActiveFilter[];
   onClearAll: () => void;
-  resultLabel: string;
+  resultLabel?: string;
 }) {
   return (
     <>
-      <span className="screen-reader-only" role="status" aria-live="polite">{resultLabel}</span>
+      {resultLabel && <span className="screen-reader-only" role="status">{resultLabel}</span>}
       {filters.length > 0 && (
         <div className="active-filter-bar" aria-label="Active filters">
           <div className="active-filter-list">

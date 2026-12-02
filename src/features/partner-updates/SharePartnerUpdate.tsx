@@ -53,8 +53,8 @@ export function SharePartnerUpdate() {
   }
   const running = busy || Boolean(status && active(status));
   return <>
-    <Button className="icon-text-button" type="button" onClick={() => id ? setOpen(true) : void send()} title="Send cash flow and open invoices to Amin, Sani, Ben, Ali, and Ali M">
-      {running ? <Loader2 size={15} className="spin" /> : <Send size={15} />} {running ? "Sharing…" : "Share with partners"}
+    <Button className="icon-text-button share-partner-action" aria-label={running ? "Sharing…" : "Share with partners"} type="button" onClick={() => id ? setOpen(true) : void send()} title="Send cash flow and open invoices to Amin, Sani, Ben, Ali, and Ali M">
+      {running ? <Loader2 size={15} className="spin" /> : <Send size={15} />} {running ? "Sharing…" : <span>Share<span className="compact-action-label"> with partners</span></span>}
     </Button>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">

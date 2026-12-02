@@ -1,3 +1,5 @@
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { ResponsiveToolbarGroup } from "@/components/ui/filter-toolbar";
 import { useEffect, useState, type ReactNode } from "react";
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "../../../convex/_generated/api";
@@ -29,7 +31,7 @@ function Table<T>({ rows, columns, id, actions }: { rows: T[]; columns: { key: s
 }
 function Modal({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) { return <Dialog open onOpenChange={open => { if (!open) onClose(); }}><DialogContent className="tracker-dialog"><DialogTitle>{title}</DialogTitle>{children}</DialogContent></Dialog>; }
 function Field({ label, children }: { label: string; children: ReactNode }) { return <label className="tracker-field"><span>{label}</span>{children}</label>; }
-export function ReceivablesTracker({ dashboard, onChanged }: { dashboard: DashboardSnapshot; onChanged: () => Promise<void> }) {
+export function ReceivablesTracker({ viewPicker, dashboard, onChanged }: { viewPicker: ReactNode; dashboard: DashboardSnapshot; onChanged: () => Promise<void> }) {
   const [data, setData] = useState<Data | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const [view, setView] = useUrlState<TrackerView>("trackerView", "This week", { allowedValues: trackerViews });
   const [query, setQuery] = useUrlState("trackerQuery", "");
@@ -44,11 +46,26 @@ export function ReceivablesTracker({ dashboard, onChanged }: { dashboard: Dashbo
   const pending = reports.filter(r => r.rows.length > r.accepted.length);
   function create() { const now = new Date().toISOString(); setEditing({ key: crypto.randomUUID(), payer: "", currency: "USD", amount: 0, kind: "manual", week: trackerWeek(trackerClock().date), payerSent: false, sent: false, archived: false, revision: 0, createdAt: now, updatedAt: now }); }
   function exportCsv() { const values = [["Payer", "Period", "Category", "Stream", "Invoice", "Outstanding", "Received", "Currency", "Due date", "Expected date", "Date basis", "Status", "Bank evidence"], ...items.map(i => [i.payer, i.period, i.category, i.stream, i.reference, i.outstanding, i.received, i.currency, i.dueDate, i.expectedDate, i.dateBasis, i.status, i.evidence])]; const csv = values.map(r => r.map(v => `"${String(v ?? "").replace(/^[=+\-@\t\r]/, "'$&").replaceAll('"', '""')}"`).join(",")).join("\r\n"); const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv" })); const a = document.createElement("a"); a.href = url; a.download = `receivables-${trackerClock().date}.csv`; a.click(); URL.revokeObjectURL(url); }
-  return <div className="cash-flow-page-stack"><section className="cash-flow-topbar"><div><p className="eyebrow">Cash Flow</p><h1>Receivables tracker</h1></div><div className="cash-flow-topbar-actions"><Button onClick={exportCsv}><Download size={15} /> Export</Button>{data?.canEdit && <><Button onClick={() => setShowUpload(true)}><Upload size={15} /> Weekly update</Button><Button onClick={create}><Plus size={15} /> Add receivable</Button><Button aria-label="Tracker settings" onClick={() => setShowSettings(true)}><Settings size={15} /></Button></>}</div></section>
+  return <div className="cash-flow-page-stack">
+    <header className="cash-flow-topbar tracker-header">
+      <h1 className="screen-reader-only">Receivables tracker</h1>
+      {viewPicker}
+      <div className="tracker-list-controls">
+        <NativeSelect aria-label="Receivable views" value={view} onValueChange={value => setView(value as TrackerView)}>
+          {trackerViews.map(v => <NativeSelectOption key={v} value={v}>{v}</NativeSelectOption>)}
+        </NativeSelect>
+        <Input aria-label="Search tracker" placeholder="Search payer, invoice or period" value={query} onChange={e => setQuery(e.target.value)} />
+      </div>
+      <div className="tracker-header-actions"><span>{items.length} items</span>
+        <InfoPopover label="Tracker dates and source coverage">Expected dates use Asia/Beirut. The day after an expected payment is a grace day; overdue begins the following calendar day. Report-paid lines do not independently prove bank receipt. <ul>{dashboard.integrationStatus.filter(s => ["wise", "revolut", "slash", "mercury"].includes(s.id)).map(s => <li key={s.id}>{s.label}: {s.mode} · {s.issue ?? s.message}</li>)}</ul></InfoPopover>
+        <ResponsiveToolbarGroup label="Tracker actions" compactBelow={1220}>
+          <Button onClick={exportCsv}><Download size={15} /> Export</Button>{data?.canEdit && <><Button onClick={() => setShowUpload(true)}><Upload size={15} /> Weekly update</Button><Button onClick={create}><Plus size={15} /> Add receivable</Button><Button aria-label="Tracker settings" onClick={() => setShowSettings(true)}><Settings size={15} /></Button></>}
+        </ResponsiveToolbarGroup>
+      </div>
+    </header>
     {error && <div className="inline-error" role="alert">{error}</div>}
     {!data && !error && <p role="status">Loading saved receivables…</p>}
-    <div className="tracker-tabs" role="group" aria-label="Receivable views">{trackerViews.map(v => <Button key={v} aria-pressed={v === view} variant={v === view ? "default" : "outline"} onClick={() => setView(v)}>{v}</Button>)}</div>
-    <section className="panel"><div className="list-toolbar"><Input aria-label="Search tracker" placeholder="Search payer, invoice or period" value={query} onChange={e => setQuery(e.target.value)} /><span>{items.length} items</span><InfoPopover label="Tracker dates and source coverage">Expected dates use Asia/Beirut. The day after an expected payment is a grace day; overdue begins the following calendar day. Report-paid lines do not independently prove bank receipt. <ul>{dashboard.integrationStatus.filter(s => ["wise", "revolut", "slash", "mercury"].includes(s.id)).map(s => <li key={s.id}>{s.label}: {s.mode} · {s.issue ?? s.message}</li>)}</ul></InfoPopover></div>
+    <section className="panel">
       {dashboard.integrationStatus.some(s => ["wise", "revolut", "slash", "mercury"].includes(s.id) && (!s.configured || s.mode === "partial" || Boolean(s.issue))) && <div className="tracker-health">Bank coverage may be incomplete. <a href="/?page=settings">View source health</a></div>}
       <Table id="tracker" rows={items} columns={[
         { key: "payer", label: "Payer", value: i => i.payer, render: i => <button className="tracker-link" onClick={() => setDetailItem(i)}>{i.payer}</button> },

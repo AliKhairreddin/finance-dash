@@ -301,6 +301,10 @@ export function AllBankTransactionsView({
     }])
   ];
 
+  const bankResultLabel = totalCount === undefined
+    ? `${rows.length} transactions on this page`
+    : `${rows.length} of ${totalCount.toLocaleString("en-US")} matching transactions`;
+
   return (
     <section className="panel wide-panel">
       {pendingOverride && createPortal(
@@ -358,7 +362,7 @@ export function AllBankTransactionsView({
               value={query}
               onChange={setQuery}
             />
-            <FilterPopover activeCount={bankActiveFilters.filter(filter => !filter.key.startsWith("source-")).length} title="Bank transaction filters">
+            <FilterPopover activeCount={bankActiveFilters.length} title="Bank transaction filters">
               <FilterFieldGroup title="Transaction">
                 <label>
                   Account
@@ -407,6 +411,19 @@ export function AllBankTransactionsView({
                   </NativeSelect>
                 </label>
               </FilterFieldGroup>
+              <ActiveFilterBar
+                filters={bankActiveFilters}
+                onClearAll={() => {
+                  onClearBankGroup();
+                  setSource("all");
+                  setAccount("all");
+                  setSlashVirtualAccount("all");
+                  setDirection("all");
+                  setCategory("all");
+                  setMatch("all");
+                  setOwner("all");
+                }}
+              />
             </FilterPopover>
             <BankActivityViewToggle value={activityView} onChange={setActivityView} virtualAccounts={source === "slash"} />
           </div>
@@ -416,22 +433,7 @@ export function AllBankTransactionsView({
           </div>
         </div>
       </div>
-      <ActiveFilterBar
-        filters={bankActiveFilters}
-        resultLabel={totalCount === undefined
-          ? `${rows.length} transactions on this page`
-          : `${rows.length} of ${totalCount.toLocaleString("en-US")} matching transactions`}
-        onClearAll={() => {
-          onClearBankGroup();
-          setSource("all");
-          setAccount("all");
-          setSlashVirtualAccount("all");
-          setDirection("all");
-          setCategory("all");
-          setMatch("all");
-          setOwner("all");
-        }}
-      />
+      <span className="screen-reader-only" role="status">{bankResultLabel}</span>
       {activityView === "transactions" ? <><div className="table-wrap">
         <table className="data-table modern-income-table unified-bank-table">
           <thead><tr>

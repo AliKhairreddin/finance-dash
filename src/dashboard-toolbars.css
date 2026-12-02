@@ -1,0 +1,290 @@
+.compact-toolbar-options {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.compact-toolbar-options > label {
+  display: grid;
+  gap: 4px;
+  font-size: .8rem;
+}
+.compact-toolbar-options > :is(button, input, .searchable-select) {
+  width: 100%;
+}
+.compact-toolbar-options .note-popover,
+.document-library-toolbar .note-popover,
+.tracker-header-actions .note-popover {
+  position: static;
+}
+
+.document-library-toolbar,
+.contracts-header,
+.directory-header,
+.panel-header.revenue-pull-bar,
+.cash-flow-topbar.open-items-toolbar,
+.cash-flow-topbar.tracker-header {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+}
+.document-library-actions,
+.contracts-header-actions,
+.revenue-pull-heading,
+.open-items-filters,
+.open-items-actions,
+.tracker-list-controls,
+.tracker-header-actions,
+.redtrack-report-views,
+.redtrack-report-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.document-library-actions,
+.contracts-header-actions,
+.directory-header .directory-search {
+  margin-inline-start: auto;
+}
+.document-library-actions { flex-wrap: wrap; }
+.document-library-title h1 { font-size: 1rem; font-weight: 720; }
+.document-library-title .document-selection-count { color: var(--app-muted); font-size: .75rem; }
+.document-library-search,
+.contracts-header > input,
+.directory-header .directory-search {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.document-library-toolbar > .searchable-select,
+.contracts-header > .searchable-select,
+.directory-header > .searchable-select {
+  width: auto;
+  flex: 1 1 9rem;
+  max-width: 14rem;
+}
+.document-library-toolbar > .searchable-select { max-width: 11rem; }
+.compact-toolbar-options .contracts-inbox { flex-wrap: wrap; margin: 0; }
+.compact-toolbar-options .contracts-inbox a { overflow-wrap: anywhere; }
+
+.panel-header.revenue-pull-bar > label {
+  display: grid;
+  flex: 1 1 7rem;
+  gap: 4px;
+  min-width: 0;
+  font-size: .75rem;
+  font-weight: 600;
+}
+.revenue-pull-heading { margin-right: auto; }
+.revenue-pull-bar .revenue-period-picker { align-self: center; }
+
+.position-toolbar .cash-flow-topbar-actions > .calendar-date-picker-trigger,
+.position-toolbar .cash-flow-topbar-actions > .searchable-select {
+  width: auto;
+  min-width: 9rem;
+}
+.cash-flow-view-select { width: 11rem; max-width: 100%; }
+.open-items-filters, .tracker-list-controls { flex: 1 1 16rem; }
+.open-items-filters > *, .tracker-list-controls > * {
+  flex: 1 1 8rem;
+  min-width: 0;
+  width: auto;
+}
+.tracker-header-actions { white-space: nowrap; }
+
+.media-spend-header-actions .media-team-picker {
+  width: 8rem;
+  flex: 0 1 8rem;
+}
+.media-spend-toolbar.redtrack-report-toolbar {
+  flex-direction: row;
+  justify-content: flex-start;
+  align-items: center;
+}
+.redtrack-report-views { flex: 1 1 19rem; }
+.redtrack-report-tools { flex: 1 1 20rem; }
+.redtrack-report-tools .toolbar-search-field {
+  flex: 1 1 9rem;
+  width: auto;
+  min-width: 0;
+}
+.invoice-panel .invoice-toolbar { grid-template-columns: auto minmax(0, 1fr) auto; }
+.invoice-panel .invoice-toolbar.has-selection { grid-template-columns: auto minmax(0, 1fr); }
+.invoice-toolbar-controls { display: flex; align-items: center; gap: 6px; }
+.invoice-toolbar-controls .invoice-view-select { width: clamp(5rem, 9vw, 8rem); flex: none; }
+.invoice-toolbar-controls .invoice-list-toolbar { flex: 1; min-width: 0; }
+.invoice-panel .selection-action-bar { min-width: 0; }
+.invoice-panel .selection-action-bar > span { white-space: normal; }
+.compact-toolbar-options .compact-action-label { display: inline; }
+.redtrack-report-views > * { flex: 1 1 0; min-width: 0; }
+.redtrack-page { min-width: 0; }
+
+
+.management-report-panel .management-list-toolbar {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+}
+.management-list-toolbar .management-report-panel-heading { flex: 1 1 auto; }
+.management-list-toolbar > label { flex: 1 1 8rem; min-width: 0; max-width: 15rem; }
+
+@media (max-width: 900px) {
+  .management-report-panel .management-list-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .management-list-toolbar > label { max-width: none; }
+  .management-list-toolbar .management-report-source-badge { justify-self: end; }
+  .media-spend-panel .media-spend-toolbar { display: flex; flex-flow: row wrap; align-items: center; gap: 6px; }
+  .media-spend-toolbar .media-spend-toolbar-controls { display: contents; }
+  .media-spend-toolbar .toolbar-search-field { width: auto; flex: 1 1 6rem; min-width: 5rem; }
+  .media-spend-view-toggle button span { display: none; }
+  .media-spend-toolbar .toolbar-popover-trigger { min-width: 36px; padding-inline: 7px; }
+  .media-spend-toolbar .toolbar-popover-trigger > span:not(.toolbar-filter-count) { display: none; }
+  .media-spend-toolbar .wagner-breakdown-select { flex: 1 1 8rem; width: auto; }
+  .panel-header .unified-bank-toolbar,
+  .panel-header .reconciliation-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+  }
+  .panel-header :is(.unified-bank-toolbar,.reconciliation-toolbar) > .list-toolbar-main { display: contents; }
+  .panel-header :is(.unified-bank-toolbar,.reconciliation-toolbar) .toolbar-search-field { grid-row: 1; grid-column: 1; min-width: 0; }
+  .panel-header :is(.unified-bank-toolbar,.reconciliation-toolbar) .toolbar-popover-trigger { grid-row: 1; grid-column: 2; }
+  .panel-header :is(.unified-bank-toolbar,.reconciliation-toolbar) .bank-activity-view-toggle { grid-row: 1; grid-column: 3; }
+  .panel-header :is(.unified-bank-toolbar,.reconciliation-toolbar) > .list-toolbar-actions { grid-row: 2; grid-column: 1 / -1; }
+  .compact-action-label { display: none; }
+  .document-library-toolbar,
+  .contracts-header,
+  .directory-header,
+  .cash-flow-topbar.open-items-toolbar,
+  .cash-flow-topbar.tracker-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .document-library-toolbar { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .document-library-title { grid-column: 1; grid-row: 1; }
+  .document-library-actions { grid-column: 2 / -1; grid-row: 1; }
+  .document-library-toolbar .document-library-search { grid-column: 1; grid-row: 2; }
+  .document-library-toolbar .document-kind-select { grid-column: 2; grid-row: 2; width: 6.5rem; }
+  .document-library-toolbar > .toolbar-popover-trigger { grid-column: 3; grid-row: 2; }
+  .document-library-actions .primary-button,
+  .contracts-header-actions .primary-button,
+  .directory-header .secondary-button,
+  .position-toolbar .primary-button { width: auto; }
+  .contracts-header-actions { grid-column: 2; grid-row: 1; }
+  .contracts-header > input { grid-column: 1; grid-row: 2; width: 100%; }
+  .contracts-header > .searchable-select { grid-column: 2; grid-row: 2; width: 100%; max-width: none; }
+  .directory-header .directory-search { grid-column: 1; grid-row: 2; width: 100%; order: 0; }
+  .directory-header > .searchable-select { grid-column: 2; grid-row: 2; width: 100%; }
+
+  .position-toolbar.cash-flow-topbar { display: flex; align-items: center; flex-wrap: wrap; }
+  .position-toolbar .cash-flow-topbar-actions {
+    display: flex;
+    flex-flow: row wrap;
+    width: auto;
+    flex: 1 1 auto;
+  }
+  .position-toolbar .cash-flow-topbar-actions > * { flex: 0 1 auto; width: auto; min-width: 0; }
+  .open-items-filters, .tracker-list-controls { grid-column: 1 / -1; grid-row: 2; }
+  .open-items-actions, .tracker-header-actions { grid-column: 2; grid-row: 1; }
+  .cash-flow-editor-section .compact-panel-header { display: flex; align-items: center; }
+  .cash-flow-editor-section .compact-panel-header .row-actions { margin-left: auto; }
+
+  .management-report-view .management-report-page-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+  }
+  .management-report-page-header .management-report-page-controls { display: contents; }
+  .management-report-page-header .management-report-upload { grid-column: 2; grid-row: 1; }
+  .management-report-page-header .management-report-field { grid-row: 2; grid-column: auto; width: 100%; min-width: 0; }
+}
+
+@container expense-panel (max-width: 700px) {
+  .expense-panel .expense-toolbar { grid-template-columns: minmax(0, 1fr) minmax(7.5rem, auto); }
+  .expense-heading { grid-column: 1; grid-row: 1; flex-wrap: wrap; gap: 4px; }
+  .expense-header-actions { display: flex; grid-column: 2; grid-row: 1; }
+  .expense-header-actions > :is(a,button) { width: auto; }
+  .expense-header-actions .compact-action-label, .expense-header-actions .document-create-trigger span { display: none; }
+}
+@container invoice-panel (max-width: 1020px) {
+  .invoice-panel .invoice-toolbar, .invoice-panel .invoice-toolbar.has-selection { grid-template-columns: minmax(0, 1fr) auto; }
+  .invoice-panel .invoice-header-actions { display: flex; grid-column: 2; grid-row: 1; width: auto; }
+  .invoice-toolbar-controls { grid-column: 1 / -1; grid-row: 2; }
+}
+@container invoice-panel (max-width: 600px) {
+  .invoice-panel .invoice-header-actions .document-create-trigger { width: auto; }
+  .invoice-panel .invoice-header-actions .document-create-trigger span { display: none; }
+  .invoice-heading, .invoice-heading .row-actions { gap: 4px; }
+  .income-sync-control > .row-actions { flex-wrap: nowrap; }
+  .income-sync-control .secondary-button { width: 36px; min-width: 36px; padding-inline: 0; }
+  .invoice-list-toolbar .toolbar-popover-trigger { min-width: 36px; padding-inline: 7px; }
+  .invoice-list-toolbar .toolbar-popover-trigger > span:not(.toolbar-filter-count) { display: none; }
+}
+@media (max-width: 760px) {
+  .bank-overview-header:has(> .bank-sync-status) {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(5rem, 1fr);
+    align-items: center;
+    gap: 6px;
+  }
+  .bank-overview-header:has(> .bank-sync-status) .bank-overview-title { grid-column: 1 / 3; grid-row: 1; }
+  .bank-overview-header:has(> .bank-sync-status) .bank-header-controls { grid-column: 3 / -1; grid-row: 1; }
+  .bank-overview-header:has(> .bank-sync-status) .bank-headline-metrics { grid-column: 1 / 4; grid-row: 2; }
+  .bank-overview-header > .bank-sync-status { grid-column: 4; grid-row: 2; max-width: 100%; justify-self: end; padding-inline: 4px; gap: 2px; }
+  .bank-overview-header .bank-headline-metric { padding-inline: 4px; }
+  .bank-overview-header .bank-headline-metric > span { white-space: normal; }
+  .bank-overview-header:has(.bank-header-controls > .searchable-select) .bank-overview-title { grid-column: 1; }
+  .bank-overview-header:has(.bank-header-controls > .searchable-select) .bank-header-controls { grid-column: 2 / -1; }
+  .bank-header-controls > .searchable-select { display: block; flex: 1 1 6rem; min-width: 0; }
+  .bank-header-controls .bank-source-select { min-width: 0; flex: 0 1 8rem; }
+  .holdings-stack .income-panel-header .row-actions { display: flex; gap: 6px; }
+  .holdings-stack .income-panel-header .row-actions > button { flex: 0 1 auto; width: auto; min-width: 0; }
+}
+
+@media (max-width: 620px) {
+  .analytics-header .analytics-global-filters { display: flex; flex-wrap: nowrap; align-items: center; width: 100%; }
+  .analytics-global-filters .analytics-period-status { flex: 1 1 auto; width: auto; }
+  .analytics-header .analytics-period-value { white-space: normal; }
+  .income-schedule-strip { grid-template-columns: minmax(0, 1fr) auto; }
+  .income-schedule-strip .schedule-icon { display: none; }
+  .income-schedule-strip .schedule-primary { grid-column: 1; }
+  .income-schedule-strip > .secondary-button { grid-column: 2; grid-row: 1; width: auto; }
+  .income-schedule-strip .schedule-meta { grid-column: 1 / -1; }
+  .panel-header.revenue-pull-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .revenue-pull-heading { flex-wrap: wrap; }
+  .revenue-pull-bar .income-pull-button { grid-column: 2; align-self: end; width: auto; }
+  .position-toolbar.cash-flow-topbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    gap: 6px;
+  }
+  .position-toolbar .cash-flow-topbar-actions { display: contents; }
+  .position-toolbar .cash-flow-topbar-actions > .searchable-select { grid-column: 1 / 3; grid-row: 2; width: 100%; min-width: 0; }
+  .position-toolbar .cash-flow-topbar-actions > .calendar-date-picker-trigger { grid-column: 3 / -1; grid-row: 2; width: 100%; min-width: 0; }
+  .position-toolbar .cash-flow-topbar-actions > button { padding-inline: 7px; }
+
+  .media-spend-header-actions,
+  .redtrack-page .media-spend-header-actions {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 6px;
+    width: 100%;
+  }
+  .media-spend-header-actions > *, .media-spend-header-actions .bank-date-range-trigger { width: auto; min-width: 0; }
+  .media-spend-header-actions .media-team-picker { flex: 1 1 6rem; width: auto; }
+  .media-spend-header-actions .bank-date-range-trigger { flex: 1 1 auto; }
+  .media-spend-page-header { gap: 8px; }
+  .media-funding-panel .media-funding-panel-header { flex-flow: row wrap; align-items: center; }
+  .media-funding-panel-header .media-funding-detail-actions { flex: 0 0 auto; width: auto; }
+  .redtrack-report-tools .secondary-button { width: auto; }
+
+
+}

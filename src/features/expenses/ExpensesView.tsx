@@ -214,7 +214,7 @@ export function ExpensesView({
             <NativeSelectOption value="matched">Matched</NativeSelectOption>
           </NativeSelect>
           <div className="expense-header-actions">
-            <Button className="icon-text-button" nativeButton={false} aria-label="View expense documents" render={<a href="?page=documents&documentKind=expense" />}><Folder size={15} /> View documents</Button>
+            <Button className="icon-text-button" nativeButton={false} aria-label="View expense documents" render={<a href="?page=documents&documentKind=expense" />}><Folder size={15} /><span className="compact-action-label">View documents</span></Button>
             <DocumentCreateMenu apiBase={apiBase} label="Add expense" manualLabel="Create supplier bill manually" onCreate={() => setEditorOpen(true)} />
           </div>
         </div>

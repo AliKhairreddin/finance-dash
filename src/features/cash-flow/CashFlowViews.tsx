@@ -19,16 +19,17 @@ import {
   WalletCards,
   X
 } from "lucide-react";
-import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { InfoPopover } from "@/components/ui/finance-visuals";
 import { Textarea } from "@/components/ui/textarea";
 import { evaluateCashFlowAmount, type CashFlowSectionKey } from "../../../shared/cashFlow";
+import { CalendarDatePicker } from "@/components/ui/calendar-period-picker";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { compareTableValues, SortableTableHead, type TableSortDirection } from "@/components/ui/sortable-table-head";
-import { ToolbarSearchField } from "@/components/ui/filter-toolbar";
+import { ResponsiveToolbarGroup, ToolbarSearchField } from "@/components/ui/filter-toolbar";
 import { InvoiceEditorDialog } from "@/features/income/IncomeViews";
 import { downloadInvoicePdfFile } from "@/lib/invoice-download";
 import { useUrlState } from "@/lib/url-state";
@@ -236,9 +237,11 @@ function EditableCashFlowSection({
       <div className="panel-header compact-panel-header">
         <div><h3>{title}</h3><span>{lines.some(invalidCashFlowLine) ? "—" : money(usdTotal(lines, rates))}</span></div>
         <div className="row-actions">
-        {sectionKey === "cashAccounts" && <Button type="button" className="icon-text-button" onClick={() => { setCashView(showAccounts ? "details" : "accounts"); setCashGroup(""); }}>{showAccounts ? "Balance details" : "Account totals"}</Button>}
-        <Button className="icon-text-button" type="button" disabled={saving} onClick={onLive}><RefreshCw size={14} /> Live values</Button>
-        <Button className="icon-text-button" type="button" disabled={saving || lines.some(invalidCashFlowLine)} onClick={onSave}><Save size={14} /> Save</Button>
+          <ResponsiveToolbarGroup label={`${title} actions`} compactBelow={620}>
+            {sectionKey === "cashAccounts" && <Button type="button" className="icon-text-button" onClick={() => { setCashView(showAccounts ? "details" : "accounts"); setCashGroup(""); }}>{showAccounts ? "Balance details" : "Account totals"}</Button>}
+            <Button className="icon-text-button" type="button" disabled={saving} onClick={onLive}><RefreshCw size={14} /> Live values</Button>
+            <Button className="icon-text-button" type="button" disabled={saving || lines.some(invalidCashFlowLine)} onClick={onSave}><Save size={14} /> Save</Button>
+          </ResponsiveToolbarGroup>
         <Button
           className="icon-text-button"
           type="button"
@@ -498,16 +501,18 @@ export function CashFlowPositionView({
 
   return (
     <div className="cash-flow-page-stack" aria-busy={saving}>
-      <section className="cash-flow-topbar">
+      <section className="cash-flow-topbar position-toolbar">
         <div><p className="eyebrow">Cash Flow</p><h1>Position</h1></div>
         <div className="cash-flow-topbar-actions">
           <NativeSelect disabled={saving} aria-label="Cash flow snapshot" value={selectedSnapshotId} onValueChange={setSelectedSnapshotId}>
             <NativeSelectOption value="live">New from live data</NativeSelectOption>
             {dashboard.cashFlowSnapshots.map((snapshot) => <NativeSelectOption key={snapshot.id} value={snapshot.id}>{dateLabel(snapshot.asOfDate)}</NativeSelectOption>)}
           </NativeSelect>
-          <Input disabled={saving} aria-label="Cash flow date" type="date" value={draft.asOfDate} max={financeOperatingDate()} onChange={(event) => setDraft((current) => ({ ...current, asOfDate: event.target.value }))} />
-          <Button className="icon-text-button" type="button" disabled={saving || fundingLoading} onClick={() => { void loadFunding(); dirtySections.current.clear(); setSelectedSnapshotId("live"); setDraft(liveCashFlowDraft(dashboard, funding)); }}><RefreshCw size={15} /> Use live values</Button>
-          <Button className="icon-text-button" type="button" title="Download portrait PNG" disabled={exporting || !draft.asOfDate || Boolean(providerIssue) || sectionDefinitions.some(section => draft[section.key].some(invalidCashFlowLine))} onClick={() => void exportPng()}>{exporting ? <Loader2 className="spin" size={15} /> : <Download size={15} />} Export PNG</Button>
+          <CalendarDatePicker disabled={saving} ariaLabel="Cash flow date" value={draft.asOfDate} max={financeOperatingDate()} onChange={asOfDate => setDraft(current => ({ ...current, asOfDate }))} />
+          <ResponsiveToolbarGroup label="Position actions" compactBelow={1050}>
+            <Button className="icon-text-button" type="button" disabled={saving || fundingLoading} onClick={() => { void loadFunding(); dirtySections.current.clear(); setSelectedSnapshotId("live"); setDraft(liveCashFlowDraft(dashboard, funding)); }}><RefreshCw size={15} /> Use live values</Button>
+            <Button className="icon-text-button" type="button" title="Download portrait PNG" disabled={exporting || !draft.asOfDate || Boolean(providerIssue) || sectionDefinitions.some(section => draft[section.key].some(invalidCashFlowLine))} onClick={() => void exportPng()}>{exporting ? <Loader2 className="spin" size={15} /> : <Download size={15} />} Export PNG</Button>
+          </ResponsiveToolbarGroup>
           {canShareUpdates && <SharePartnerUpdate />}
           <Button className="primary-button" type="button" disabled={saving || !draft.asOfDate || Boolean(providerIssue) || sectionDefinitions.some(section => draft[section.key].some(invalidCashFlowLine))} onClick={() => void save()}>{saving ? <Loader2 className="spin" size={15} /> : <Save size={15} />} Save all</Button>
         </div>
@@ -571,13 +576,19 @@ type OpenReceivableRow = {
   manual?: LedgerItem;
 };
 
-export function CashFlowOpenInvoicesView(props: Parameters<typeof LegacyOpenInvoicesView>[0] & { onTrackerChanged: () => Promise<void> }) {
+export function CashFlowOpenInvoicesView(props: Omit<Parameters<typeof LegacyOpenInvoicesView>[0], "viewPicker"> & { onTrackerChanged: () => Promise<void> }) {
   const [view, setView] = useUrlState("receivablesView", "invoices", { allowedValues: ["invoices", "tracker"] });
-  return <div className="cash-flow-page-stack"><div className="tracker-tabs" role="group" aria-label="Open invoices view"><Button aria-pressed={view === "invoices"} onClick={() => setView("invoices")}>Open invoices</Button><Button aria-pressed={view === "tracker"} onClick={() => setView("tracker")}>Receivables tracker</Button></div>{view === "tracker" ? <ReceivablesTracker dashboard={props.dashboard} onChanged={props.onTrackerChanged} /> : <LegacyOpenInvoicesView {...props} />}</div>;
+  const viewPicker = <NativeSelect className="cash-flow-view-select" aria-label="Open invoices view" value={view} onValueChange={value => setView(value as typeof view)}>
+    <NativeSelectOption value="invoices">Open invoices</NativeSelectOption>
+    <NativeSelectOption value="tracker">Receivables tracker</NativeSelectOption>
+  </NativeSelect>;
+  return view === "tracker"
+    ? <ReceivablesTracker viewPicker={viewPicker} dashboard={props.dashboard} onChanged={props.onTrackerChanged} />
+    : <LegacyOpenInvoicesView {...props} viewPicker={viewPicker} />;
 }
 
 function LegacyOpenInvoicesView({
-  dashboard,
+  viewPicker, dashboard,
   canShareUpdates,
   onCreateManualReceivable,
   onUpdateManualReceivable,
@@ -585,6 +596,7 @@ function LegacyOpenInvoicesView({
   onPrepareInvoiceEdit,
   onUpdateInvoice
 }: {
+  viewPicker: ReactNode;
   dashboard: DashboardSnapshot;
   canShareUpdates: boolean;
   onCreateManualReceivable: (payload: CreateManualReceivablePayload) => Promise<void>;
@@ -720,24 +732,27 @@ function LegacyOpenInvoicesView({
 
   return (
     <div className="cash-flow-page-stack">
-      <section className="cash-flow-topbar">
-        <div><p className="eyebrow">Cash Flow</p><h1>Open invoices</h1></div>
-        <div className="cash-flow-topbar-actions">
-          <Button className="icon-text-button" type="button" disabled={!visibleRows.length} onClick={exportRows}><Download size={15} /> {selectedRows.length ? `Export selected (${selectedRows.length})` : "Export all"}</Button>
-          {canShareUpdates && <SharePartnerUpdate />}
-          <Button className="icon-text-button destructive-icon-button" type="button" disabled={!selectedRows.length || Boolean(deletionReason) || selectedRows.length > 200} onClick={() => setDeleteRows(selectedRows)}><Trash2 size={15} /> Delete selected{selectedRows.length ? ` (${selectedRows.length})` : ""}</Button>
-          {deletionReason && <InfoPopover label="Why these items cannot be deleted">{deletionReason}</InfoPopover>}
+      <header className="cash-flow-topbar open-items-toolbar">
+        <h1 className="screen-reader-only">Open invoices</h1>
+        {viewPicker}
+        <div className="open-items-filters"><ToolbarSearchField ariaLabel="Search open invoices and receivables" placeholder="Search open items" value={query} onChange={setQuery} /><NativeSelect aria-label="Filter open invoices by bank match" value={matchFilter} onValueChange={value => setMatchFilter(value as typeof matchFilter)}><NativeSelectOption value="all">All bank matches</NativeSelectOption><NativeSelectOption value="matched">Matched</NativeSelectOption><NativeSelectOption value="unmatched">Unmatched</NativeSelectOption></NativeSelect></div>
+        <div className="open-items-actions">
+          <ResponsiveToolbarGroup label="Open invoice actions" compactBelow={1220}>
+            <Button className="icon-text-button" type="button" disabled={!visibleRows.length} onClick={exportRows}><Download size={15} /> {selectedRows.length ? `Export selected (${selectedRows.length})` : "Export all"}</Button>
+            <Button className="icon-text-button destructive-icon-button" type="button" disabled={!selectedRows.length || Boolean(deletionReason) || selectedRows.length > 200} onClick={() => setDeleteRows(selectedRows)}><Trash2 size={15} /> Delete selected{selectedRows.length ? ` (${selectedRows.length})` : ""}</Button>
+            {deletionReason && <InfoPopover label="Why these items cannot be deleted">{deletionReason}</InfoPopover>}
 
-          <Button className="icon-text-button" type="button" onClick={() => { setTrackerCreate("open"); setReceivablesView("tracker"); }}><Plus size={15} /> Add receivable</Button>
-          <Button className="primary-button" type="button" onClick={() => setDialogKind("commission")}><Plus size={15} /> Add Sanjin commission</Button>
+            <Button className="icon-text-button" type="button" onClick={() => { setTrackerCreate("open"); setReceivablesView("tracker"); }}><Plus size={15} /> Add receivable</Button>
+            <Button className="primary-button" type="button" onClick={() => setDialogKind("commission")}><Plus size={15} /> Add Sanjin commission</Button>
+          </ResponsiveToolbarGroup>
+          {canShareUpdates && <SharePartnerUpdate />}
         </div>
-      </section>
+      </header>
       <section className="cash-flow-open-summary">
         <article><FileText size={19} /><span>Open items</span><strong>{visibleRows.length}</strong></article>
         <article><WalletCards size={19} /><span>Approximate total</span><strong>{money(total)}</strong></article>
       </section>
       <section className="panel">
-        <div className="list-toolbar"><ToolbarSearchField ariaLabel="Search open invoices and receivables" placeholder="Search open items" value={query} onChange={setQuery} /><NativeSelect aria-label="Filter open invoices by bank match" value={matchFilter} onValueChange={value => setMatchFilter(value as typeof matchFilter)}><NativeSelectOption value="all">All bank matches</NativeSelectOption><NativeSelectOption value="matched">Matched</NativeSelectOption><NativeSelectOption value="unmatched">Unmatched</NativeSelectOption></NativeSelect></div>
         {editError && <div className="inline-error" role="alert">{editError}</div>}
         <div className="table-wrap">
           <table className="data-table cash-flow-open-table">

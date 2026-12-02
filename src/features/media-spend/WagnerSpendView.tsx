@@ -136,17 +136,17 @@ export function WagnerSpendView({ apiBase, teamPicker }: { apiBase: string; team
             <span>Today is still pending. Subteams are the groups within Wagner. Summary totals come directly from the API; rounded rows may differ by a few cents.</span>
             <span>RedTrack campaigns use the CRM's campaign attribution. Unassigned includes spend that could not be matched to a RedTrack campaign.</span>
           </InfoPopover>
-          {teamPicker}
         </div>
       </div>
       <div className="media-spend-header-actions">
+          {teamPicker}
         <CalendarPeriodPicker ariaLabel="Choose media spend period" dateRange={dateRange}
           onApply={range => { try { validateWagnerDateRange(range.fromDate, range.toDate); setError(null); setDateRange(range); } catch (error) { setError((error as Error).message); } }}
           onSelectPreset={value => setDateRange(preset(value))} presetAriaLabel="Media spend period preset"
           presetOptions={[{ value: "yesterday", label: "Yesterday" }, { value: "last7", label: "Last 7 days" }, { value: "last30", label: "Last 30 days" }, { value: "monthToDate", label: "Month to date" }]}
           triggerLabel={calendarDateRangeLabel(dateRange)} />
-        <Button className="secondary-button" disabled={isLoading} onClick={() => setRefresh(value => value + 1)} type="button">
-          <RefreshCw className={isLoading ? "spin" : undefined} size={15} /> Refresh
+        <Button className="secondary-button" title="Refresh" aria-label="Refresh" disabled={isLoading} onClick={() => setRefresh(value => value + 1)} type="button">
+          <RefreshCw className={isLoading ? "spin" : undefined} size={15} /><span className="compact-action-label">Refresh</span>
         </Button>
       </div>
     </header>

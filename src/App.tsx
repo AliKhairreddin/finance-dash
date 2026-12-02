@@ -243,6 +243,8 @@ import { RedTrackView } from "@/features/redtrack/RedTrackView";
 
 import { SlashVirtualAccountFilter, slashVirtualAccountOptions, useSlashVirtualAccountFilter } from "./features/banking/SlashVirtualAccountFilter";
 
+import "./dashboard-toolbars.css";
+
 const apiBase = import.meta.env.VITE_API_BASE || "/api";
 type ActiveTab = DashboardPage;
 type BankTab = "all" | BankSource | ManualBankSource | "holdings";
@@ -4947,6 +4949,18 @@ function BankReconciliationView({
                   </NativeSelect>
                 </label>
               </FilterFieldGroup>
+              <ActiveFilterBar
+                filters={activeFilters}
+                onClearAll={() => {
+                  onClearBankGroup();
+                  setBankAccountFilter("all");
+                  if (source === "slash") setSlashVirtualAccount("all");
+                  setBankDirection("all");
+                  setMatchFilter("all");
+                  setBankCategoryFilter("all");
+                  setTeamFilter("all");
+                }}
+              />
             </FilterPopover>
             <BankActivityViewToggle value={activityView} onChange={setActivityView} virtualAccounts={source === "slash"} />
           </div>
@@ -4956,19 +4970,7 @@ function BankReconciliationView({
           </div>
         </div>
       </div>
-      <ActiveFilterBar
-        filters={activeFilters}
-        resultLabel={transactionResultLabel}
-        onClearAll={() => {
-          onClearBankGroup();
-          setBankAccountFilter("all");
-          if (source === "slash") setSlashVirtualAccount("all");
-          setBankDirection("all");
-          setMatchFilter("all");
-          setBankCategoryFilter("all");
-          setTeamFilter("all");
-        }}
-      />
+      <span className="screen-reader-only" role="status">{transactionResultLabel}</span>
       <span className="screen-reader-only" role="status" aria-live="polite">
         {transactionResultLabel}. Direction: {directionLabel}. Transaction status: {categoryStatusLabel}.
       </span>
@@ -5497,11 +5499,8 @@ function AnalyticsView({
   return (
     <div className="categorization-layout">
       <section className="panel wide-panel">
-        <div className="panel-header">
-          <div>
-            <p className="eyebrow">Analytics</p>
-            <h2>Money flow, owners, sources, companies, and review load</h2>
-          </div>
+        <div className="panel-header analytics-header">
+          <h2>Analytics</h2>
           <div className="filters analytics-global-filters">
             <CalendarPeriodPicker
               ariaLabel="Choose analytics period"
@@ -5548,7 +5547,6 @@ function AnalyticsView({
               </InfoPopover>
               {analyticsPeriodError && (
                 <>
-                  <span className="danger-text" role="alert">{analyticsPeriodError}{analytics ? " Showing the previous calculation." : ""}</span>
                   <Button
                     type="button"
                     className="icon-button analytics-period-error"
@@ -5563,6 +5561,7 @@ function AnalyticsView({
             </span>
           </div>
         </div>
+        {analyticsPeriodError && <div className="inline-error" role="alert">{analyticsPeriodError}{analytics ? " Showing the previous calculation." : ""}</div>}
         <div className="wise-summary-grid categorization-summary">
           <SummaryTile
             label="Money in"
@@ -7753,32 +7752,14 @@ function ProvidersView({
 
   return (
     <section className="panel">
-      <div className="panel-header">
-        <div>
-          <p className="eyebrow">Business directory</p>
-          <h2>Clients, suppliers, tags, and known bank names</h2>
-        </div>
-        <Button className="secondary-button" onClick={onAdd}>
-          <Plus size={16} />
-          Add company
-        </Button>
-      </div>
-      <div className="directory-toolbar">
-        <div className="segmented-control" aria-label="Directory filter">
-          {[
-            { id: "all", label: "All" },
-            { id: "client", label: `Clients ${clientCount}` },
-            { id: "supplier", label: `Suppliers ${supplierCount}` }
-          ].map((item) => (
-            <Button
-              key={item.id}
-              className={scope === item.id ? "active" : ""}
-              onClick={() => setScope(item.id as "all" | ProviderType)}
-            >
-              {item.label}
-            </Button>
-          ))}
-        </div>
+      <header className="panel-header directory-header">
+        <h2>Companies</h2>
+        <Button className="secondary-button" onClick={onAdd}><Plus size={16} /> Add company</Button>
+        <NativeSelect aria-label="Directory filter" value={scope} onValueChange={value => setScope(value as "all" | ProviderType)}>
+          <NativeSelectOption value="all">All companies</NativeSelectOption>
+          <NativeSelectOption value="client">Clients ({clientCount})</NativeSelectOption>
+          <NativeSelectOption value="supplier">Suppliers ({supplierCount})</NativeSelectOption>
+        </NativeSelect>
         <div className="search-box directory-search" role="search">
           <Search size={16} aria-hidden="true" />
           <input
@@ -7794,7 +7775,7 @@ function ProvidersView({
             </Button>
           )}
         </div>
-      </div>
+      </header>
       <div className="provider-grid">
         {visibleProviders.map((provider) => (
           <article className="provider-card" key={provider.id}>

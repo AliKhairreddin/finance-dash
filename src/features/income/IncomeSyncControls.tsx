@@ -38,7 +38,7 @@ export function MeritSyncButton({ onSynced }: { onSynced: () => Promise<void> })
     finally { setBusy(false); }
   }
   return <div className="income-sync-control">
-    <div className="row-actions"><Button className="secondary-button" type="button" disabled={busy} onClick={() => void sync()}>{busy ? <Loader2 size={15} className="spin" /> : <RefreshCw size={15} />} Sync with Merit</Button>
+    <div className="row-actions"><Button className="secondary-button" type="button" aria-label="Sync with Merit" title="Sync with Merit" disabled={busy} onClick={() => void sync()}>{busy ? <Loader2 size={15} className="spin" /> : <RefreshCw size={15} />}<span className="compact-action-label">Sync with Merit</span></Button>
       <InfoPopover label="Merit sync">Imports invoices, customers, suppliers, and tax codes, then matches invoice payments. Runs automatically every 15 minutes; manual and scheduled requests share a five-minute cooldown. Last successful import: {status?.lastSuccessAt ? new Date(status.lastSuccessAt).toLocaleString() : "not recorded"}.</InfoPopover></div>
     {(error || status?.error) && <small className="inline-error" role="alert">{error || status?.error}</small>}
     {message && <small role="status">{message}</small>}

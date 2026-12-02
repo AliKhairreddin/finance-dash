@@ -7,7 +7,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { CalendarPeriodPicker, calendarDateRangeLabel, type CalendarDateRange } from "@/components/ui/calendar-period-picker";
 import { InfoPopover } from "@/components/ui/finance-visuals";
-import { ActiveFilterBar, ToolbarSearchField } from "@/components/ui/filter-toolbar";
+import { ActiveFilterBar, FilterPopover, ToolbarSearchField } from "@/components/ui/filter-toolbar";
 import { SortableTableHead, compareTableValues, type TableSortDirection } from "@/components/ui/sortable-table-head";
 import { useUrlDateRangeState, useUrlState } from "@/lib/url-state";
 import { filterRedTrackRows, groupRedTrackRows, redTrackGroups, redTrackToday, validateRedTrackDates, validateRedTrackLink,
@@ -159,7 +159,7 @@ export function RedTrackView({ apiBase }: { apiBase: string }) {
           presetOptions={[{ value: "today", label: "Today" }, { value: "yesterday", label: "Yesterday" }, { value: "last7", label: "Last 7 days" }, { value: "last30", label: "Last 30 days" }, { value: "monthToDate", label: "Month to date" }]}
           triggerLabel={calendarDateRangeLabel(dateRange)} />
         <Button className="icon-button" aria-label="Refresh saved RedTrack data" title="Refresh saved data" onClick={() => { setRefresh(value => value + 1); setNotice(""); }} disabled={loading}><RefreshCw size={15} className={loading ? "spin" : ""} /></Button>
-        <Button className="secondary-button" onClick={() => { syncRequest.current = query; setRefresh(value => value + 1); setNotice(""); }} disabled={loading}><RefreshCw size={15} />Sync from RedTrack</Button>
+        <Button className="secondary-button" aria-label="Sync from RedTrack" title="Sync from RedTrack" onClick={() => { syncRequest.current = query; setRefresh(value => value + 1); setNotice(""); }} disabled={loading}><RefreshCw size={15} /><span>Sync<span className="compact-action-label"> from RedTrack</span></span></Button>
       </div>
     </header>
     {(error || rangeError) && <div className="integration-alert" role="alert"><CircleAlert size={17} /><span>{rangeError ?? error}</span></div>}
@@ -170,27 +170,30 @@ export function RedTrackView({ apiBase }: { apiBase: string }) {
       <article className="media-spend-summary-card"><div><span>Revenue-generating sources</span><strong>{data ? summary.sources.toLocaleString() : "—"}</strong></div></article>
     </div>
     <section className="panel media-spend-panel">
-      <div className="redtrack-filters">
-        <label>Offer source<NativeSelect aria-label="Filter RedTrack offer source" value={sourceId} onValueChange={value => { setSourceId(value); setOfferId(""); }}>
-          <NativeSelectOption value="">All offer sources</NativeSelectOption>{dimensions.sources.map(source => <NativeSelectOption value={source.id} key={source.id}>{source.name}</NativeSelectOption>)}
-        </NativeSelect></label>
-        <label>Offer<NativeSelect aria-label="Filter RedTrack offer" value={offerId} onValueChange={setOfferId}>
-          <NativeSelectOption value="">All offers</NativeSelectOption>{dimensions.offers.map(([id, name]) => <NativeSelectOption key={id} value={id}>{name}</NativeSelectOption>)}
-        </NativeSelect></label>
-        <label>Traffic channel<NativeSelect aria-label="Filter RedTrack traffic channel" value={channelId} onValueChange={setChannelId}>
-          <NativeSelectOption value="">All traffic channels</NativeSelectOption>{dimensions.channels.map(([id, name]) => <NativeSelectOption key={id} value={id}>{name}</NativeSelectOption>)}
-        </NativeSelect></label>
-      </div>
-      <div className="media-spend-toolbar redtrack-toolbar">
-        <div className="redtrack-view-controls"><NativeSelect aria-label="Group RedTrack revenue by" value={group} onValueChange={value => changeGroup(value as RedTrackGroup)}>{redTrackGroups.map(key => <NativeSelectOption key={key} value={key}>{groupLabels[key]}</NativeSelectOption>)}</NativeSelect>
-          <NativeSelect aria-label="RedTrack revenue basis" value={basis} onValueChange={value => setBasis(value as RedTrackBasis)}><NativeSelectOption value="primary">Primary conversions</NativeSelectOption><NativeSelectOption value="all">All conversion types</NativeSelectOption></NativeSelect>
+      <div className="media-spend-toolbar redtrack-report-toolbar">
+        <div className="redtrack-report-views"><NativeSelect aria-label="Group RedTrack revenue by" value={group} onValueChange={value => changeGroup(value as RedTrackGroup)}>{redTrackGroups.map(key => <NativeSelectOption key={key} value={key}>{groupLabels[key]}</NativeSelectOption>)}</NativeSelect>
+          <NativeSelect aria-label="RedTrack revenue basis" value={basis} onValueChange={value => setBasis(value as RedTrackBasis)}><NativeSelectOption value="primary">Primary conversions</NativeSelectOption><NativeSelectOption value="all">All conversion types</NativeSelectOption></NativeSelect></div>
+        <div className="redtrack-report-tools">
+          <ToolbarSearchField ariaLabel="Search RedTrack revenue" placeholder="Search revenue…" value={search} onChange={setSearch} />
+          <FilterPopover activeCount={filters.filter(filter => filter.key !== "search").length + Number(showZero === "show")} title="RedTrack filters">
+            <div className="compact-toolbar-options">
+              <label>Offer source<NativeSelect aria-label="Filter RedTrack offer source" value={sourceId} onValueChange={value => { setSourceId(value); setOfferId(""); }}>
+                <NativeSelectOption value="">All offer sources</NativeSelectOption>{dimensions.sources.map(source => <NativeSelectOption value={source.id} key={source.id}>{source.name}</NativeSelectOption>)}
+              </NativeSelect></label>
+              <label>Offer<NativeSelect aria-label="Filter RedTrack offer" value={offerId} onValueChange={setOfferId}>
+                <NativeSelectOption value="">All offers</NativeSelectOption>{dimensions.offers.map(([id, name]) => <NativeSelectOption key={id} value={id}>{name}</NativeSelectOption>)}
+              </NativeSelect></label>
+              <label>Traffic channel<NativeSelect aria-label="Filter RedTrack traffic channel" value={channelId} onValueChange={setChannelId}>
+                <NativeSelectOption value="">All traffic channels</NativeSelectOption>{dimensions.channels.map(([id, name]) => <NativeSelectOption key={id} value={id}>{name}</NativeSelectOption>)}
+              </NativeSelect></label>
+              <Button className="secondary-button" aria-pressed={showZero === "show"} onClick={() => setShowZero(showZero === "show" ? "hide" : "show")}>Zero activity: {showZero === "show" ? "shown" : "hidden"}</Button>
+              <ActiveFilterBar filters={filters} onClearAll={clearFilters} />
+            </div>
+          </FilterPopover>
+          <Button className="secondary-button" aria-label="Advertiser links" title="Advertiser links" disabled={!data} onClick={() => openLinkEditor(sourceId || dimensions.sources[0]?.id || "")}><Link2 size={15} /><span className="compact-action-label">Advertiser links</span></Button>
         </div>
-        <div className="media-spend-toolbar-controls"><ToolbarSearchField ariaLabel="Search RedTrack revenue" placeholder="Search revenue…" value={search} onChange={setSearch} />
-          <Button className="secondary-button" aria-pressed={showZero === "show"} onClick={() => setShowZero(showZero === "show" ? "hide" : "show")}>Zero activity: {showZero === "show" ? "shown" : "hidden"}</Button>
-          <Button className="secondary-button" disabled={!data} onClick={() => openLinkEditor(sourceId || dimensions.sources[0]?.id || "")}><Link2 size={15} />Advertiser links</Button>
-        </div>
       </div>
-      <ActiveFilterBar filters={filters} onClearAll={clearFilters} resultLabel={`${rows.length.toLocaleString()} rows`} />
+      <span className="screen-reader-only" role="status">{rows.length.toLocaleString()} rows</span>
       {notice && <div className="redtrack-notice" role="status">{notice}</div>}
       {loading ? <div className="media-spend-loading" role="status"><Loader2 className="spin" size={22} /><span>Loading RedTrack revenue</span></div>
         : error && !data ? <div className="empty-state"><CircleAlert size={22} /><strong>RedTrack revenue is unavailable</strong><Button className="secondary-button" onClick={() => setRefresh(value => value + 1)}>Retry</Button></div>

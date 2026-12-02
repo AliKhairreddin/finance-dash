@@ -1,3 +1,4 @@
+import { ResponsiveToolbarGroup } from "@/components/ui/filter-toolbar";
 import { PaymentForecast } from "./PaymentForecast";
 import { ClientPaymentHistory } from "./ClientPaymentHistory";
 import { InvoiceCopyLines } from "./InvoiceCopyLines";
@@ -461,52 +462,47 @@ export function RevenueView({
       </section>
 
       <section className="panel">
-        <div className="panel-header income-panel-header">
-          <div>
-            <p className="eyebrow">Revenue tracking</p>
-            <h2>Earned income, draft readiness, and current-period accruals</h2>
-          </div>
-          <span className="total-pill">{visibleActiveRules.length} active rules</span>
-        </div>
-
-        <form className="income-filter-bar revenue-pull-bar" onSubmit={handlePull}>
-          <label>
-            Company / rule
-            <NativeSelect value={partnerId} onValueChange={setPartnerId}>
-              <NativeSelectOption value="all">All revenue rules</NativeSelectOption>
-              {dashboard.revenuePartners.map((partner) => (
-                <NativeSelectOption key={partner.id} value={partner.id}>
-                  {partner.name} · {partner.source === "quinstreet" ? `QuinStreet · ${partner.categoryValue}` : "TUNE"} · {partner.teamId ? teamsById.get(partner.teamId)?.name ?? "Unknown owner" : "Company-level"} · {cadenceLabel(partner.billingCadence)}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </label>
-          <label>
-            Currency
-            <NativeSelect value={currency} onValueChange={setCurrency}>
-              <NativeSelectOption value="all">All currencies</NativeSelectOption>
-              {currencies.map((item) => <NativeSelectOption key={item} value={item}>{item}</NativeSelectOption>)}
-            </NativeSelect>
-          </label>
-          <label>
-            Cadence
-            <NativeSelect value={cadence} onValueChange={(value) => setCadence(value as "all" | BillingCadence)}>
-              <NativeSelectOption value="all">All cadences</NativeSelectOption>
-              <NativeSelectOption value="weekly">Weekly</NativeSelectOption>
-              <NativeSelectOption value="monthly">Monthly</NativeSelectOption>
-            </NativeSelect>
-          </label>
-          <label>
-            Status
-            <NativeSelect value={status} onValueChange={setStatus}>
-              <NativeSelectOption value="all">All statuses</NativeSelectOption>
-              <NativeSelectOption value="pulled">Pulled</NativeSelectOption>
-              <NativeSelectOption value="drafted">Drafted</NativeSelectOption>
-              <NativeSelectOption value="invoiced">Invoiced</NativeSelectOption>
-              <NativeSelectOption value="accruing">Accruing</NativeSelectOption>
-              <NativeSelectOption value="failed">Failed</NativeSelectOption>
-            </NativeSelect>
-          </label>
+        <form className="panel-header revenue-pull-bar" onSubmit={handlePull}>
+          <div className="revenue-pull-heading"><h2>Revenue tracking</h2><span className="total-pill">{visibleActiveRules.length} active rules</span></div>
+          <ResponsiveToolbarGroup filters label="Revenue filters" compactBelow={1250} activeCount={[partnerId, currency, cadence, status].filter(value => value !== "all").length}>
+            <label>
+              Company / rule
+              <NativeSelect value={partnerId} onValueChange={setPartnerId}>
+                <NativeSelectOption value="all">All revenue rules</NativeSelectOption>
+                {dashboard.revenuePartners.map((partner) => (
+                  <NativeSelectOption key={partner.id} value={partner.id}>
+                    {partner.name} · {partner.source === "quinstreet" ? `QuinStreet · ${partner.categoryValue}` : "TUNE"} · {partner.teamId ? teamsById.get(partner.teamId)?.name ?? "Unknown owner" : "Company-level"} · {cadenceLabel(partner.billingCadence)}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </label>
+            <label>
+              Currency
+              <NativeSelect value={currency} onValueChange={setCurrency}>
+                <NativeSelectOption value="all">All currencies</NativeSelectOption>
+                {currencies.map((item) => <NativeSelectOption key={item} value={item}>{item}</NativeSelectOption>)}
+              </NativeSelect>
+            </label>
+            <label>
+              Cadence
+              <NativeSelect value={cadence} onValueChange={(value) => setCadence(value as "all" | BillingCadence)}>
+                <NativeSelectOption value="all">All cadences</NativeSelectOption>
+                <NativeSelectOption value="weekly">Weekly</NativeSelectOption>
+                <NativeSelectOption value="monthly">Monthly</NativeSelectOption>
+              </NativeSelect>
+            </label>
+            <label>
+              Status
+              <NativeSelect value={status} onValueChange={setStatus}>
+                <NativeSelectOption value="all">All statuses</NativeSelectOption>
+                <NativeSelectOption value="pulled">Pulled</NativeSelectOption>
+                <NativeSelectOption value="drafted">Drafted</NativeSelectOption>
+                <NativeSelectOption value="invoiced">Invoiced</NativeSelectOption>
+                <NativeSelectOption value="accruing">Accruing</NativeSelectOption>
+                <NativeSelectOption value="failed">Failed</NativeSelectOption>
+              </NativeSelect>
+            </label>
+          </ResponsiveToolbarGroup>
           <div className="revenue-period-picker">
             <span>Pull period</span>
             <CalendarPeriodPicker
@@ -1096,12 +1092,12 @@ export function InvoicesView({
             </InfoPopover>
             <MeritSyncButton onSynced={onSyncMerit} />
           </div>
-          <NativeSelect className="invoice-view-select" aria-label="Invoice view" value={tab} onValueChange={(value) => selectInvoiceTab(value as InvoiceTab)}>
-            <NativeSelectOption value="all">All {filteredRows.length}</NativeSelectOption>
-            <NativeSelectOption value="pending">Pending {filteredRows.filter((row) => row.status === "draft" || row.status === "open").length}</NativeSelectOption>
-            <NativeSelectOption value="paid">Paid {filteredRows.filter((row) => row.status === "paid").length}</NativeSelectOption>
-          </NativeSelect>
           <div className="invoice-toolbar-controls">
+            <NativeSelect className="invoice-view-select" aria-label="Invoice view" value={tab} onValueChange={(value) => selectInvoiceTab(value as InvoiceTab)}>
+              <NativeSelectOption value="all">All {filteredRows.length}</NativeSelectOption>
+              <NativeSelectOption value="pending">Pending {filteredRows.filter((row) => row.status === "draft" || row.status === "open").length}</NativeSelectOption>
+              <NativeSelectOption value="paid">Paid {filteredRows.filter((row) => row.status === "paid").length}</NativeSelectOption>
+            </NativeSelect>
             {selectedIds.length > 0 ? (
               <div className="selection-action-bar">
                 <span>
@@ -1109,43 +1105,45 @@ export function InvoicesView({
                   {selectedDraftCount > 0 ? ` · ${selectedDraftCount} draft${selectedDraftCount === 1 ? "" : "s"}` : ""}
                   {selectedDeliveryCount > 0 ? ` · ${selectedDeliveryCount} in Merit` : ""}
                 </span>
-                <Button
-                  className="icon-text-button"
-                  type="button"
-                  title="Copy company names, amounts, and invoice numbers"
-                  onClick={() => void copyInvoiceList()}
-                  disabled={copyingList || selectedInvoices.length === 0}
-                >
-                  {copyingList ? <Loader2 className="spin" size={15} /> : <Copy size={15} />} Copy List
-                </Button>
-                <Button
-                  className="icon-text-button"
-                  type="button"
-                  title={selectedPayableInvoices.length > 0 ? "Record the full outstanding balance in this dashboard only" : "Only unpaid drafts or open invoices can be recorded as paid"}
-                  onClick={() => setBulkPaymentInvoices(selectedPayableInvoices)}
-                  disabled={selectedPayableInvoices.length === 0}
-                >
-                  <Check size={15} /> Record paid ({selectedPayableInvoices.length})
-                </Button>
-                <Button
-                  className="icon-text-button destructive-icon-button"
-                  type="button"
-                  title={allSelectedDeletable ? "Delete every selected dashboard draft" : "Delete is available only when every selected invoice is an unsent dashboard draft"}
-                  onClick={() => setDeleteInvoices(selectedInvoices)}
-                  disabled={!allSelectedDeletable}
-                >
-                  <Trash2 size={15} /> Delete selected
-                </Button>
-                <Button
-                  className="primary-button"
-                  type="button"
-                  title={allSelectedSendable ? undefined : "Review is available only when every selected invoice can be saved or delivered through Merit"}
-                  onClick={() => setSendRequest({ invoiceIds: selectedIds })}
-                  disabled={!meritWriteEnabled || !allSelectedSendable}
-                >
-                  {selectedDraftCount === 0 ? <Mail size={15} /> : <Send size={15} />}
-                  {selectedDraftCount === 0 ? "Deliver selected" : "Review selected"}
-                </Button>
+                <ResponsiveToolbarGroup label="Selected invoice actions" compactBelow={1400}>
+                  <Button
+                    className="icon-text-button"
+                    type="button"
+                    title="Copy company names, amounts, and invoice numbers"
+                    onClick={() => void copyInvoiceList()}
+                    disabled={copyingList || selectedInvoices.length === 0}
+                  >
+                    {copyingList ? <Loader2 className="spin" size={15} /> : <Copy size={15} />} Copy List
+                  </Button>
+                  <Button
+                    className="icon-text-button"
+                    type="button"
+                    title={selectedPayableInvoices.length > 0 ? "Record the full outstanding balance in this dashboard only" : "Only unpaid drafts or open invoices can be recorded as paid"}
+                    onClick={() => setBulkPaymentInvoices(selectedPayableInvoices)}
+                    disabled={selectedPayableInvoices.length === 0}
+                  >
+                    <Check size={15} /> Record paid ({selectedPayableInvoices.length})
+                  </Button>
+                  <Button
+                    className="icon-text-button destructive-icon-button"
+                    type="button"
+                    title={allSelectedDeletable ? "Delete every selected dashboard draft" : "Delete is available only when every selected invoice is an unsent dashboard draft"}
+                    onClick={() => setDeleteInvoices(selectedInvoices)}
+                    disabled={!allSelectedDeletable}
+                  >
+                    <Trash2 size={15} /> Delete selected
+                  </Button>
+                  <Button
+                    className="primary-button"
+                    type="button"
+                    title={allSelectedSendable ? undefined : "Review is available only when every selected invoice can be saved or delivered through Merit"}
+                    onClick={() => setSendRequest({ invoiceIds: selectedIds })}
+                    disabled={!meritWriteEnabled || !allSelectedSendable}
+                  >
+                    {selectedDraftCount === 0 ? <Mail size={15} /> : <Send size={15} />}
+                    {selectedDraftCount === 0 ? "Deliver selected" : "Review selected"}
+                  </Button>
+                </ResponsiveToolbarGroup>
                 <Button className="icon-button" type="button" aria-label="Clear selection" onClick={() => setSelectedIds([])}><X size={15} /></Button>
               </div>
             ) : (
@@ -1158,19 +1156,9 @@ export function InvoicesView({
                     value={query}
                     onChange={setQuery}
                   />
-                  <NativeSelect
-                    aria-label="Filter invoices by company"
-                    className="promoted-filter-select invoice-company-filter"
-                    value={companyId}
-                    onValueChange={setCompanyId}
-                  >
-                    <NativeSelectOption value="all">All companies</NativeSelectOption>
-                    {providers.map((provider) => <NativeSelectOption key={provider.id} value={provider.id}>{provider.name}</NativeSelectOption>)}
-                  </NativeSelect>
                   <FilterPopover activeCount={structuredFilterCount} title="Invoice filters">
                     <ActiveFilterBar
                       filters={invoiceActiveFilters}
-                      resultLabel={`${visibleRows.length} invoices shown in the ${tab} view`}
                       onClearAll={clearInvoiceFilters}
                     />
                     <FilterFieldGroup title="State">
@@ -1210,6 +1198,17 @@ export function InvoicesView({
                       </label>
                     </FilterFieldGroup>
                     <FilterFieldGroup title="Business">
+                      <label>
+                        Company
+                        <NativeSelect
+                          aria-label="Filter invoices by company"
+                          value={companyId}
+                          onValueChange={setCompanyId}
+                        >
+                          <NativeSelectOption value="all">All companies</NativeSelectOption>
+                          {providers.map((provider) => <NativeSelectOption key={provider.id} value={provider.id}>{provider.name}</NativeSelectOption>)}
+                        </NativeSelect>
+                      </label>
                       <label>
                         Currency
                         <NativeSelect aria-label="Filter invoices by currency" value={currency} onValueChange={setCurrency}>
@@ -1260,8 +1259,10 @@ export function InvoicesView({
           </div>
           {selectedIds.length === 0 && (
             <div className="invoice-header-actions">
-              <Button className="icon-button" type="button" aria-label="Export CSV" disabled={visibleRows.length === 0} title={`Export ${visibleRows.length} row${visibleRows.length === 1 ? "" : "s"} from this filtered view`} onClick={exportVisibleRows}><Download size={15} /></Button>
-              <Button className="icon-text-button" nativeButton={false} aria-label="View invoice documents" render={<a href="?page=documents&documentKind=invoice" />}><Folder size={15} /> View documents</Button>
+              <ResponsiveToolbarGroup label="Invoice actions" compactBelow={1050}>
+                <Button className="icon-button" type="button" aria-label="Export CSV" disabled={visibleRows.length === 0} title={`Export ${visibleRows.length} row${visibleRows.length === 1 ? "" : "s"} from this filtered view`} onClick={exportVisibleRows}><Download size={15} /></Button>
+                <Button className="icon-text-button" nativeButton={false} aria-label="View invoice documents" render={<a href="?page=documents&documentKind=invoice" />}><Folder size={15} /><span className="compact-action-label">View documents</span></Button>
+              </ResponsiveToolbarGroup>
               <DocumentCreateMenu apiBase={apiBase} label="Add invoice" manualLabel="Create invoice manually" onCreate={() => setEditorRequest({ mode: "new" })} />
             </div>
           )}
