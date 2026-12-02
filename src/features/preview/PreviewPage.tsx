@@ -20,7 +20,7 @@ export function PreviewPage() {
     <section aria-labelledby="preview-title" className="grid gap-4">
       <header className="flex items-center gap-2">
         <h1 id="preview-title" className="text-2xl font-semibold tracking-tight">Preview</h1>
-        <InfoPopover label="preview access" align="start">
+        <InfoPopover label="preview access">
           <span>Amin’s preview opens in your current session. Signing in to a shared preview switches this browser to that account. Both Ali and Ali M receive the Telegram code. Edits affect live data.</span>
         </InfoPopover>
       </header>
