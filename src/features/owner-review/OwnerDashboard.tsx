@@ -16,10 +16,35 @@ function publishedMonth(review: ReviewSummary): MonthChoice {
   return { id: review.id, period: review.period, query: new URLSearchParams({ id: review.id }).toString(), review };
 }
 
-export function OwnerDashboard({ apiBase, username, previewAmin, themeToggle }: { apiBase: string; username: string; previewAmin: boolean; themeToggle: ReactNode }) {
+export function OwnerDashboard({ apiBase, username, previewAmin, distribution, themeToggle }: {
+  apiBase: string; username: string; previewAmin: boolean; distribution: boolean; themeToggle: ReactNode;
+}) {
   const owner = previewAmin ? "Amin" : ownerForLogin(username)!;
-  const [selected, setSelected] = useUrlState("review", "", { history: "push" });
   const [testReviewId] = useUrlState("testReview", "");
+  if (testReviewId && !previewAmin) return <main><p>This sign-off test is for Ali and Ali M.</p><a href="/">Open Finance</a></main>;
+  return <main className="transaction-reviewer-shell owner-shell">
+    <header className="transaction-reviewer-header">
+      <div className="transaction-reviewer-brand"><Banknote size={20} /><strong>Finance</strong>
+        {previewAmin ? <span>{testReviewId ? "Sign-off test as Amin · decisions stay in this tab" : "Read-only preview · Amin"}</span>
+          : <nav aria-label="Partner navigation"><a className="owner-link" href={distribution ? "/?page=owner" : "/?page=distribution"}>
+              {distribution ? "Owner dashboard" : "Distribution"}
+            </a></nav>}
+      </div>
+      <div className="transaction-reviewer-account"><span>{previewAmin ? username : owner}</span>{themeToggle}
+        {previewAmin ? <a className="secondary-button" href="/?page=preview">Exit preview</a>
+          : <a className="secondary-button" href="/logout"><LogOut size={15} /> Log out</a>}
+      </div>
+    </header>
+    <div className="transaction-reviewer-content">{distribution
+      ? <><h1>Distribution</h1><PartnerBalances apiBase={apiBase} /></>
+      : <OwnerMonthlyDashboard apiBase={apiBase} owner={owner} previewAmin={previewAmin} testReviewId={testReviewId} />}
+    </div></main>;
+}
+
+function OwnerMonthlyDashboard({ apiBase, owner, previewAmin, testReviewId }: {
+  apiBase: string; owner: Owner; previewAmin: boolean; testReviewId: string;
+}) {
+  const [selected, setSelected] = useUrlState("review", "", { history: "push" });
   const requestedReview = testReviewId || selected;
   const [refresh, setRefresh] = useState(0);
   const list = useReviewData<ReviewSummary[]>(apiBase, previewAmin ? "list?preview=Amin" : "list", refresh, true);
@@ -43,11 +68,7 @@ export function OwnerDashboard({ apiBase, username, previewAmin, themeToggle }: 
   const query = choice && choice.query + (previewAmin ? "&preview=Amin" : "");
   const detail = useReviewData<{ report: OwnerReport; review: ReviewSummary | null }>(apiBase, query ? "report?" + query : null, refresh);
   const error = list.error || imported.error || detail.error;
-  if (testReviewId && !previewAmin) return <main><p>This sign-off test is for Ali and Ali M.</p><a href="/">Open Finance</a></main>;
-  return <main className="transaction-reviewer-shell owner-shell">
-    <header className="transaction-reviewer-header"><div className="transaction-reviewer-brand"><Banknote size={20} /><strong>Finance</strong>{previewAmin && <span>{testReviewId ? "Sign-off test as Amin · decisions stay in this tab" : "Read-only preview · Amin"}</span>}</div>
-      <div className="transaction-reviewer-account"><span>{previewAmin ? username : owner}</span>{themeToggle}{previewAmin ? <a className="secondary-button" href="/?page=preview">Exit preview</a> : <a className="secondary-button" href="/logout"><LogOut size={15} /> Log out</a>}</div></header>
-    <div className="transaction-reviewer-content"><header className="owner-heading"><div><h1>Owner dashboard</h1>
+  return <><header className="owner-heading"><div><h1>Owner dashboard</h1>
       {choice && <p>{monthLabel(choice.period)}{choice.review && ` · Version ${choice.review.revision}`}</p>}</div>
       {!testReviewId && choices.length > 0 && <label>Report month<select value={choice?.id ?? ""} onChange={e => setSelected(e.target.value)}>
         {!choice && <option value="">Choose a month</option>}
@@ -66,7 +87,7 @@ export function OwnerDashboard({ apiBase, username, previewAmin, themeToggle }: 
         : <MonthlyReport key={query + testReviewId} query={query} apiBase={apiBase} owner={owner} mode={testReviewId ? "test" : previewAmin ? "read-only" : "owner"} report={detail.data.report} review={detail.data.review}
           showLatest={latest ? () => setSelected(latest.id) : undefined}
           onDecision={() => { setSelected(choice.id); setRefresh(n => n + 1); }} />}
-    </div></main>;
+    </>;
 }
 
 function MonthlyReport({ query, apiBase, owner, mode, report, review: publishedReview, showLatest, onDecision }: {

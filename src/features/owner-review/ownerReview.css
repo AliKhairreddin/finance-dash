@@ -113,3 +113,16 @@ button.owner-drill-card:hover, .owner-drill-card[aria-expanded="true"] { backgro
 .partner-balances .data-table td:has(.partner-note) { white-space: normal; min-width: 12rem; }
 .partner-payment-entry { padding-bottom: .5rem; }
 .partner-mobile-select { width: 100%; background: none; border: 0; color: inherit; text-align: left; cursor: pointer; }
+
+.partner-total { display: grid; gap: .1rem; }
+.partner-total small { color: var(--muted-foreground); font-size: .78rem; }
+.partner-signoff { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem 1rem; margin: .75rem 0 0; border-top: 1px solid var(--border); padding-top: .75rem; }
+.partner-signoff > span { font-size: .875rem; }
+@media (max-width: 640px) {
+  .partner-signoff button { min-height: 44px; }
+}
+
+.distribution-page { display: grid; gap: 1rem; min-width: 0; }
+.distribution-estimate-controls { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.distribution-estimate-controls > * { width: auto; }
+.distribution-estimates h2 { margin: 0; font-size: 1rem; }

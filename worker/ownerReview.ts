@@ -47,6 +47,13 @@ export async function handleOwnerReview(request: Request, env: Env, session: Das
     switch (url.pathname) {
       case "/api/monthly-review/partner-balances":
         return json(await db.query(api.partnerBalances.current, { ...auth, viewer: finance ? "finance" : owner! }));
+      case "/api/monthly-review/sign-balance":
+        if (!owner || owner !== input.partner) return json({ message: "You can only sign your own balance." }, 403);
+        if (typeof input.asOf !== "string" || typeof input.revision !== "number" || !Number.isSafeInteger(input.revision) || input.revision < 1) {
+          return json({ message: "Choose a verified partner statement." }, 400);
+        }
+        return json(await db.mutation(api.partnerBalances.sign, { ...auth, login: session.username, partner: owner,
+          asOf: input.asOf, revision: input.revision }));
       case "/api/monthly-review/bank-balances": {
         const configured = await Promise.all(bankSources.filter(bank => isActiveBalanceSource(bank.id)).map(async ({ id: source }) => {
           const connectionKey = await bankConnectionKey(env, source);

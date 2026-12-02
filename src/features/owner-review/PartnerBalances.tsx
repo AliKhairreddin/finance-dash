@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useUrlState } from "@/lib/url-state";
-import { paymentKinds, type BalanceView, type PartnerStatement } from "../../../shared/partnerBalances";
+import { paymentKinds, type BalanceView, type PartnerStatement, type ReviewedStatement } from "../../../shared/partnerBalances";
 import { ReviewTable } from "./ReviewDetails";
-import { usd, useReviewData } from "./reviewApi";
+import { reviewApi, usd, useReviewData } from "./reviewApi";
 import "./ownerReview.css";
 
 type Payment = PartnerStatement["payments"][number];
@@ -36,30 +37,71 @@ function PartnerDetails({ partner, openingPeriod }: { partner: PartnerStatement;
   </div>;
 }
 
-export function PartnerBalances({ apiBase, finance = false, preview = false }: { apiBase: string; finance?: boolean; preview?: boolean }) {
+function BalanceSignOff({ apiBase, partner, asOf, canSign, onRefresh }: {
+  apiBase: string; partner: ReviewedStatement; asOf: string; canSign: boolean; onRefresh: (message?: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  async function confirm() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await reviewApi(apiBase, "sign-balance", { partner: partner.name, asOf, revision: partner.revision });
+      onRefresh();
+    } catch (e) {
+      onRefresh(e instanceof Error ? e.message : "Could not confirm your sign-off. Review the current status before retrying.");
+    }
+  }
+  if (partner.signedAt !== null) return <p className="partner-signoff" role="status">
+    Signed off by {partner.name} · {new Date(partner.signedAt).toLocaleString()}
+  </p>;
+  return <div className="partner-signoff">
+    <span>Awaiting {canSign ? "your" : partner.name + "’s"} sign-off</span>
+    {canSign && <Dialog open={open} onOpenChange={value => { if (!busy) setOpen(value); }}>
+      <DialogTrigger render={<Button />}>Sign off on balance</DialogTrigger>
+      <DialogContent showCloseButton={false}>
+        <DialogHeader><DialogTitle>Sign off on your balance?</DialogTitle>
+          <DialogDescription>Confirm that the company owes you {usd(partner.owed)} USD as of {asOf}.</DialogDescription>
+        </DialogHeader>
+        <DialogFooter><Button variant="outline" disabled={busy} onClick={() => setOpen(false)}>Cancel</Button>
+          <Button disabled={busy} onClick={() => void confirm()}>{busy ? "Signing…" : "Confirm sign-off"}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>}
+  </div>;
+}
+
+export function PartnerBalances({ apiBase, finance = false, preview = false, title }: { apiBase: string; finance?: boolean; preview?: boolean; title?: string }) {
   const [retry, setRetry] = useState(0);
+  const [signError, setSignError] = useState("");
   const [selected, setSelected] = useUrlState("balancePartner", "");
   const { data, error } = useReviewData<BalanceView>(apiBase, "partner-balances" + (preview ? "?preview=Amin" : ""), retry);
   const snapshot = data?.snapshot;
   const active = finance ? snapshot?.partners.find(p => p.name === selected) : snapshot?.partners[0];
-  const heading = finance ? "Partner balances" : "Company owes you";
+  const heading = title ?? (finance ? "Partner balances" : "Company owes you");
   const amount = finance ? snapshot?.total : active?.owed;
   const stale = data?.checkedAt && Date.now() - data.checkedAt > 36 * 60 * 60 * 1000;
   function select(name: string) { setSelected(name === selected ? "" : name); }
+  function refreshAfterSign(message = "") { setSignError(message); setRetry(n => n + 1); }
+  const Heading = title ? "h1" : "h2";
   return <section className="panel owner-panel partner-balances" aria-label={heading}>
-    <header className="owner-heading"><div><h2>{heading}</h2>{snapshot && <p>As of {snapshot.asOf} · {snapshot.coverage}</p>}</div>
-      {amount != null && <strong className="partner-headline">{usd(amount)}</strong>}</header>
+    <header className="owner-heading"><div><Heading>{heading}</Heading>{snapshot && <p>As of {snapshot.asOf} · {snapshot.coverage}</p>}</div>
+      {amount != null && <div className="partner-total">{finance && <small>Total owed · USD</small>}<strong className="partner-headline">{usd(amount)}</strong></div>}</header>
+    {signError && <p role="alert">{signError}</p>}
     {error ? <p role="alert">Could not load partner balances. <Button variant="outline" onClick={() => setRetry(n => n + 1)}>Retry</Button></p>
       : !data ? <p role="status">Loading partner balances…</p> : !snapshot && <p role="status">Partner balances are awaiting a verified import.</p>}
     {data?.checkedAt && <small className="partner-sync">Last synced {new Date(data.checkedAt).toLocaleString()}</small>}
     {(data?.failed || stale) && <p role="status">{data?.failed ? "The latest source refresh failed." : "The source refresh is overdue."}{snapshot && " Showing the last verified balances."}</p>}
     {finance && snapshot && <ReviewTable name="partnerBalance" caption="Amounts owed by the company, in USD" empty="No partner balances recorded."
-      rows={snapshot.partners.map(p => ({ id: p.name, name: p.name, opening: p.opening, movement: p.movement, crypto: p.crypto, owed: p.owed }))}
+      rows={snapshot.partners.map(p => ({ id: p.name, name: p.name, opening: p.opening, movement: p.movement, crypto: p.crypto, distributionsPaid: p.paid.Distributions, owed: p.owed, signedAt: p.signedAt }))}
       columns={[{ key: "name", label: "Partner", show: r => <button type="button" className="owner-link" aria-expanded={r.name === selected} onClick={() => select(r.name)}>{r.name}</button> },
         { key: "opening", label: snapshot.openingPeriod, show: r => usd(r.opening) }, { key: "movement", label: "Net change", show: r => usd(r.movement) },
-        { key: "crypto", label: "Crypto", show: r => usd(r.crypto) }, { key: "owed", label: "Balance owed", show: r => <strong>{usd(r.owed)}</strong> }]}
-      mobileRow={r => <button className="owner-mobile-line partner-mobile-select" aria-expanded={r.name === selected} onClick={() => select(r.name)}><span>{r.name}</span><strong>{usd(r.owed)}</strong></button>} />}
-    {active && snapshot && <div key={active.name}>{finance ? <h3>{active.name} · Balance breakdown</h3> : null}
-      <PartnerDetails partner={active} openingPeriod={snapshot.openingPeriod} /></div>}
+        { key: "crypto", label: "Crypto", show: r => usd(r.crypto) }, { key: "distributionsPaid", label: "Distributions paid", show: r => usd(r.distributionsPaid) },
+        { key: "owed", label: "Balance owed", show: r => <strong>{usd(r.owed)}</strong> },
+        { key: "signedAt", label: "Balance sign-off", show: r => r.signedAt === null ? "Awaiting sign-off" : "Signed " + new Date(r.signedAt).toLocaleDateString() }]}
+      mobileRow={r => <button className="owner-mobile-line partner-mobile-select" aria-expanded={r.name === selected} onClick={() => select(r.name)}><span>{r.name}<small>{r.signedAt === null ? "Awaiting sign-off" : "Signed off"}</small></span><strong>{usd(r.owed)}</strong></button>} />}
+    {active && snapshot && <div key={[active.name, snapshot.asOf, active.revision].join("-")}>{finance ? <h3>{active.name} · Balance breakdown</h3> : null}
+      <PartnerDetails partner={active} openingPeriod={snapshot.openingPeriod} />
+      <BalanceSignOff apiBase={apiBase} partner={active} asOf={snapshot.asOf} canSign={!finance && !preview} onRefresh={refreshAfterSign} /></div>}
   </section>;
 }

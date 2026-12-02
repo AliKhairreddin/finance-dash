@@ -81,7 +81,7 @@ import {
 import { createPortal } from "react-dom";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { UrlStateLink } from "@/components/ui/url-state-link";
-import { BankPeriodPicker, CalendarPeriodPicker } from "@/components/ui/calendar-period-picker";
+import { BankPeriodPicker, CalendarDatePicker, CalendarPeriodPicker } from "@/components/ui/calendar-period-picker";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ActiveFilterBar, type ActiveFilter, FilterFieldGroup, FilterPopover, ToolbarSearchField } from "@/components/ui/filter-toolbar";
 import { AnimatedNumber, InfoPopover } from "@/components/ui/finance-visuals";
@@ -190,8 +190,7 @@ import {
 } from "../shared/analyticsPeriod";
 import {
   profitDistributionAdjustmentId,
-  profitDistributionBucketLabels,
-  profitDistributionPartners
+  profitDistributionBucketLabels
 } from "../shared/distribution";
 import {
   hasNonZeroAccountBalance,
@@ -234,6 +233,8 @@ import { exportBankTransactionsCsv } from "@/features/banking/exportTransactions
 import { BankSourceDropdown } from "@/features/banking/BankSourceDropdown";
 import { InvoicesView as IncomeInvoicesView, RevenueView as IncomeRevenueView } from "@/features/income/IncomeViews";
 import { ExpenseEditorDialog, ExpensesView } from "@/features/expenses/ExpensesView";
+import { ReviewTable } from "@/features/owner-review/ReviewDetails";
+import { PartnerBalances } from "@/features/owner-review/PartnerBalances";
 import { OwnerDashboard } from "@/features/owner-review/OwnerDashboard";
 import { ManagementReportView } from "@/features/management-report/ManagementReportView";
 import { dashboardHomePage, dashboardPageAllowed } from "../shared/dashboardAccess";
@@ -2235,7 +2236,7 @@ function App() {
   }
 
   if (session && (session.role === "owner" || activeTab === "amin-preview")) {
-    return <OwnerDashboard apiBase={apiBase} username={session.username} previewAmin={activeTab === "amin-preview"}
+    return <OwnerDashboard apiBase={apiBase} username={session.username} previewAmin={activeTab === "amin-preview"} distribution={activeTab === "distribution"}
       themeToggle={<ThemeToggle themeMode={themeMode} onToggle={toggleThemeMode} />} />;
   }
 
@@ -2607,7 +2608,13 @@ function App() {
       )}
 
       {activeTab === "distribution" && (
-        <DistributionView dashboard={dashboard} onSaveAdjustment={saveProfitDistributionAdjustment} />
+        <div className="distribution-page">
+          <PartnerBalances apiBase={apiBase} finance title="Distribution" />
+          <details className="panel owner-publish">
+            <summary>Monthly estimates and adjustments</summary>
+            <DistributionEstimates dashboard={dashboard} onSaveAdjustment={saveProfitDistributionAdjustment} />
+          </details>
+        </div>
       )}
 
       {activeTab === "revenue" && (
@@ -7133,7 +7140,7 @@ function DistributionAmountButton({
   );
 }
 
-function DistributionView({
+function DistributionEstimates({
   dashboard,
   onSaveAdjustment
 }: {
@@ -7141,60 +7148,14 @@ function DistributionView({
   onSaveAdjustment: (payload: SaveProfitDistributionAdjustmentPayload) => Promise<void>;
 }) {
   const distribution = dashboard.profitDistribution;
-  const monthOptions = useMemo(
-    () => [...new Set(distribution.months.map((month) => month.month))].sort((left, right) => right.localeCompare(left)),
-    [distribution.months]
-  );
-  const currencyOptions = useMemo(() => distribution.currencies.map((currency) => currency.currency), [distribution.currencies]);
-  const [selectedMonth, setSelectedMonth] = useUrlState(
-    "distributionMonth",
-    monthOptions[0] ?? new Date().toISOString().slice(0, 7)
-  );
-  const [selectedCurrency, setSelectedCurrency] = useUrlState(
-    "distributionCurrency",
-    currencyOptions.includes("EUR") ? "EUR" : currencyOptions[0] ?? "EUR"
-  );
+  const months = [...new Set(distribution.months.map(row => row.month))].sort();
+  const lastMonth = months.at(-1) ?? new Date().toISOString().slice(0, 7);
+  const [month, setMonth] = useUrlState("distributionMonth", lastMonth, { isValid: value => /^\d{4}-(0[1-9]|1[0-2])$/.test(value) });
+  const ledgers = distribution.months.filter(row => row.month === month);
+  const currencies = ledgers.map(row => row.currency);
+  const [currency, setCurrency] = useUrlState("distributionCurrency", currencies.includes("EUR") ? "EUR" : currencies[0] ?? "", { allowedValues: currencies });
+  const selectedLedger = ledgers.find(row => row.currency === currency);
   const [editingAdjustment, setEditingAdjustment] = useState<DistributionAdjustmentTarget | null>(null);
-  const monthOptionsKey = monthOptions.join("|");
-  const currencyOptionsKey = currencyOptions.join("|");
-  const selectedMonthCurrencies = useMemo(
-    () => distribution.months.filter((month) => month.month === selectedMonth).map((month) => month.currency),
-    [distribution.months, selectedMonth]
-  );
-  const selectedMonthCurrenciesKey = selectedMonthCurrencies.join("|");
-
-  useEffect(() => {
-    if (monthOptions.length > 0 && !monthOptions.includes(selectedMonth)) {
-      setSelectedMonth(monthOptions[0]);
-    }
-  }, [monthOptions, monthOptionsKey, selectedMonth]);
-
-  useEffect(() => {
-    if (currencyOptions.length === 0) return;
-    const allowedCurrencies = selectedMonthCurrencies.length > 0 ? selectedMonthCurrencies : currencyOptions;
-    if (!allowedCurrencies.includes(selectedCurrency)) {
-      setSelectedCurrency(allowedCurrencies.includes("EUR") ? "EUR" : allowedCurrencies[0]);
-    }
-  }, [currencyOptions, currencyOptionsKey, selectedCurrency, selectedMonthCurrencies, selectedMonthCurrenciesKey]);
-
-  const selectedLedger =
-    distribution.months.find((month) => month.month === selectedMonth && month.currency === selectedCurrency) ??
-    distribution.months[0];
-  const currencySummary = distribution.currencies.find((currency) => currency.currency === selectedCurrency);
-  const payableTotal = currencySummary ? { [currencySummary.currency]: currencySummary.totalPayable } : {};
-  const paidTotal = currencySummary ? { [currencySummary.currency]: currencySummary.totalPaid } : {};
-  const remainingTotal = currencySummary ? { [currencySummary.currency]: currencySummary.remaining } : {};
-  const balanceRows = distribution.partners.filter((partner) => partner.currency === selectedCurrency);
-  const partnerOrder = new Map(profitDistributionPartners.map((partner, index) => [partner.id, index]));
-  const selectedPartners = selectedLedger
-    ? [...selectedLedger.partners].sort(
-        (left, right) => (partnerOrder.get(left.partnerId) ?? 0) - (partnerOrder.get(right.partnerId) ?? 0)
-      )
-    : [];
-  const sortedBalanceRows = [...balanceRows].sort(
-    (left, right) => (partnerOrder.get(left.partnerId) ?? 0) - (partnerOrder.get(right.partnerId) ?? 0)
-  );
-
   function openAdjustment(row: ProfitDistributionPartnerLedger, bucket: ProfitDistributionBucket) {
     if (!selectedLedger) return;
     setEditingAdjustment({
@@ -7224,211 +7185,49 @@ function DistributionView({
     return true;
   }
 
+  function amountButton(row: ProfitDistributionPartnerLedger, bucket: ProfitDistributionBucket) {
+    return <DistributionAmountButton value={distributionBucketAmount(row, bucket)} currency={row.currency}
+      disabled={!bucketCanAdjust(row, bucket)}
+      adjusted={Boolean(distributionAdjustmentFor(distribution.adjustments, month, currency, row.partnerId, bucket))}
+      title={`Adjust ${profitDistributionBucketLabels[bucket]} for ${row.partnerName}`}
+      onClick={() => openAdjustment(row, bucket)} />;
+  }
+
+  const rows = (selectedLedger?.partners ?? []).map(row => ({ ...row, id: row.partnerId,
+    status: [row.hasAdjustment && "Adjusted", row.hasDeferred && "Deferred"].filter(Boolean).join(" · ") || "Calculated" }));
+  const [endYear, endMonth] = lastMonth.split("-").map(Number);
   return (
-    <div className="distribution-layout">
-      <section className="panel wide-panel">
-        <div className="panel-header">
-          <div>
-            <p className="eyebrow">Distribution</p>
-            <h2>Partner payables, paid amounts, and remaining balances</h2>
-          </div>
-          <span className="total-pill" title={nativeCurrencyBreakdown(remainingTotal)}>{formatUsdCurrencyTotal(remainingTotal, dashboard.fxRates)} remaining</span>
+    <div className="owner-panel distribution-estimates">
+      <header className="owner-heading"><h2>Monthly allocation estimate</h2>
+        <div className="distribution-estimate-controls">
+          <CalendarDatePicker ariaLabel="Estimate month" disabled={!months.length} value={month + "-01"}
+            min={months[0] && months[0] + "-01"} max={new Date(Date.UTC(endYear, endMonth, 0)).toISOString().slice(0, 10)}
+            onChange={date => setMonth(date.slice(0, 7))} />
+          {currencies.length > 0 && <NativeSelect aria-label="Currency ledger" value={currency} onValueChange={setCurrency}>
+            {currencies.map(code => <NativeSelectOption key={code} value={code}>{code}</NativeSelectOption>)}
+          </NativeSelect>}
         </div>
-        <div className="revenue-controls distribution-controls">
-          <label>
-            Month
-            <NativeSelect value={selectedMonth} onValueChange={setSelectedMonth}>
-              {monthOptions.map((month) => (
-                <NativeSelectOption key={month} value={month}>
-                  {monthLabel(month)}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </label>
-          <label>
-            Currency ledger
-            <NativeSelect value={selectedCurrency} onValueChange={setSelectedCurrency}>
-              {(selectedMonthCurrencies.length > 0 ? selectedMonthCurrencies : currencyOptions).map((currency) => (
-                <NativeSelectOption key={currency} value={currency}>
-                  {currency}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </label>
-        </div>
-        <div className="wise-summary-grid distribution-summary">
-          <SummaryTile label="Payable · USD estimate" value={formatUsdCurrencyTotal(payableTotal, dashboard.fxRates)} detail={nativeCurrencyBreakdown(payableTotal)} />
-          <SummaryTile label="Paid · USD estimate" value={formatUsdCurrencyTotal(paidTotal, dashboard.fxRates)} detail={nativeCurrencyBreakdown(paidTotal)} />
-          <SummaryTile label="Remaining · USD estimate" value={formatUsdCurrencyTotal(remainingTotal, dashboard.fxRates)} detail={nativeCurrencyBreakdown(remainingTotal)} />
-          <SummaryTile label="Adjustments" value={String(distribution.adjustments.length)} />
-        </div>
-      </section>
-
-      <section className="panel">
-        <div className="panel-header compact">
-          <h2>Calculation bridge</h2>
-          <span className="total-pill">{selectedLedger ? monthLabel(selectedLedger.month) : "—"}</span>
-        </div>
+      </header>
+      {selectedLedger && <details className="partner-payments"><summary>Calculation breakdown</summary>
         <div className="bridge">
-          <BridgeRow label="Revenue" value={selectedLedger?.revenue} currency={selectedCurrency} good />
-          <BridgeRow label="General costs" value={selectedLedger ? -selectedLedger.generalCosts : null} currency={selectedCurrency} danger />
-          <BridgeRow label="Net profit after general costs" value={selectedLedger?.netProfitAfterGeneralCosts} currency={selectedCurrency} />
-          <BridgeRow label="Ishan 25% share" value={selectedLedger ? -selectedLedger.ishanProfitShare : null} currency={selectedCurrency} danger />
-          <BridgeRow label="Fixed salaries" value={selectedLedger ? -selectedLedger.salaryDeductions : null} currency={selectedCurrency} danger />
-          <BridgeRow label="Profit available for distribution" value={selectedLedger?.profitAvailableForDistribution} currency={selectedCurrency} good />
+          <BridgeRow label="Revenue" value={selectedLedger.revenue} currency={currency} good />
+          <BridgeRow label="General costs" value={-selectedLedger.generalCosts} currency={currency} danger />
+          <BridgeRow label="Net profit after general costs" value={selectedLedger.netProfitAfterGeneralCosts} currency={currency} />
+          <BridgeRow label="Ishan 25% share" value={-selectedLedger.ishanProfitShare} currency={currency} danger />
+          <BridgeRow label="Fixed salaries" value={-selectedLedger.salaryDeductions} currency={currency} danger />
+          <BridgeRow label="Profit available for distribution" value={selectedLedger.profitAvailableForDistribution} currency={currency} />
+          <BridgeRow label="Distribution pool" value={selectedLedger.distributionPool} currency={currency} />
         </div>
-      </section>
-
-      <section className="panel">
-        <div className="panel-header compact">
-          <h2>Currency balance</h2>
-          <span className="total-pill">{selectedCurrency}</span>
-        </div>
-        <div className="bridge">
-          <BridgeRow label="Total payable" value={currencySummary?.totalPayable} currency={selectedCurrency} />
-          <BridgeRow label="Total paid" value={currencySummary?.totalPaid} currency={selectedCurrency} good />
-          <BridgeRow label="Remaining" value={currencySummary?.remaining} currency={selectedCurrency} />
-          <BridgeRow label="Distribution pool" value={selectedLedger?.distributionPool} currency={selectedCurrency} />
-        </div>
-      </section>
-
-      <section className="panel wide-panel">
-        <div className="panel-header compact">
-          <h2>Accumulated partner balances</h2>
-          <span className="total-pill">{sortedBalanceRows.length} rows</span>
-        </div>
-        <div className="table-wrap">
-          <table className="data-table distribution-table">
-            <thead>
-              <tr>
-                <th>Partner</th>
-                <th>Profit share</th>
-                <th>Salary</th>
-                <th>Distribution</th>
-                <th>Payable</th>
-                <th>Paid</th>
-                <th>Remaining</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sortedBalanceRows.length > 0 ? (
-                sortedBalanceRows.map((row) => (
-                  <tr key={`${row.partnerId}-${row.currency}`}>
-                    <td>
-                      <strong>{row.partnerName}</strong>
-                      <small>{row.entityName ?? row.currency}</small>
-                    </td>
-                    <td className="amount">{money(row.profitSharePayable, row.currency)}</td>
-                    <td className="amount">{money(row.salaryPayable, row.currency)}</td>
-                    <td className="amount">{money(row.distributionPayable, row.currency)}</td>
-                    <td className="amount">{money(row.totalPayable, row.currency)}</td>
-                    <td className="amount good-text">{money(row.totalPaid, row.currency)}</td>
-                    <td className={`amount ${row.remaining <= 0 ? "good-text" : ""}`}>{money(row.remaining, row.currency)}</td>
-                  </tr>
-                ))
-              ) : (
-                <tr>
-                  <td colSpan={7}>No distribution balances yet</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <section className="panel wide-panel">
-        <div className="panel-header compact">
-          <h2>Selected month payables</h2>
-          <span className="total-pill">{selectedLedger ? `${selectedLedger.month} ${selectedLedger.currency}` : "—"}</span>
-        </div>
-        <div className="table-wrap">
-          <table className="data-table distribution-table">
-            <thead>
-              <tr>
-                <th>Partner</th>
-                <th>Profit share</th>
-                <th>Salary</th>
-                <th>Distribution</th>
-                <th>Paid</th>
-                <th>Remaining</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {selectedPartners.length > 0 ? (
-                selectedPartners.map((row) => {
-                  const profitShareAdjustment = selectedLedger
-                    ? distributionAdjustmentFor(distribution.adjustments, selectedLedger.month, selectedLedger.currency, row.partnerId, "profit-share")
-                    : undefined;
-                  const salaryAdjustment = selectedLedger
-                    ? distributionAdjustmentFor(distribution.adjustments, selectedLedger.month, selectedLedger.currency, row.partnerId, "salary")
-                    : undefined;
-                  const distributionAdjustment = selectedLedger
-                    ? distributionAdjustmentFor(distribution.adjustments, selectedLedger.month, selectedLedger.currency, row.partnerId, "distribution")
-                    : undefined;
-                  return (
-                    <tr key={`${selectedLedger?.id}-${row.partnerId}`}>
-                      <td>
-                        <strong>{row.partnerName}</strong>
-                        <small>{row.entityName ?? row.currency}</small>
-                      </td>
-                      <td className="amount">
-                        <DistributionAmountButton
-                          value={row.profitSharePayable}
-                          currency={row.currency}
-                          disabled={!bucketCanAdjust(row, "profit-share")}
-                          adjusted={Boolean(profitShareAdjustment)}
-                          title={`Adjust ${profitDistributionBucketLabels["profit-share"]} for ${row.partnerName}`}
-                          onClick={() => openAdjustment(row, "profit-share")}
-                        />
-                      </td>
-                      <td className="amount">
-                        <DistributionAmountButton
-                          value={row.salaryPayable}
-                          currency={row.currency}
-                          disabled={!bucketCanAdjust(row, "salary")}
-                          adjusted={Boolean(salaryAdjustment)}
-                          title={`Adjust ${profitDistributionBucketLabels.salary} for ${row.partnerName}`}
-                          onClick={() => openAdjustment(row, "salary")}
-                        />
-                      </td>
-                      <td className="amount">
-                        <DistributionAmountButton
-                          value={row.distributionPayable}
-                          currency={row.currency}
-                          disabled={!bucketCanAdjust(row, "distribution")}
-                          adjusted={Boolean(distributionAdjustment)}
-                          title={`Adjust ${profitDistributionBucketLabels.distribution} for ${row.partnerName}`}
-                          onClick={() => openAdjustment(row, "distribution")}
-                        />
-                      </td>
-                      <td className="amount">
-                        <strong className="good-text">{money(row.totalPaid, row.currency)}</strong>
-                        <small>
-                          Salary {money(row.salaryPaid, row.currency)} · Dist. {money(row.profitSharePaid + row.distributionPaid, row.currency)}
-                        </small>
-                      </td>
-                      <td className={`amount ${row.remaining <= 0 ? "good-text" : ""}`}>{money(row.remaining, row.currency)}</td>
-                      <td>
-                        <div className="status-chip-list">
-                          {row.hasAdjustment && <span className="status-pill warning">Adjusted</span>}
-                          {row.hasDeferred && <span className="status-pill">Deferred</span>}
-                          {!row.hasAdjustment && !row.hasDeferred && <span className="status-pill good">Calculated</span>}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              ) : (
-                <tr>
-                  <td colSpan={7}>No selected month ledger</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
+      </details>}
+      <ReviewTable name="distributionEstimate" rows={rows} caption="Estimated monthly allocations" empty="No allocation estimate for this month."
+        columns={[{ key: "partnerName", label: "Partner" },
+          { key: "profitSharePayable", label: "Profit share", show: r => amountButton(r, "profit-share") },
+          { key: "salaryPayable", label: "Salary", show: r => amountButton(r, "salary") },
+          { key: "distributionPayable", label: "Distribution", show: r => amountButton(r, "distribution") },
+          { key: "status", label: "Status" }]}
+        mobileRow={r => <div><strong>{r.partnerName}</strong> · {r.status}
+          <dl className="partner-equation">{(["profit-share", "salary", "distribution"] as const).map(bucket =>
+            <div key={bucket}><dt>{profitDistributionBucketLabels[bucket]}</dt><dd>{amountButton(r, bucket)}</dd></div>)}</dl></div>} />
       {editingAdjustment && (
         <DistributionAdjustmentModal
           target={editingAdjustment}

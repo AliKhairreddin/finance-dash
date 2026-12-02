@@ -14,7 +14,7 @@ import { mediaFundingSourceReference } from "./mediaFundingSourceSchema";
 import { intelligenceTables } from "./statementIntelligenceSchema";
 import { topUpFields, topUpRecord } from "./topUpSchema";
 import { replacementFields } from "./meritReplacementSchema";
-import { balanceSnapshot } from "../shared/partnerBalances";
+import { balancePartner, balanceSnapshot, partnerStatement } from "../shared/partnerBalances";
 import { ownerReviewTables } from "./ownerReviewSchema";
 import { defineSchema, defineTable } from "convex/server";
 import { redtrackRow, redtrackSource } from "./redtrackSchema";
@@ -48,7 +48,14 @@ const profitDistributionPaymentFact = v.object({
 export default defineSchema({
   ...activityTables,
   ...ownerReviewTables,
-  partnerBalanceSnapshots: defineTable(balanceSnapshot).index("by_asOf", ["asOf"]),
+  partnerBalanceSnapshots: defineTable({
+    ...balanceSnapshot.fields,
+    revisions: v.optional(v.record(v.string(), v.number()))
+  }).index("by_asOf", ["asOf"]),
+  partnerBalanceSignOffs: defineTable({
+    partner: balancePartner, asOf: v.string(), revision: v.number(),
+    signedBy: v.string(), signedAt: v.number(), coverage: v.string(), openingPeriod: v.string(), statement: partnerStatement
+  }).index("by_partner_asOf_revision", ["partner", "asOf", "revision"]),
   ...flexTables,
   ...receivablesTables,
   statementCaptureDevices: defineTable({ actor: v.string(), tokenHash: v.string(), active: v.boolean(), createdAt: v.number(), minuteStart: v.number(), minuteCount: v.number(), dayStart: v.number(), dayCount: v.number() }).index("by_actor", ["actor"]).index("by_tokenHash", ["tokenHash"]),

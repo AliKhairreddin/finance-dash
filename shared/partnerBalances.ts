@@ -17,10 +17,17 @@ export const partnerStatement = v.object({
 export const balanceSnapshot = v.object({
   asOf: v.string(), coverage: v.string(), openingPeriod: v.string(), total: v.number(), partners: v.array(partnerStatement)
 });
+const reviewedStatement = v.object({
+  ...partnerStatement.fields,
+  revision: v.number(),
+  signedAt: v.union(v.null(), v.number())
+});
+export type ReviewedStatement = Infer<typeof reviewedStatement>;
+
 export const balanceView = v.object({
   checkedAt: v.union(v.number(), v.null()), failed: v.boolean(),
   snapshot: v.union(v.null(), v.object({
-    asOf: v.string(), coverage: v.string(), openingPeriod: v.string(), total: v.union(v.number(), v.null()), partners: v.array(partnerStatement)
+    asOf: v.string(), coverage: v.string(), openingPeriod: v.string(), total: v.union(v.number(), v.null()), partners: v.array(reviewedStatement)
   }))
 });
 export type BalanceSnapshot = Infer<typeof balanceSnapshot>;

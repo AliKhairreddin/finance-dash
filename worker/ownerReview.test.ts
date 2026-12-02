@@ -332,14 +332,77 @@ test("Convex scopes payment notes, serializes refreshes and preserves verified b
   assert.deepEqual((await query("finance")).snapshot?.partners.map(p => p.name), ["Amin","Sanjin","Ben","Ishan"]);
   const own = (await query("Amin")).snapshot!;
   assert.equal(own.total,null);
-  assert.deepEqual(own.partners,[partners[0]]);
+  const reviewed = partners.map(p => ({ ...p, revision: 1, signedAt: null }));
+  assert.deepEqual(own.partners,[reviewed[0]]);
   const ishan = (await query("Ishan")).snapshot!;
-  assert.deepEqual(ishan.partners, [partners[3]]);
+  assert.deepEqual(ishan.partners, [reviewed[3]]);
   assert.equal(ishan.total, null);
   assert.doesNotMatch(JSON.stringify(own), /Sanjin|Ishan|Ben/);
   t.mock.timers.tick(16*60_000);
   await db.mutation(internal.partnerBalances.claim,{leaseId:"second"});
   await db.mutation(internal.partnerBalances.failed,{leaseId:"second",retryAt:0});
   assert.equal((await query("finance")).failed,true);
-  assert.deepEqual((await query("finance")).snapshot,snapshot);
+  assert.deepEqual((await query("finance")).snapshot, { ...snapshot, partners: reviewed });
+});
+
+test("only the authenticated partner can post a balance sign-off, including through an alias", async t => {
+  const env = { CONVEX_URL: "https://fixture.convex.cloud", CONVEX_SERVICE_TOKEN: auth.serviceToken };
+  const write = t.mock.method(ConvexHttpClient.prototype, "mutation", async () => null);
+  const url = "https://finance.test/api/monthly-review/sign-balance";
+  const body = { asOf: "2026-11-30", revision: 1, partner: "Ben", login: "Ishan" };
+  const post = (session: DashboardSession, query = "", input = body) =>
+    handleOwnerReview(new Request(url + query, { method: "POST", body: JSON.stringify(input) }), env, session);
+  assert.equal(dashboardPageAllowed("owner", "distribution"), true);
+  for (const role of ["administrator", "finance-operator", "transaction-reviewer", "media-spend-reviewer", "top-up-reviewer"] as const) {
+    assert.equal((await post({ role, username: "Ben" })).status, 403);
+  }
+  assert.equal((await post({ role: "administrator", username: "Ali" }, "?preview=Amin")).status, 403);
+  assert.equal((await post({ role: "owner", username: "Amin" })).status, 403);
+  assert.equal((await post({ role: "owner", username: "Beno" }, "", { ...body, revision: 0 })).status, 400);
+  assert.equal(write.mock.callCount(), 0);
+  assert.equal((await post({ role: "owner", username: "Beno" })).status, 200);
+  assert.deepEqual(write.mock.calls[0].arguments[1], { ...auth, asOf: body.asOf, revision: 1, partner: "Ben", login: "Beno" });
+});
+
+test("a balance receipt signs one exact statement and survives same-date corrections and new cutoffs", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-02T12:00Z") });
+  const db = convexTest(schema, { ...modules, "../convex/partnerBalances.ts": () => import("../convex/partnerBalances") });
+  const partners = owners.map(name => ({ name, opening: 100, movement: 0, salaryRemaining: 0, distributionRemaining: 0,
+    crypto: 0, owed: 100, paid: { Salary: 0, Expenses: 0, Distributions: 0 }, payments: [] }));
+  const snapshot = { asOf: "2026-11-30", coverage: "November", openingPeriod: "2024-2025", total: 400, partners };
+  const sign = (revision = 1, asOf = snapshot.asOf) =>
+    db.mutation(api.partnerBalances.sign, { ...auth, asOf, revision, login: "Amin", partner: "Amin" });
+  const read = async () => (await db.query(api.partnerBalances.current, { ...auth, viewer: "Amin" })).snapshot!.partners[0];
+  const receipts = () => db.run(ctx => ctx.db.query("partnerBalanceSignOffs").collect());
+  async function sync(next = snapshot) {
+    t.mock.timers.tick(16 * 60_000);
+    const leaseId = String(Date.now());
+    assert.ok(await db.mutation(internal.partnerBalances.claim, { leaseId }));
+    await db.mutation(internal.partnerBalances.save, { leaseId, snapshot: next });
+  }
+  await assert.rejects(sign(), /statement has changed/);
+  // Production snapshots saved before sign-off have no revision metadata.
+  await db.run(ctx => ctx.db.insert("partnerBalanceSnapshots", snapshot));
+  const signedAt = Date.now();
+  await Promise.all([sign(), sign()]);
+  assert.equal((await receipts()).length, 1);
+  assert.equal((await read()).signedAt, signedAt);
+  await assert.rejects(db.mutation(api.partnerBalances.sign, { ...auth, login: "Beno", partner: "Amin", asOf: snapshot.asOf, revision: 1 }), /own balance/);
+  await assert.rejects(db.mutation(api.partnerBalances.sign, { serviceToken: "invalid", login: "Amin", partner: "Amin", asOf: snapshot.asOf, revision: 1 }), /Unauthorized/);
+  await sync();
+  snapshot.partners.find(p => p.name === "Ben")!.paid.Salary = 12;
+  await sync();
+  assert.equal((await read()).signedAt, signedAt);
+  snapshot.partners.find(p => p.name === "Amin")!.paid.Distributions = 10;
+  await sync();
+  assert.equal((await read()).revision, 2);
+  assert.equal((await read()).signedAt, null);
+  await assert.rejects(sign(), /statement has changed/);
+  await sign(2);
+  const history = await receipts();
+  assert.deepEqual(history.map(row => row.statement.paid.Distributions), [0, 10]);
+  assert.ok(history.every(row => row.signedBy === "Amin" && row.statement.owed === 100));
+  await sync({ ...snapshot, asOf: "2026-12-31" });
+  await assert.rejects(sign(2), /statement has changed/);
+  assert.equal((await read()).signedAt, null);
 });
