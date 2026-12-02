@@ -635,6 +635,16 @@ function hardTypedReason(transaction: Transaction, provider: Provider): string |
   return undefined;
 }
 
+function flexAdPurchaseMerchant(transaction: Transaction): string | undefined {
+  if (transaction.source !== "flex" || transaction.flex?.type !== "card-purchase"
+    || transaction.direction !== "out" || transaction.status === "voided") return undefined;
+  const merchant = transaction.counterparty.trim();
+  if (/^tiktok(?: ads)?$/i.test(merchant)) return "TikTok Ads";
+  if (/^(?:facebk|facebookad)\s*\*\s*[a-z0-9]+$/i.test(merchant)) return "Meta / Facebook Ads";
+  if (/^nb ads\s*\*\s*ads cost on ne(?:wsbreak)?$/i.test(merchant)) return "NewsBreak Ads";
+  return undefined;
+}
+
 function businessCategory(transaction: Transaction): { category: string; reason: string } | undefined {
   // A fee annotation describes a component, not the purpose of the payment.
   const haystack = transactionHaystack({
@@ -857,6 +867,21 @@ export function finalizeDeterministicCategorization(
 ): Transaction {
   const categorized = semanticCategorizeTransaction(transaction, providers, categoryMemory);
   if (categorized.status === "voided") return categorized;
+
+  const flexMerchant = flexAdPurchaseMerchant(categorized);
+  if (flexMerchant && categorized.categorySource !== "manual"
+    && (transactionBusinessCategory(categorized.category) === "Uncategorized" || categorized.category === "Ad spend")) {
+    return {
+      ...categorized,
+      category: "Ad spend",
+      categorySource: "rule",
+      categoryConfidence: 1,
+      categoryReason: `Flex card purchase from ${flexMerchant}`,
+      merchantName: flexMerchant,
+      merchantKey: transactionMerchantKey({ merchantName: flexMerchant }),
+      classificationComplete: true
+    };
+  }
 
   const provider = categorized.matchedProviderId
     ? providers.find((item) => item.id === categorized.matchedProviderId)

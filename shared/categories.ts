@@ -204,6 +204,15 @@ export function isRequiredTransactionCategory(
     && isTransactionCategoryForDirection(normalized, direction, categories);
 }
 
+/** Detect source corrections and reviewer edits made while a classifier was running. */
+export function transactionClassificationBasis(transaction: Transaction): string {
+  return JSON.stringify([
+    transaction.status, transaction.direction, transaction.category, transaction.categorySource,
+    transaction.matchedProviderId, transaction.companyMatchSource, transaction.classificationComplete,
+    transaction.flex?.modifiedAt
+  ]);
+}
+
 export function transactionNeedsCategoryReview(
   transaction: Pick<Transaction, "category" | "direction" | "status">,
   categories: readonly Pick<TransactionCategory, "name" | "direction">[] = initialTransactionCategories

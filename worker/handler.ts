@@ -1,7 +1,7 @@
 import { fetchFlexActivityBatch, flexRefreshMs, FlexRateLimitError } from "../shared/flexApi";
 import { flexCardObservations, flexBalanceObservations } from "../shared/flexAlerts";
 import { handleTrackerApi, runTrackerMaintenance, deliverTrackerNotifications, trackerTelegramCommand } from "./receivablesTracker";
-import { isActiveBalanceSource, isBankSourceFilter, selectedBankSources } from "../shared/banks";
+import { isActiveBalanceSource, isBankSource, isBankSourceFilter, selectedBankSources } from "../shared/banks";
 import { meritHistoryKey, validateMeritHistory } from "../shared/meritHistory";
 import { assertSavedMercuryBalances, mercuryConnections, mercuryEntities, mercuryTokenNames } from "../shared/mercuryEntities";
 import { syncStatementRevolutLmd } from "./statementRevolutLmd";
@@ -150,6 +150,7 @@ import {
   isTransactionCategoryForDirection,
   sanitizeStoredTransactionCategories,
   sanitizeStoredTransactionCategoryRules,
+  transactionClassificationBasis,
   transactionBusinessCategory,
   transactionNeedsCategoryReview
 } from "../shared/categories";
@@ -1587,12 +1588,7 @@ function upsertPersistedTransaction(state: PersistedState, updated: Transaction)
         transaction.id === updated.id ? { ...transaction, ...updated } : transaction
       )
     : [updated, ...state.pendingBankTransactions];
-  if (
-    updated.source === "wise"
-    || updated.source === "revolut"
-    || updated.source === "slash"
-    || updated.source === "amex" || updated.source === "mercury"
-  ) {
+  if (isBankSource(updated.source)) {
     state.dirtyBankTransactionIds.add(updated.id);
   }
 }
@@ -3032,16 +3028,12 @@ async function loadPersisted(env: Env): Promise<PersistedState> {
 
 async function saveBankTransactionUpdates(
   env: Env,
-  state: PersistedState
+  state: PersistedState,
+  classificationBases?: ReadonlyMap<string, string>
 ): Promise<void> {
   const changed = state.pendingBankTransactions.filter(
     (transaction): transaction is Transaction & { source: BankTransactionSource } =>
-      (
-        transaction.source === "wise"
-        || transaction.source === "revolut"
-        || transaction.source === "slash"
-        || transaction.source === "amex" || transaction.source === "mercury"
-      )
+      isBankSource(transaction.source)
       && state.dirtyBankTransactionIds.has(transaction.id)
       && state.bankTransactionBaseline.get(transaction.id) !== JSON.stringify(transaction)
   );
@@ -3051,6 +3043,7 @@ async function saveBankTransactionUpdates(
       serviceToken: getConvexServiceToken(env),
       transactions: transactions.map((transaction) => ({
         id: transaction.id,
+        expectedClassification: classificationBases?.get(transaction.id),
         category: transaction.category,
         merchantName: transaction.merchantName,
         merchantKey: transaction.merchantKey,
@@ -3069,23 +3062,25 @@ async function saveBankTransactionUpdates(
         matchReason: transaction.matchReason
       }))
     });
-    await getConvexClient(env).mutation(api.banking.applyTeamAssignmentsBatch, {
-      serviceToken: getConvexServiceToken(env),
-      assignments: transactions.map((transaction) => ({
-        transactionId: transaction.id,
-        teamId: transaction.teamId ?? null
-      }))
-    });
-    await getConvexClient(env).mutation(api.banking.applyMatchedInvoiceAssignmentsBatch, {
-      serviceToken: getConvexServiceToken(env),
-      assignments: transactions.map((transaction) => ({
-        transactionId: transaction.id,
-        matchedInvoiceId: transaction.matchedInvoiceId ?? null,
-        invoiceMatchSource: transaction.invoiceMatchSource,
-        invoiceMatchConfidence: transaction.invoiceMatchConfidence,
-        invoiceMatchReason: transaction.invoiceMatchReason
-      }))
-    });
+    if (!classificationBases) {
+      await getConvexClient(env).mutation(api.banking.applyTeamAssignmentsBatch, {
+        serviceToken: getConvexServiceToken(env),
+        assignments: transactions.map((transaction) => ({
+          transactionId: transaction.id,
+          teamId: transaction.teamId ?? null
+        }))
+      });
+      await getConvexClient(env).mutation(api.banking.applyMatchedInvoiceAssignmentsBatch, {
+        serviceToken: getConvexServiceToken(env),
+        assignments: transactions.map((transaction) => ({
+          transactionId: transaction.id,
+          matchedInvoiceId: transaction.matchedInvoiceId ?? null,
+          invoiceMatchSource: transaction.invoiceMatchSource,
+          invoiceMatchConfidence: transaction.invoiceMatchConfidence,
+          invoiceMatchReason: transaction.invoiceMatchReason
+        }))
+      });
+    }
     for (const transaction of transactions) {
       state.bankTransactionBaseline.set(transaction.id, JSON.stringify(transaction));
       state.dirtyBankTransactionIds.delete(transaction.id);
@@ -5038,10 +5033,7 @@ async function autoCategorizeState(
       state.transactionCategories
     );
     if (
-      (transaction.source === "wise"
-        || transaction.source === "revolut"
-        || transaction.source === "slash"
-        || transaction.source === "amex" || transaction.source === "mercury")
+      isBankSource(transaction.source)
       && JSON.stringify(categorized) !== JSON.stringify(transaction)
     ) {
       state.dirtyBankTransactionIds.add(transaction.id);
@@ -5155,7 +5147,8 @@ async function autoCategorizeBankTransactions(
     transactionIds: candidates.map((transaction) => transaction.id),
     useAi
   });
-  await saveBankTransactionUpdates(env, state);
+  const bases = new Map(candidates.map(transaction => [transaction.id, transactionClassificationBasis(transaction)]));
+  await saveBankTransactionUpdates(env, state, bases);
   return summary;
 }
 

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ConvexHttpClient } from "convex/browser";
 import { getFunctionName } from "convex/server";
+import { initialTransactionCategories } from "../shared/categories";
 import type { Invoice, Transaction } from "../shared/types";
 import { createAuthSessionToken } from "./auth";
 import worker, {
@@ -390,6 +391,42 @@ test("historical transaction sync accepts Mercury and requires its configuration
   }), authenticatedEnv({}));
   assert.equal(response.status, 409);
   assert.deepEqual(await response.json(), { message: "mercury is not configured for transaction sync" });
+});
+
+test("bank classification saves plain Flex TikTok purchases and skips failed attempts", async t => {
+  const at = "2026-12-02T12:00:00Z";
+  const purchase: Transaction = {
+    id: "flex-purchase", source: "flex", accountName: "Flex card", date: at.slice(0, 10),
+    counterparty: "TikTok", rawName: "TikTok", description: "TikTok", amount: 5, currency: "USD",
+    direction: "out", status: "posted", category: "Flex",
+    flex: { id: "purchase", type: "card-purchase", status: "settled", occurredAt: at, createdAt: at, modifiedAt: at }
+  };
+  const saved: Transaction[] = [];
+  t.mock.method(ConvexHttpClient.prototype, "query", async (fn: Parameters<typeof getFunctionName>[0]) => {
+    switch (getFunctionName(fn)) {
+      case "banking:getClassificationBacklog": return { hasMore: false, transactions: saved.length ? [] : [
+        purchase, { ...purchase, id: "flex-authorization", status: "pending" },
+        { ...purchase, id: "flex-decline", status: "voided" }
+      ] };
+      case "dashboard:getState": return { transactionCategories: initialTransactionCategories };
+      case "banking:getActivityMetadata": return { accounts: [], syncStates: [], syncHealth: [] };
+      default: assert.fail(`Unexpected query ${getFunctionName(fn)}`);
+    }
+  });
+  t.mock.method(ConvexHttpClient.prototype, "mutation", async (
+    fn: Parameters<typeof getFunctionName>[0], args: { transactions?: Transaction[] }
+  ) => {
+    if (getFunctionName(fn) === "banking:saveTransactionUpdates") saved.push(...args.transactions!);
+    else assert.fail(`Unexpected classification mutation ${getFunctionName(fn)}`);
+    return {};
+  });
+  const response = await worker.fetch(new Request("https://finance.example/api/internal/amex/classify", {
+    method: "POST", headers: { Authorization: "Bearer test-service" }
+  }), authenticatedEnv({ CONVEX_URL: "https://test.convex.cloud", CONVEX_SERVICE_TOKEN: "test-service" }));
+  assert.equal(response.status, 200);
+  assert.deepEqual(saved.map(row => [row.id, row.category, row.categorySource]).sort(), [
+    ["flex-authorization", "Ad spend", "rule"], ["flex-purchase", "Ad spend", "rule"]
+  ]);
 });
 
 test("Amex statement transactions and summaries are readable without live bank API credentials", async (t) => {

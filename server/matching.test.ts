@@ -190,6 +190,26 @@ test("saved Facebook rules complete known charges without an AI request", () => 
   assert.equal(categorized.classificationComplete, true);
 });
 
+test("Flex ad purchases complete without a supplier and respect refunds and manual categories", () => {
+  const at = "2026-12-02T12:00:00Z";
+  const row: Transaction = {
+    id: "flex-1", source: "flex", accountName: "Flex card", date: at.slice(0, 10),
+    description: "", counterparty: "", rawName: "", amount: 5, currency: "USD",
+    direction: "out", status: "posted", category: "Flex",
+    flex: { id: "purchase", type: "card-purchase", status: "settled", occurredAt: at, createdAt: at, modifiedAt: at }
+  };
+  for (const merchant of ["TikTok", "TIKTOK ADS", "FACEBK *ABC123", "FACEBOOKAD* XYZ789", "NB ADS* ADS COST ON NE"]) {
+    const purchase = { ...row, counterparty: merchant, rawName: merchant, description: merchant };
+    const classified = finalizeDeterministicCategorization(purchase, []);
+    assert.equal(classified.category, "Ad spend");
+    assert.equal(classified.classificationComplete, true);
+    assert.equal(classified.matchedProviderId, undefined);
+    assert.equal(finalizeDeterministicCategorization({ ...purchase, categorySource: "manual", category: "Software" }, []).category, "Software");
+  }
+  assert.equal(finalizeDeterministicCategorization({ ...row, counterparty: "TikTok Shop" }, []).category, "Uncategorized");
+  assert.equal(finalizeDeterministicCategorization({ ...row, counterparty: "TikTok", direction: "in", category: "Refunds and chargebacks" }, []).category, "Refunds and chargebacks");
+});
+
 test("Slash daily card payments always finalize as internal transfers", () => {
   const payment: Transaction = {
     id: "slash-card-payment",
