@@ -9,7 +9,15 @@ import {
   type TelegramAuthUser
 } from "./telegram";
 import { TELEGRAM_OTP_EXPIRY_MS } from "./telegramOtp";
-import { financePasswordHostname, parseStatementPasswords, usesStatementPassword, verifyStatementPassword } from "./statementPassword";
+import {
+  aminFinanceEmail,
+  financePasswordHostname,
+  parsePasswordCredentials,
+  passwordAccountForLogin,
+  statementPasswordUsers,
+  verifyStatementPassword,
+  type StatementPasswordCredential
+} from "./statementPassword";
 import type { DashboardSession } from "../shared/types";
 
 const AUTH_COOKIE_NAME = "__Host-finance_session";
@@ -37,6 +45,7 @@ type AuthEnv = Pick<
   | "TELEGRAM_PASSWORDLESS_USERS_JSON"
 > & {
   STATEMENT_PASSWORD_USERS_JSON?: string;
+  FINANCE_EMAIL_PASSWORD_USERS_JSON?: string;
   TELEGRAM_TOPUP_USERS_JSON?: string;
   TELEGRAM_TRANSACTION_REVIEWER_USERS_JSON?: string;
   TELEGRAM_MEDIA_SPEND_USERS_JSON?: string;
@@ -50,7 +59,7 @@ interface DashboardLogin extends TelegramAuthUser {
 }
 
 interface TelegramAuthConfig {
-  statementPasswords: ReturnType<typeof parseStatementPasswords>;
+  passwords: Map<string, StatementPasswordCredential>;
   users: DashboardLogin[];
   passwordlessUsernames: Set<string>;
   sessionSecret: string;
@@ -138,7 +147,10 @@ function telegramConfig(env: AuthEnv): TelegramAuthConfig | null {
   }
 
   return {
-    statementPasswords: parseStatementPasswords(env.STATEMENT_PASSWORD_USERS_JSON),
+    passwords: new Map([
+      ...(parsePasswordCredentials(env.STATEMENT_PASSWORD_USERS_JSON, statementPasswordUsers) ?? []),
+      ...(parsePasswordCredentials(env.FINANCE_EMAIL_PASSWORD_USERS_JSON, [aminFinanceEmail]) ?? [])
+    ]),
     users: users.map(user => ({ ...user, role: roleFor(user) })),
     passwordlessUsernames,
     sessionSecret
@@ -567,15 +579,16 @@ async function telegramSessionUsername(
   if (!subject) return null;
   if (subject.startsWith(STATEMENT_PASSWORD_SESSION_PREFIX)) {
     const [username, salt, extra] = subject.slice(STATEMENT_PASSWORD_SESSION_PREFIX.length).split(":");
-    if (extra !== undefined || !usesStatementPassword(audience, username) || !config.users.some(user => user.normalizedUsername === username)) return null;
-    return config.statementPasswords?.get(username)?.salt === salt ? username : null;
+    const account = passwordAccountForLogin(audience, username);
+    if (!salt || extra !== undefined || !account || !telegramUser(config, account)) return null;
+    return config.passwords.get(username)?.salt === salt ? account : null;
   }
   const passwordless = subject.startsWith(PASSWORDLESS_SESSION_SUBJECT_PREFIX);
   const username = passwordless
     ? subject.slice(PASSWORDLESS_SESSION_SUBJECT_PREFIX.length)
     : subject;
   if (!config.users.some((user) => user.normalizedUsername === username)) return null;
-  if (usesStatementPassword(audience, username)) return null;
+  if (passwordAccountForLogin(audience, username)) return null;
   if (passwordless && (!config.passwordlessUsernames.has(username) || (audience !== "statements.thatcanadian.dev" && ownerForLogin(username)))) return null;
   return username;
 }
@@ -634,13 +647,13 @@ async function requestTelegramLogin(
 ): Promise<Response> {
   const now = dependencies.now?.() ?? Date.now();
   const normalizedUsername = normalizeFinanceUsername(usernameInput);
-  const user = telegramUser(config, usernameInput);
-
-  if (usesStatementPassword(url.hostname, normalizedUsername)) {
-    if (!user || !config.statementPasswords?.has(normalizedUsername)) return authUnavailable(url.pathname);
-    return loginHtmlResponse({ mode: "statement-password", returnTo, username: user.username }, {}, [expiredCookie(LOGIN_COOKIE_NAME)]);
+  const account = passwordAccountForLogin(url.hostname, normalizedUsername);
+  if (account) {
+    if (!telegramUser(config, account) || !config.passwords.has(normalizedUsername)) return authUnavailable(url.pathname);
+    return loginHtmlResponse({ mode: "statement-password", returnTo, username: usernameInput.trim() }, {}, [expiredCookie(LOGIN_COOKIE_NAME)]);
   }
 
+  const user = telegramUser(config, usernameInput);
   if (!user) {
     const generatedChallengeId = crypto.randomUUID();
     const expiresAt = now + TELEGRAM_OTP_EXPIRY_MS;
@@ -746,7 +759,7 @@ async function verifyTelegramOtp(
     ? await verifyLoginToken(loginToken, config.sessionSecret, url.hostname, now)
     : null;
   const user = challenge ? telegramUser(config, challenge.username) : undefined;
-  if (user && usesStatementPassword(url.hostname, user.normalizedUsername)) {
+  if (user && passwordAccountForLogin(url.hostname, user.normalizedUsername)) {
     return loginHtmlResponse({ mode: "statement-password", returnTo, username: user.username, error: "Sign in with your password." }, { status: 401 }, [expiredCookie(LOGIN_COOKIE_NAME)]);
   }
   if (!challenge || !user || !/^[0-9]{6}$/u.test(code)) {
@@ -832,18 +845,19 @@ async function enforceTelegramAuth(
       const formReturnTo = safeReturnTo(form.get("returnTo"));
       if (form.get("step") === "password") {
         const username = normalizeFinanceUsername(form.get("username") ?? "");
-        const user = telegramUser(config, username);
-        if (request.headers.get("Origin") !== url.origin || !usesStatementPassword(url.hostname, username) || !user) {
+        const account = passwordAccountForLogin(url.hostname, username);
+        const user = account && telegramUser(config, account);
+        if (request.headers.get("Origin") !== url.origin || !user) {
           return loginHtmlResponse({ mode: "telegram-username", returnTo: formReturnTo, error: "Invalid sign-in request." }, { status: 403 });
         }
-        const credential = config.statementPasswords?.get(username);
+        const credential = config.passwords.get(username);
         if (!credential) return authUnavailable(url.pathname);
         const retryAfter = await env.TELEGRAM_OTP_STATE.getByName(`statement-password:${username}`).consumeStatementPasswordAttempt();
         if (retryAfter) {
-          return loginHtmlResponse({ mode: "statement-password", returnTo: formReturnTo, username: user.username, error: "Too many sign-in attempts. Please try again later." }, { status: 429, headers: { "Retry-After": String(retryAfter) } });
+          return loginHtmlResponse({ mode: "statement-password", returnTo: formReturnTo, username, error: "Too many sign-in attempts. Please try again later." }, { status: 429, headers: { "Retry-After": String(retryAfter) } });
         }
         if (!await verifyStatementPassword(form.get("password") ?? "", credential)) {
-          return loginHtmlResponse({ mode: "statement-password", returnTo: formReturnTo, username: user.username, error: "Incorrect password." }, { status: 401 });
+          return loginHtmlResponse({ mode: "statement-password", returnTo: formReturnTo, username, error: "Incorrect password." }, { status: 401 });
         }
         const token = await createAuthSessionToken(config.sessionSecret, url.hostname, `${STATEMENT_PASSWORD_SESSION_PREFIX}${username}:${credential.salt}`, dependencies.now?.() ?? Date.now());
         await dependencies.onSessionActivity?.(user.username, "login");

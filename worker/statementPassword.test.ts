@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createAuthSessionToken, enforceSiteAuthentication, getDashboardSession } from "./auth";
-import { createStatementPassword, parseStatementPasswords, statementPasswordAttempt, statementPasswordHostname, financePasswordHostname, verifyStatementPassword } from "./statementPassword";
+import { createStatementPassword, parsePasswordCredentials, statementPasswordUsers, statementPasswordAttempt, statementPasswordHostname, financePasswordHostname, verifyStatementPassword } from "./statementPassword";
 
 const password = "Test-only-strong-password-264";
 const secret = "test-only-statement-session-secret";
@@ -31,9 +31,9 @@ test("statement passwords are salted, validated and compared without normalizing
   assert.notEqual(credentials["ali m"].salt, (await createStatementPassword(password)).salt);
   assert.equal(await verifyStatementPassword(password, credentials["ali m"]), true);
   assert.equal(await verifyStatementPassword(password + " ", credentials["ali m"]), false);
-  assert.equal(parseStatementPasswords("{}"), null);
-  assert.equal(parseStatementPasswords(JSON.stringify({ ...credentials, ali: credentials.alaa })), null);
-  assert.equal(parseStatementPasswords(JSON.stringify(credentials))?.size, 2);
+  assert.equal(parsePasswordCredentials("{}", statementPasswordUsers), null);
+  assert.equal(parsePasswordCredentials(JSON.stringify({ ...credentials, ali: credentials.alaa }), statementPasswordUsers), null);
+  assert.equal(parsePasswordCredentials(JSON.stringify(credentials), statementPasswordUsers)?.size, 2);
 });
 
 for (const hostname of [statementPasswordHostname, financePasswordHostname]) test(`both users get password login with administrator access on ${hostname} without OTP or alerts`, async () => {
@@ -56,6 +56,31 @@ for (const hostname of [statementPasswordHostname, financePasswordHostname]) tes
     const finance = new Request(`https://${otherHost}/api/session`, { headers: { Cookie: cookie(response!) } });
     assert.equal(await getDashboardSession(finance, config), null);
   }
+});
+
+test("Amin’s Finance email signs in to his registered owner account", async () => {
+  const email = "amin@digital-nudge.com";
+  const config = {
+    ...env(),
+    TELEGRAM_AUTH_USERS_JSON: JSON.stringify({ Ali: "1", "Ali M": "2", Amin: "4" }),
+    FINANCE_EMAIL_PASSWORD_USERS_JSON: JSON.stringify({ [email]: credentials.alaa })
+  };
+  const start = request({ step: "request", username: " AMIN@digital-nudge.com " }, financePasswordHostname);
+  const form = await enforceSiteAuthentication(start, config);
+  assert.equal(form?.status, 200);
+  assert.match(await form!.text(), /name="username" value="AMIN@digital-nudge.com"/);
+  const signIn = (pass: string, host = financePasswordHostname) =>
+    request({ step: "password", username: email, password: pass }, host);
+  const retry = await enforceSiteAuthentication(signIn("incorrect"), config);
+  assert.equal(retry?.status, 401);
+  assert.match(await retry!.text(), /name="username" value="amin@digital-nudge.com"/);
+  const response = await enforceSiteAuthentication(signIn(password + "A"), config);
+  assert.equal(response?.status, 303);
+  const session = new Request(`https://${financePasswordHostname}/api/session`, { headers: { Cookie: cookie(response!) } });
+  assert.deepEqual(await getDashboardSession(session, config), { username: "Amin", role: "owner" });
+  assert.equal(await getDashboardSession(session, { ...config, FINANCE_EMAIL_PASSWORD_USERS_JSON: undefined }), null);
+  assert.equal(await getDashboardSession(session, { ...config, TELEGRAM_AUTH_USERS_JSON: env().TELEGRAM_AUTH_USERS_JSON }), null);
+  assert.equal((await enforceSiteAuthentication(signIn(password + "A", statementPasswordHostname), config))?.status, 403);
 });
 
 test("password authentication fails closed, rejects cross-origin posts and rate limits guesses", async () => {

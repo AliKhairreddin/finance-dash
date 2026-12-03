@@ -3,28 +3,32 @@ import { normalizeFinanceUsername } from "./telegram";
 
 export const statementPasswordHostname = "statements.thatcanadian.dev";
 export const financePasswordHostname = "finance.thatcanadian.dev";
+export const aminFinanceEmail = "amin@digital-nudge.com";
 export const statementPasswordUsers = ["ali m", "alaa"] as const;
 export const statementPasswordWindowMs = 15 * 60 * 1000;
 export const statementPasswordMaxAttempts = 10;
 
 export interface StatementPasswordCredential { salt: string; hash: string }
 
-export function usesStatementPassword(hostname: string, username: string): boolean {
-  return [statementPasswordHostname, financePasswordHostname].includes(hostname) && statementPasswordUsers.some(user => user === normalizeFinanceUsername(username));
+export function passwordAccountForLogin(hostname: string, login: string): string | null {
+  const username = normalizeFinanceUsername(login);
+  if (hostname === financePasswordHostname && username === aminFinanceEmail) return "amin";
+  if (hostname !== financePasswordHostname && hostname !== statementPasswordHostname) return null;
+  return statementPasswordUsers.find(user => user === username) ?? null;
 }
 
-export function parseStatementPasswords(value: string | undefined): Map<string, StatementPasswordCredential> | null {
+export function parsePasswordCredentials(value: string | undefined, expectedUsers: readonly string[]): Map<string, StatementPasswordCredential> | null {
   try {
     const parsed: unknown = JSON.parse(value ?? "");
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
     const credentials = new Map<string, StatementPasswordCredential>();
     for (const [username, credential] of Object.entries(parsed)) {
-      if (!statementPasswordUsers.some(user => user === username) || !credential || typeof credential !== "object") return null;
+      if (!expectedUsers.includes(username) || !credential || typeof credential !== "object") return null;
       const { salt, hash } = credential as Record<string, unknown>;
       if (typeof salt !== "string" || !/^[a-f0-9]{64}$/.test(salt) || typeof hash !== "string" || !/^[a-f0-9]{64}$/.test(hash)) return null;
       credentials.set(username, { salt, hash });
     }
-    return credentials.size === statementPasswordUsers.length ? credentials : null;
+    return credentials.size === expectedUsers.length ? credentials : null;
   } catch { return null; }
 }
 
