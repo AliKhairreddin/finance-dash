@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { deliverPartnerImages, partnerRecipients, partnerSender } from "./partnerUpdateDelivery";
 import { partnerReportHtml, renderPartnerReport } from "./partnerUpdateReports";
-import { sendTelegramImageAlbum, TelegramDeliveryError, type TelegramCommandDocument } from "./telegram";
+import { sendTelegramReportImages, TelegramDeliveryError, type TelegramCommandDocument } from "./telegram";
 import type { PartnerReportData, PartnerUpdateStatus } from "../shared/partnerUpdates";
 
 const env = { TELEGRAM_AUTH_USERS_JSON: JSON.stringify({ Amin: "1", Sanjin: "2", Beno: "3", Ali: "4", "Ali M": "5" }), TELEGRAM_COMMAND_ADMIN_USERS: "Ali,Ali M" };
@@ -68,11 +68,11 @@ test("Telegram albums upload two uncompressed PNGs and distinguish rejection fro
     for (let i = 0; i < 2; i++) assert.deepEqual(await (body.get(`report${i}`) as File).arrayBuffer(), images[i].bytes);
     return Response.json(mode === "ok" ? { ok: true, result: [{ message_id: 1 }, { message_id: 2 }] } : { ok: false }, { status: mode === "ok" ? 200 : 403 });
   });
-  await sendTelegramImageAlbum({ TELEGRAM_BOT_TOKEN: "test" }, "4", images);
+  await sendTelegramReportImages({ TELEGRAM_BOT_TOKEN: "test" }, "4", images);
   mode = "rejected";
-  await assert.rejects(sendTelegramImageAlbum({ TELEGRAM_BOT_TOKEN: "test" }, "4", images), error => error instanceof TelegramDeliveryError && !error.unconfirmed);
+  await assert.rejects(sendTelegramReportImages({ TELEGRAM_BOT_TOKEN: "test" }, "4", images), error => error instanceof TelegramDeliveryError && !error.unconfirmed);
   mode = "timeout";
-  await assert.rejects(sendTelegramImageAlbum({ TELEGRAM_BOT_TOKEN: "test" }, "4", images), error => error instanceof TelegramDeliveryError && error.unconfirmed);
+  await assert.rejects(sendTelegramReportImages({ TELEGRAM_BOT_TOKEN: "test" }, "4", images), error => error instanceof TelegramDeliveryError && error.unconfirmed);
 });
 
 test("report payload cannot inject scripts and render failure cannot send a blank or login screenshot", async () => {

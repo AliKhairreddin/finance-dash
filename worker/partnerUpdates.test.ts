@@ -30,38 +30,49 @@ test("durable job freezes reports once, deduplicates starts, and retries only re
   let renders = 0;
   const sent: string[] = [];
   let rejectSani = true;
+  const corrections: string[] = [];
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
-    if (url.endsWith("sendMessage")) return Response.json({ ok: true, result: {} });
+    if (url.endsWith("sendMessage")) {
+      const body = JSON.parse(init.body as string);
+      if (body.text === "The last update was a test. Please disregard it.") corrections.push(body.chat_id);
+      return Response.json({ ok: true, result: { message_id: 100, chat: { id: Number(body.chat_id), type: "private" } } });
+    }
+    assert.ok(url.endsWith("sendDocument"));
+    assert.equal(((init.body as FormData).get("document") as File).name, "cash-flow-2026-09-09.png");
     const chat = (init.body as FormData).get("chat_id") as string;
     if (chat === "2" && rejectSani) return Response.json({ ok: false }, { status: 403 });
     sent.push(chat);
-    return Response.json({ ok: true, result: [{ message_id: 1 }, { message_id: 2 }] });
+    return Response.json({ ok: true, result: { message_id: 1 } });
   });
   const env = { ...baseEnv,
     ASSETS: { fetch: async (request: Request) => new Response("/* bundle */", { headers: { "content-type": request.url.endsWith("js") ? "application/javascript" : "text/css" } }) },
     BROWSER: { quickAction: async () => { renders++; return new Response(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), { headers: { "content-type": "image/png" } }); } }
   } as unknown as WorkerEnv;
   const job = new PartnerUpdates({ storage }, env);
-  await Promise.all([job.start(id, "Ali M", data), job.start(id, "Ali M", data)]);
+  await Promise.all([job.start(id, "Ali M", data, ["Sani", "Ali M"], "cash-flow"), job.start(id, "Ali M", data, ["Sani", "Ali M"], "cash-flow")]);
   assert.ok(alarm);
   await job.alarm();
-  assert.equal(renders, 2);
-  assert.deepEqual(sent, ["1", "3", "4", "5"]);
+  assert.equal(renders, 1);
+  assert.deepEqual(sent, ["5"]);
   assert.equal((await job.status())?.status, "partial");
   assert.equal(alarm, null);
   rejectSani = false;
   await job.retry("Ali");
   await job.alarm();
-  assert.equal(renders, 2);
-  assert.deepEqual(sent, ["1", "3", "4", "5", "2"]);
+  assert.equal(renders, 1);
+  assert.deepEqual(sent, ["5", "2"]);
   assert.equal((await job.status())?.status, "complete");
-  await job.start(id, "Ali", data); await job.alarm();
-  assert.equal(sent.length, 5);
+  await job.start(id, "Ali", data, ["Ben"], "cash-flow"); await job.alarm();
+  assert.equal(sent.length, 2);
+  await assert.rejects(job.correctTestUpdate(["Ben"]));
+  await job.correctTestUpdate(["Ali M", "Sani"]);
+  await job.correctTestUpdate(["Ali M", "Sani"]);
+  assert.deepEqual(corrections, ["2", "5"]);
 });
 
-async function request(path: string, username: string, method = "GET", origin?: string) {
+async function request(path: string, username: string, method = "GET", origin?: string, body?: unknown) {
   const token = await createAuthSessionToken(baseEnv.AUTH_SESSION_SECRET, "finance.example", username);
-  return new Request(`https://finance.example${path}`, { method, headers: { Cookie: `__Host-finance_session=${token}`, ...(origin ? { Origin: origin } : {}) } });
+  return new Request(`https://finance.example${path}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }), headers: { Cookie: `__Host-finance_session=${token}`, ...(origin ? { Origin: origin } : {}) } });
 }
 
 test("Alaa can access dashboard partner reports only with his administrator grant", async () => {
@@ -78,16 +89,16 @@ test("website sharing denies partner sessions and cross-origin requests, and rep
   const env = { ...baseEnv, PARTNER_UPDATES: { getByName: () => ({ status: async () => existing, start: async () => { throw new Error("Must not create again"); } }) } } as unknown as WorkerEnv;
   assert.equal((await worker.fetch(await request(`/api/partner-updates/${id}`, "amin", "POST", "https://finance.example"), env)).status, 403);
   assert.equal((await worker.fetch(await request(`/api/partner-updates/${id}`, "ali", "POST", "https://evil.example"), env)).status, 403);
-  const response = await worker.fetch(await request(`/api/partner-updates/${id}`, "ali m", "POST", "https://finance.example"), env);
+  const response = await worker.fetch(await request(`/api/partner-updates/${id}`, "ali m", "POST", "https://finance.example", { confirmed: true, reportKind: "cash-flow", recipients: ["Ben"] }), env);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), existing);
   assert.deepEqual(await (await worker.fetch(await request("/api/partner-updates", "ali"), env)).json(), { recipients: ["Amin", "Sani", "Ben", "Ali", "Ali M"] });
 });
 
-test("Telegram and website create the same frozen report payload; readers cannot broadcast", async t => {
-  const starts: Array<{ username: string; data: PartnerReportData }> = [];
+test("Telegram opens the picker and only the confirmed website selection starts a share", async t => {
+  const starts: Array<{ username: string; data: PartnerReportData; names: string[]; kind: string }> = [];
   const env = { ...baseEnv, CONVEX_URL: "https://example.convex.cloud", CONVEX_SERVICE_TOKEN: "test",
-    PARTNER_UPDATES: { getByName: () => ({ status: async () => null, start: async (_id: string, username: string, data: PartnerReportData) => { starts.push({ username, data }); return { id, status: "queued" }; } }) }
+    PARTNER_UPDATES: { getByName: () => ({ status: async () => null, start: async (_id: string, username: string, data: PartnerReportData, names: string[], kind: string) => { starts.push({ username, data, names, kind }); return { id, status: "queued" }; } }) }
   } as unknown as WorkerEnv;
   t.mock.method(ConvexHttpClient.prototype, "query", async (fn: Parameters<ConvexHttpClient["query"]>[0]) => {
     const name = getFunctionName(fn);
@@ -99,12 +110,15 @@ test("Telegram and website create the same frozen report payload; readers cannot
   t.mock.method(ConvexHttpClient.prototype, "mutation", async () => null);
   const ali = { username: "Ali", normalizedUsername: "ali", chatId: "4" };
   const reply = await handleTelegramCommand(env, ali, "administrator", "/share_updates");
-  assert.match(String(reply), /Preparing cash-flow/);
-  const response = await worker.fetch(await request(`/api/partner-updates/${id}`, "ali", "POST", "https://finance.example"), env);
+  assert.match(String(reply), /page=cash-flow&partnerShare=select/);
+  assert.equal(starts.length, 0);
+  const route = `/api/partner-updates/${id}`;
+  for (const body of [undefined, {}, { confirmed: false, recipients: ["Ali"] }, ...[[], ["Ali", "Ali"], ["Meet"], ["1"]].map(recipients => ({ confirmed: true, reportKind: "cash-flow", recipients }))]) {
+    assert.equal((await worker.fetch(await request(route, "ali", "POST", "https://finance.example", body), env)).status, 400);
+  }
+  const response = await worker.fetch(await request(route, "ali", "POST", "https://finance.example", { confirmed: true, reportKind: "open-invoices", recipients: ["Ali M"] }), env);
   assert.equal(response.status, 202);
-  assert.equal(starts.length, 2);
-  assert.deepEqual(starts[0].data.cashFlow, starts[1].data.cashFlow);
-  assert.deepEqual(starts[0].data.invoices, starts[1].data.invoices);
+  assert.deepEqual(starts.map(start => [start.kind, start.names, start.data.cashFlow]), [["open-invoices", ["Ali M"], undefined]]);
   assert.match(String(await handleTelegramCommand(env, { username: "Amin", normalizedUsername: "amin", chatId: "1" }, "read-only", "/share_updates")), /Access denied/);
-  assert.equal(starts.length, 2);
+  assert.equal(starts.length, 1);
 });

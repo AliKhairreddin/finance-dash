@@ -10,7 +10,10 @@ async function render() {
   await document.fonts.load('500 18px "Geist Variable"');
   await document.fonts.load('600 23px "Geist Variable"');
   const canvas = document.getElementById("report") as HTMLCanvasElement;
-  if (kind === "cash-flow") renderCashFlowPng(canvas, data.cashFlow, data.history, data.rates);
+  if (kind === "cash-flow") {
+    if (!data.cashFlow) throw new Error("Missing cash-flow snapshot.");
+    renderCashFlowPng(canvas, data.cashFlow, data.history, data.rates);
+  }
   else renderPartnerInvoices(canvas, data);
   canvas.id = "partner-report-ready";
 }

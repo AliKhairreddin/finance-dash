@@ -323,32 +323,40 @@ export class TelegramDeliveryError extends Error {
   constructor(message: string, readonly unconfirmed: boolean) { super(message); }
 }
 
-/** One album per recipient keeps the exact two exported PNGs together, without image compression. */
-export async function sendTelegramImageAlbum(
+export async function sendTelegramReportImages(
   env: Pick<TelegramEnv, "TELEGRAM_BOT_TOKEN">,
   chatId: string,
   documents: TelegramCommandDocument[]
 ): Promise<void> {
-  if (documents.length !== 2 || documents.some(document => document.contentType !== "image/png"
+  if (![1, 2].includes(documents.length) || documents.some(document => document.contentType !== "image/png"
     || !document.bytes.byteLength || document.bytes.byteLength > TELEGRAM_DOCUMENT_LIMIT_BYTES
     || (document.caption?.length ?? 0) > 1024)) throw new TelegramDeliveryError("Report images are invalid or exceed 10 MB.", false);
   const form = new FormData();
   form.set("chat_id", chatId);
-  form.set("media", JSON.stringify(documents.map((document, index) => ({
-    type: "document", media: `attach://report${index}`, caption: document.caption, disable_content_type_detection: true
-  }))));
-  documents.forEach((document, index) => form.set(`report${index}`, new Blob([document.bytes], { type: "image/png" }), document.fileName));
+  const single = documents.length === 1;
+  if (single) {
+    const [document] = documents;
+    form.set("document", new Blob([document.bytes], { type: "image/png" }), document.fileName);
+    if (document.caption) form.set("caption", document.caption);
+  } else {
+    form.set("media", JSON.stringify(documents.map((document, index) => ({
+      type: "document", media: `attach://report${index}`, caption: document.caption, disable_content_type_detection: true
+    }))));
+    documents.forEach((document, index) => form.set(`report${index}`, new Blob([document.bytes], { type: "image/png" }), document.fileName));
+  }
   let response: Response;
   try {
-    response = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMediaGroup`, {
+    response = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${single ? "sendDocument" : "sendMediaGroup"}`, {
       method: "POST", body: form, signal: AbortSignal.timeout(30_000)
     });
   } catch { throw new TelegramDeliveryError("Telegram did not confirm delivery. Check the chat before resending.", true); }
   let envelope: TelegramApiEnvelope | null = null;
   try { envelope = telegramApiEnvelope(await readBoundedResponseJson(response)); } catch { /* An unreadable result may already have delivered. */ }
   if (envelope?.ok === false) throw new TelegramDeliveryError("Telegram rejected the images. Check that this recipient has started the bot.", false);
-  if (!response.ok || !envelope?.ok || !Array.isArray(envelope.result) || envelope.result.length !== documents.length) {
-    throw new TelegramDeliveryError("Telegram did not confirm both images. Check the chat before resending.", true);
+  const receipts = single ? [envelope?.result] : envelope?.result;
+  if (!response.ok || !envelope?.ok || !Array.isArray(receipts) || receipts.length !== documents.length ||
+      !receipts.every(receipt => isRecord(receipt) && Number.isSafeInteger(receipt.message_id))) {
+    throw new TelegramDeliveryError("Telegram did not confirm delivery. Check the chat before resending.", true);
   }
 }
 

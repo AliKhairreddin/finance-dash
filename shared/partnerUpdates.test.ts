@@ -9,11 +9,14 @@ const dashboard = { asOf: "2026-09-09T12:00:00Z", invoices: [invoice], paymentAl
 
 test("both share triggers use the latest saved position, preserving edits, with current invoices", () => {
   const edited = { ...snapshot("2026-09-09", "2026-09-09T11:00:00Z"), notes: "Reviewed", cashAccounts: [{ id: "bank", name: "Cash", amount: 123, currency: "USD" }] };
-  const report = buildPartnerReportData({ ...dashboard, cashFlowSnapshots: [snapshot("2026-09-09", "2026-09-09T10:00:00Z"), edited, snapshot("2026-09-08")] });
+  const report = buildPartnerReportData({ ...dashboard, cashFlowSnapshots: [snapshot("2026-09-09", "2026-09-09T10:00:00Z"), edited, snapshot("2026-09-08")] }, "cash-flow");
   assert.equal(report.cashFlow, edited);
   assert.equal(report.capturedAt, dashboard.asOf);
-  assert.equal(report.invoices[0].amount, 100);
-  assert.throws(() => buildPartnerReportData({ ...dashboard, cashFlowSnapshots: [] }), /Save a cash-flow snapshot/);
+  assert.deepEqual(report.invoices, []);
+  const invoices = buildPartnerReportData({ ...dashboard, cashFlowSnapshots: [] }, "open-invoices");
+  assert.equal(invoices.invoices[0].amount, 100);
+  assert.equal(invoices.cashFlow, undefined);
+  assert.throws(() => buildPartnerReportData({ ...dashboard, cashFlowSnapshots: [] }, "cash-flow"), /Save a cash-flow snapshot/);
 });
 
 test("open-invoice images retain drafts, manual receivables and remaining payments, excluding settled invoices and bills", () => {

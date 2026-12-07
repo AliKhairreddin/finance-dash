@@ -27,7 +27,8 @@ export async function renderPartnerReport(env: WorkerEnv, data: PartnerReportDat
   if (!response.ok || !response.headers.get("content-type")?.includes("image/png")) throw new Error("Partner report image could not render.");
   const bytes = await boundedBytes(response.body, 10 * 1024 * 1024);
   if (bytes[0] !== 137 || bytes[1] !== 80 || bytes[2] !== 78 || bytes[3] !== 71) throw new Error("Partner report renderer did not return a PNG.");
-  const date = kind === "cash-flow" ? data.cashFlow.asOfDate : data.capturedAt.slice(0, 10);
+  const date = kind === "cash-flow" ? data.cashFlow?.asOfDate : data.capturedAt.slice(0, 10);
+  if (!date) throw new Error("Missing report date.");
   return { bytes: bytes.buffer, contentType: "image/png", fileName: `${kind}-${date}.png`,
     caption: `${kind === "cash-flow" ? "Cash flow" : "Open invoices"} · ${date}\nPartner update · ${data.capturedAt}` };
 }

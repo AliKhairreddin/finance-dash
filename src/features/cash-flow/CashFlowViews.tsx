@@ -513,7 +513,7 @@ export function CashFlowPositionView({
             <Button className="icon-text-button" type="button" disabled={saving || fundingLoading} onClick={() => { void loadFunding(); dirtySections.current.clear(); setSelectedSnapshotId("live"); setDraft(liveCashFlowDraft(dashboard, funding)); }}><RefreshCw size={15} /> Use live values</Button>
             <Button className="icon-text-button" type="button" title="Download portrait PNG" disabled={exporting || !draft.asOfDate || Boolean(providerIssue) || sectionDefinitions.some(section => draft[section.key].some(invalidCashFlowLine))} onClick={() => void exportPng()}>{exporting ? <Loader2 className="spin" size={15} /> : <Download size={15} />} Export PNG</Button>
           </ResponsiveToolbarGroup>
-          {canShareUpdates && <SharePartnerUpdate />}
+          {canShareUpdates && <SharePartnerUpdate reportKind="cash-flow" />}
           <Button className="primary-button" type="button" disabled={saving || !draft.asOfDate || Boolean(providerIssue) || sectionDefinitions.some(section => draft[section.key].some(invalidCashFlowLine))} onClick={() => void save()}>{saving ? <Loader2 className="spin" size={15} /> : <Save size={15} />} Save all</Button>
         </div>
       </section>
@@ -745,7 +745,7 @@ function LegacyOpenInvoicesView({
             <Button className="icon-text-button" type="button" onClick={() => { setTrackerCreate("open"); setReceivablesView("tracker"); }}><Plus size={15} /> Add receivable</Button>
             <Button className="primary-button" type="button" onClick={() => setDialogKind("commission")}><Plus size={15} /> Add Sanjin commission</Button>
           </ResponsiveToolbarGroup>
-          {canShareUpdates && <SharePartnerUpdate />}
+          {canShareUpdates && <SharePartnerUpdate reportKind="open-invoices" />}
         </div>
       </header>
       <section className="cash-flow-open-summary">

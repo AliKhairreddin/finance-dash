@@ -1,11 +1,11 @@
-import { canSharePartnerUpdates, partnerUpdateRecipients, type PartnerUpdateStatus } from "../shared/partnerUpdates";
+import { canSharePartnerUpdates, partnerUpdateRecipients, type PartnerRecipientName, type PartnerUpdateStatus } from "../shared/partnerUpdates";
 import { normalizeFinanceUsername, parseTelegramAuthUsers, TelegramDeliveryError, type TelegramAuthUser, type TelegramCommandDocument } from "./telegram";
 
-export function partnerRecipients(env: Pick<WorkerEnv, "TELEGRAM_AUTH_USERS_JSON">): TelegramAuthUser[] {
+export function partnerRecipients(env: Pick<WorkerEnv, "TELEGRAM_AUTH_USERS_JSON">, names: readonly PartnerRecipientName[] = partnerUpdateRecipients): TelegramAuthUser[] {
   const users = parseTelegramAuthUsers(env.TELEGRAM_AUTH_USERS_JSON);
   if (!users) throw new Error("Telegram recipients are not configured.");
   const aliases: Record<string, string[]> = { Sani: ["sani", "sanjin"], Ben: ["ben", "beno"] };
-  return partnerUpdateRecipients.map(name => {
+  return names.map(name => {
     const matches = users.filter(user => (aliases[name] ?? [normalizeFinanceUsername(name)]).includes(user.normalizedUsername));
     if (matches.length !== 1) throw new Error(`Configure exactly one Telegram account for ${name} before sharing.`);
     return { ...matches[0], username: name };

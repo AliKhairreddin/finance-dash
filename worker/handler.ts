@@ -34,7 +34,7 @@ import type { SetMediaPaymentMethodsPayload } from "../shared/mediaPaymentMethod
 import { handleAmexStatementApi } from "./amexStatements";
 import { fetchZohoWiseActivity, rejectZohoWiseCsvOverlap, zohoWiseStartDate } from "../shared/zohoWise";
 import { pendingInvoices } from "../shared/pendingInvoices";
-import { buildPartnerReportData, canSharePartnerUpdates } from "../shared/partnerUpdates";
+import { buildPartnerReportData, canSharePartnerUpdates, validPartnerRecipients, type PartnerReportKind } from "../shared/partnerUpdates";
 import { partnerRecipients, partnerSender } from "./partnerUpdateDelivery";
 import { fetchSlashCashbackActivity, fetchSlashDailyCardActivity, fetchSlashRejectedCardActivity } from "../shared/slashApi";
 import { buildTelegramSlashReport } from "./telegramSlashReport";
@@ -7392,13 +7392,13 @@ function analyticsCategoryCompaniesOptions(url: URL): {
   };
 }
 
-async function getPartnerReportData(env: Env) {
+async function getPartnerReportData(env: Env, kind: PartnerReportKind) {
   const state = await loadPersisted(env);
   return buildPartnerReportData({
     asOf: new Date().toISOString(), cashFlowSnapshots: state.cashFlowSnapshots, fxRates: state.fxRates,
     invoices: assignMeritStyleDraftNumbers(state.invoices), paymentAllocations: state.paymentAllocations,
     providers: state.providers, receivables: state.manualReceivables
-  });
+  }, kind);
 }
 
 async function handleApi(
@@ -7427,11 +7427,19 @@ async function handleApi(
       }
       if (request.method !== "POST") throw new ApiError(405, "Method not allowed.");
       if (request.headers.get("Origin") !== url.origin) throw new ApiError(403, "Open partner sharing from this website.");
+
+      let input: unknown;
+      try { input = JSON.parse(new TextDecoder().decode(await boundedBytes(request.body, 1024))); }
+      catch { throw new ApiError(400, "Choose and confirm the recipients before sending."); }
+      if (!isRecord(input) || input.confirmed !== true) throw new ApiError(400, "Confirm the recipients before sending.");
       if (match[2]) return json(await job.retry(session.username), { status: 202 });
       const existing = await job.status();
       if (existing) return json(existing);
-      partnerRecipients(env);
-      return json(await job.start(match[1], session.username, await getPartnerReportData(env)), { status: 202 });
+      if (!validPartnerRecipients(input.recipients) || (input.reportKind !== "cash-flow" && input.reportKind !== "open-invoices")) {
+        throw new ApiError(400, "Choose and confirm the recipients before sending.");
+      }
+      partnerRecipients(env, input.recipients);
+      return json(await job.start(match[1], session.username, await getPartnerReportData(env, input.reportKind), input.recipients, input.reportKind), { status: 202 });
     }
     const redTrackResponse = await handleRedTrackApi(request, env);
     if (redTrackResponse) return redTrackResponse;
@@ -9198,12 +9206,9 @@ export async function handleTelegramCommand(
       }
       if (command === "amex") return "📥 Import Amex statements\n\nSend an Amex PDF or CSV here. Currency defaults to EUR; CSV dates are detected automatically, including Dutch Account Activity exports. For CSVs or unclear filenames, add a caption: /amex EUR 1234 (primary card’s last four digits). Use the same primary card on every upload. Add mdy or dmy to choose date order explicitly.\n\nClear statements import automatically; unclear PDF details are held for review in Banks → Amex. Originals are saved, existing classifications are kept, and duplicate rows are skipped.\n\n" + new URL("/?page=banks&bankView=amex&amexImport=open", env.PUBLIC_APP_URL);
       if (command === "share_updates") {
-        if (args) throw new ApiError(400, "Use /share_updates to send cash flow and open invoices to Amin, Sani, Ben, Ali, and Ali M.");
+        if (args) throw new ApiError(400, "Use /share_updates to choose recipients.");
         partnerSender(env, user.username);
-        partnerRecipients(env);
-        const id = crypto.randomUUID();
-        await env.PARTNER_UPDATES.getByName(id).start(id, user.username, await getPartnerReportData(env));
-        return `Preparing cash-flow and open-invoice PNGs for Amin, Sani, Ben, Ali, and Ali M. I’ll send you the delivery results.\n\n${new URL(`/?page=cash-flow&partnerUpdate=${id}`, env.PUBLIC_APP_URL)}`;
+        return `Choose a report, then select recipients and confirm in Finance Dash.\n\nCash flow: ${new URL("/?page=cash-flow&partnerShare=select", env.PUBLIC_APP_URL)}\n\nOpen invoices: ${new URL("/?page=cash-flow-invoices&partnerShare=select", env.PUBLIC_APP_URL)}`;
       }
       if (definition.input === "required" && !args) return telegramMissingInput(definition);
       return telegramBoundedText(await telegramActionCommand(env, command, args));
@@ -9363,6 +9368,18 @@ export default {
       if (Number(request.headers.get("Content-Length")) > 1024 * 1024) return json({ message: "Update too large" }, { status: 413 });
       try { const value = JSON.parse(new TextDecoder().decode(await boundedBytes(request.body, 1024 * 1024))); if (await handleTopUpTelegram(value, env)) return json({ ok: true }); const update = telegramUpdate(value); if (update.message) await env.TELEGRAM_INBOX.getByName(`chat:${update.message.chatId}`).receive(value); return json({ ok: true }); }
       catch { return json({ message: "Update could not be accepted" }, { status: 503 }); }
+    }
+    const testCorrection = new URL(request.url).pathname.match(/^\/api\/internal\/partner-updates\/([a-f0-9-]{36})\/test-correction$/);
+    if (testCorrection) {
+      if (!env.CONVEX_SERVICE_TOKEN || !await secureHeaderMatches(request.headers.get("Authorization"), `Bearer ${env.CONVEX_SERVICE_TOKEN}`)) return json({ message: "Unauthorized" }, { status: 401 });
+      const job = env.PARTNER_UPDATES.getByName(testCorrection[1]);
+      if (request.method === "GET") return json(await job.status());
+      if (request.method !== "POST") return json({ message: "Method not allowed" }, { status: 405 });
+      try {
+        const input: unknown = JSON.parse(new TextDecoder().decode(await boundedBytes(request.body, 1024)));
+        if (!isRecord(input) || !validPartnerRecipients(input.recipients)) return json({ message: "Confirm the original recipients." }, { status: 400 });
+        return json({ receipts: await job.correctTestUpdate(input.recipients) });
+      } catch { return json({ message: "Check the original delivery and correction receipts." }, { status: 409 }); }
     }
     if (new URL(request.url).pathname === "/api/internal/telegram") {
       if (!env.CONVEX_SERVICE_TOKEN || !await secureHeaderMatches(request.headers.get("Authorization"), `Bearer ${env.CONVEX_SERVICE_TOKEN}`)) return json({ message: "Unauthorized" }, { status: 401 });
