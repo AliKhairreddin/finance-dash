@@ -2,7 +2,7 @@ export const dashboardPageLabels = {
   overview: "Overview", preview: "Preview", owner: "Partner dashboard", "amin-preview": "Preview Amin’s dashboard",
   management: "Management", "media-spend": "Media spend", redtrack: "RedTrack",
   "media-funding": "Provider funds", banks: "Banks", analytics: "Analytics",
-  distribution: "Distribution", "cash-flow": "Cash flow", "cash-flow-invoices": "Open invoices",
+  distribution: "Distribution", "cash-flow": "Cash flow", "cash-flow-invoices": "Open invoices", "cash-flow-received": "Received Cash Flow reports",
   revenue: "Revenue", invoices: "Invoices", expenses: "Expenses", documents: "Documents",
   "top-ups": "Top-up requests", contracts: "Contracts", providers: "Companies", settings: "Settings",
   "activity-log": "Activity Log"
@@ -27,7 +27,7 @@ const pageSections: Partial<Record<DashboardPage, Readonly<Record<string, string
   banks: { wise: "Wise", revolut: "Revolut", slash: "Slash", amex: "Amex", mercury: "Mercury", flex: "Flex", kraken: "Kraken", trust: "Trust", holdings: "Holdings" },
   "media-spend": { accounts: "Cognitive accounts", businessManagers: "Cognitive business managers", providers: "Cognitive providers", wagner: "Wagner" },
   management: { summary: "Summary", performance: "Performance", ledger: "Ledger", ownership: "Ownership", breakdown: "Breakdown" },
-  owner: { results: "Monthly results", transactions: "Transactions", "sign-off": "Sign-off" }
+  owner: { "cash-flow": "Cash Flow", results: "Monthly results", transactions: "Transactions", "sign-off": "Sign-off" }
 };
 export function activitySectionLabel(page: DashboardPage, section: unknown) {
   const sections = pageSections[page];

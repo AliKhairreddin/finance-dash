@@ -235,6 +235,7 @@ import { InvoicesView as IncomeInvoicesView, RevenueView as IncomeRevenueView } 
 import { ExpenseEditorDialog, ExpensesView } from "@/features/expenses/ExpensesView";
 import { ReviewTable } from "@/features/owner-review/ReviewDetails";
 import { PartnerBalances } from "@/features/owner-review/PartnerBalances";
+import { ReceivedCashFlow } from "@/features/owner-review/ReceivedCashFlow";
 import { OwnerDashboard } from "@/features/owner-review/OwnerDashboard";
 import { ManagementReportView } from "@/features/management-report/ManagementReportView";
 import { dashboardHomePage, dashboardPageAllowed } from "../shared/dashboardAccess";
@@ -2217,9 +2218,11 @@ function App() {
         isSyncing={isSyncing}
       />
   );
-  if (session && (activeTab === "preview" || activeTab === "activity-log")) {
+  if (session && (activeTab === "preview" || activeTab === "activity-log" || activeTab === "cash-flow-received")) {
     return <main className="app-shell">{sidebar}<div className="main-column"><div className="route-stage" key={activeTab}>
-      {activeTab === "preview" ? <PreviewPage /> : <ActivityLog apiBase={apiBase} />}
+      {activeTab === "preview" && <PreviewPage />}
+      {activeTab === "activity-log" && <ActivityLog apiBase={apiBase} />}
+      {activeTab === "cash-flow-received" && <ReceivedCashFlow apiBase={apiBase} />}
     </div></div></main>;
   }
 
@@ -3179,6 +3182,7 @@ function Sidebar({
   ];
   const cashFlowItems: SidebarItem[] = [
     { id: "cash-flow", label: "Position", icon: <WalletCards size={17} /> },
+    { id: "cash-flow-received", label: "Received reports", icon: <FileText size={17} /> },
     { id: "cash-flow-invoices", label: "Open invoices", icon: <FileText size={17} /> },
     { id: "media-funding", label: "Provider funds", icon: <CircleDollarSign size={17} /> }
   ];

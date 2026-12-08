@@ -18,6 +18,7 @@ import { fetchAppShell, isPublicTopUpPath } from "./appShell";
 import { receiveStatementEmail } from "./statements";
 import { handlePublicTopUps, handleTopUpApi, handleTopUpTelegram, refreshTopUpButtons, sendTopUpNotification, testWagnerNotice, topUpSetup, WagnerNoticeError } from "./topUps";
 import { prepareTopUpDraft } from "./topUpDrafts";
+import { handleReceivedCashFlow } from "./receivedCashFlow";
 import { handleOwnerReview, sendOwnerReviewAdminNotice, sendOwnerReviewEmail, sendOwnerReviewTest } from "./ownerReview";
 import { ownerReviewAccess, topUpReviewerCanAccess } from "../shared/dashboardAccess";
 import { replaceMeritInvoice, replacementRequest } from "./meritReplacement";
@@ -9237,6 +9238,7 @@ export async function handleTelegramCommand(
 async function handleDashboardRequest(request: Request, env: Env, session: DashboardSession, executionContext?: ExecutionContext) {
   const url = new URL(request.url);
   if (session.role === "owner" && !ownerReviewAccess(request)) return json({ message: "Owner dashboard access only" }, { status: 403 });
+  if (url.pathname === "/api/monthly-review/cash-flow") return handleReceivedCashFlow(request, env, session);
   if (url.pathname.startsWith("/api/monthly-review/")) return handleOwnerReview(request, env, session);
   if (session.role === "top-up-reviewer" && !topUpReviewerCanAccess(request)) {
     return json({ message: "This account can access Top-up requests and Documents only" }, { status: 403 });

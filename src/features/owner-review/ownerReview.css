@@ -175,6 +175,10 @@ button.owner-drill-card:hover, .owner-drill-card[aria-expanded="true"] { backgro
 .owner-shell .partner-section-nav { margin: 0; }
 .owner-shell .partner-section-nav .segmented-control {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
+@media (max-width: 640px) {
+  .owner-shell .partner-section-nav .segmented-control { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.received-cash-flow .owner-heading label, .received-cash-flow select { max-width: 100%; min-width: 0; }
 .partner-section-nav button { min-height: 44px; white-space: normal; }

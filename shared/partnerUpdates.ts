@@ -17,8 +17,13 @@ export interface PartnerUpdateStatus {
   cashFlowDate?: string;
   reportKind?: PartnerReportKind;
   status: "queued" | "preparing" | "sending" | "complete" | "partial" | "failed";
-  recipients: Array<{ name: string; status: PartnerDeliveryState; error?: string }>;
+  recipients: Array<{ name: string; status: PartnerDeliveryState; sentAt?: string; error?: string }>;
   error?: string;
+}
+export interface ReceivedCashFlowReport {
+  id: string;
+  reportDate: string;
+  sentAt: string;
 }
 export interface PartnerInvoiceRow {
   name: string;

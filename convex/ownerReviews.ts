@@ -42,6 +42,32 @@ export const list = query({
   }
 });
 
+export const recordCashFlowDeliveries = mutation({
+  args: { ...service, jobId: v.string(), reportDate: v.string(), deliveries: v.array(v.object({ chatId: v.string(), sentAt: v.string() })) },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    authorize(args.serviceToken);
+    for (const { chatId, sentAt } of args.deliveries) {
+      const existing = await ctx.db.query("receivedCashFlowReports").withIndex("by_chatId_jobId",
+        q => q.eq("chatId", chatId).eq("jobId", args.jobId)).unique();
+      if (!existing) await ctx.db.insert("receivedCashFlowReports", { chatId, sentAt, jobId: args.jobId, reportDate: args.reportDate });
+    }
+    return null;
+  }
+});
+
+export const receivedCashFlow = query({
+  args: { ...service, ...pageArgs, chatId: v.string() },
+  returns: v.object({ rows: v.array(v.object({ id: v.string(), reportDate: v.string(), sentAt: v.string() })), next: v.union(v.string(), v.null()) }),
+  handler: async (ctx, args) => {
+    authorize(args.serviceToken);
+    const result = await ctx.db.query("receivedCashFlowReports").withIndex("by_chatId_sentAt",
+      q => q.eq("chatId", args.chatId)).order("desc").paginate({ cursor: args.cursor, numItems: 40 });
+    return { rows: result.page.map(({ jobId: id, reportDate, sentAt }) => ({ id, reportDate, sentAt })),
+      next: result.isDone ? null : result.continueCursor };
+  }
+});
+
 export const contacts = query({
   args: service, returns: v.union(addresses, v.null()), handler: async (ctx, args) => {
     authorize(args.serviceToken);

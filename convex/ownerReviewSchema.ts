@@ -10,6 +10,10 @@ export const mailReceipt = v.object({ messageId: v.string(), cc: v.array(v.strin
 export const noticeAdmin = v.union(v.literal("Ali"), v.literal("Ali M"));
 
 export const ownerReviewTables = {
+  receivedCashFlowReports: defineTable({
+    chatId: v.string(), jobId: v.string(), reportDate: v.string(), sentAt: v.string()
+  }).index("by_chatId_jobId", ["chatId", "jobId"])
+    .index("by_chatId_sentAt", ["chatId", "sentAt"]),
   ownerReviewContacts: defineTable({ addresses }),
   ownerReviewAdminNotices: defineTable({
     reviewId: v.id("ownerReviews"), owner, emailAttempt: v.number(), admin: noticeAdmin,

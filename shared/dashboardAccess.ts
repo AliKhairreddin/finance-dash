@@ -19,7 +19,7 @@ export function canAccessPreviews(role: DashboardAccessRole, username: string | 
 }
 
 export function dashboardPageAllowed(role: DashboardAccessRole, page: string, username?: string): boolean {
-  if (page === "activity-log") return role === "administrator" && isAliAdministratorName(username);
+  if (page === "cash-flow-received" || page === "activity-log") return role === "administrator" && isAliAdministratorName(username);
   if (page === "preview" || page === "amin-preview") return canAccessPreviews(role, username);
   if (page === "owner" || role === "owner") return role === "owner" && (page === "owner" || page === "distribution");
   if (role === "top-up-reviewer") return page === "top-ups" || page === "documents";
@@ -105,6 +105,6 @@ export function financeReviewAccess(request: Request): boolean {
 
 export function ownerReviewAccess(request: Request): boolean {
   const path = new URL(request.url).pathname;
-  if (request.method === "GET") return ["/api/session", "/api/monthly-review/partner-balances", "/api/monthly-review/bank-balances", "/api/monthly-review/imported", "/api/monthly-review/list", "/api/monthly-review/report", "/api/monthly-review/transactions"].includes(path);
+  if (request.method === "GET") return ["/api/session", "/api/monthly-review/cash-flow", "/api/monthly-review/partner-balances", "/api/monthly-review/bank-balances", "/api/monthly-review/imported", "/api/monthly-review/list", "/api/monthly-review/report", "/api/monthly-review/transactions"].includes(path);
   return request.method === "POST" && path === "/api/monthly-review/decision";
 }

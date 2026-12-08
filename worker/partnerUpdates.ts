@@ -1,3 +1,5 @@
+import { ConvexHttpClient } from "convex/browser";
+import { api } from "../convex/_generated/api";
 import { DurableObject } from "cloudflare:workers";
 import { partnerUpdateReportKinds, partnerUpdateSummary, validPartnerRecipients, type PartnerRecipientName, type PartnerReportKind, type PartnerReportData, type PartnerUpdateStatus } from "../shared/partnerUpdates";
 import { deliverPartnerImages, partnerRecipients, partnerSender } from "./partnerUpdateDelivery";
@@ -63,6 +65,13 @@ export class PartnerUpdates extends DurableObject<WorkerEnv> {
   async status(): Promise<PartnerUpdateStatus | null> {
     return (await this.ctx.storage.get<UpdateJob>("job"))?.status ?? null;
   }
+  async receivedCashFlowImage(chatId: string): Promise<ArrayBuffer | null> {
+    const job = await this.ctx.storage.get<UpdateJob>("job");
+    if (job?.status.reportKind !== "cash-flow" || !job.images[0]) return null;
+    const recipient = job.recipients.find(user => user.chatId === chatId);
+    if (!recipient || !job.status.recipients.some(row => row.name === recipient.username && row.status === "sent")) return null;
+    return this.readBytes("image:0", job.images[0].chunks);
+  }
   async correctTestUpdate(expected: PartnerRecipientName[]) {
     return this.serialize(async () => {
       const job = await this.ctx.storage.get<UpdateJob>("job");
@@ -115,7 +124,8 @@ export class PartnerUpdates extends DurableObject<WorkerEnv> {
   }
   private async process(): Promise<void> {
     const job = await this.ctx.storage.get<UpdateJob>("job");
-    if (!job || ["complete", "partial", "failed"].includes(job.status.status)) return;
+    if (!job || job.status.status === "failed") return;
+    if (job.status.status === "complete" || job.status.status === "partial") return this.finishDelivery(job);
     await this.ctx.storage.setAlarm(Date.now() + 240_000);
     const reports = job.status.reportKind ? [job.status.reportKind] : partnerUpdateReportKinds;
     if (job.images.length < reports.length) {
@@ -146,7 +156,28 @@ export class PartnerUpdates extends DurableObject<WorkerEnv> {
     await deliverPartnerImages(job.status, job.recipients, images,
       async status => { job.status = status; await this.ctx.storage.put("job", job); },
       (chatId, reports) => sendTelegramReportImages(this.env, chatId, reports));
+    await this.finishDelivery(job);
+  }
+  private async finishDelivery(job: UpdateJob) {
     await this.notify(job);
+    if (job.status.reportKind === "cash-flow" && job.status.cashFlowDate) {
+      const deliveries = job.recipients.flatMap(user => {
+        const receipt = job.status.recipients.find(row => row.name === user.username && row.status === "sent");
+        return receipt?.sentAt ? [{ chatId: user.chatId, sentAt: receipt.sentAt }] : [];
+      });
+      if (deliveries.length) {
+        try {
+          await new ConvexHttpClient(this.env.CONVEX_URL).mutation(api.ownerReviews.recordCashFlowDeliveries, {
+            serviceToken: this.env.CONVEX_SERVICE_TOKEN, jobId: job.status.id, reportDate: job.status.cashFlowDate, deliveries
+          });
+        } catch {
+          // The Telegram receipts are durable. Retry only the dashboard index.
+          console.error(JSON.stringify({ event: "partner_cash_flow_index_failed", id: job.status.id }));
+          await this.ctx.storage.setAlarm(Date.now() + 60_000);
+          return;
+        }
+      }
+    }
     await this.ctx.storage.deleteAlarm();
   }
   private async notify(job: UpdateJob) {

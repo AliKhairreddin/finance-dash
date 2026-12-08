@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import test from "node:test";
 import { ConvexHttpClient } from "convex/browser";
-import { getFunctionName } from "convex/server";
+import { convexTest } from "convex-test";
+import schema from "../convex/schema";
+import { api } from "../convex/_generated/api";
+import { getFunctionName, type FunctionArgs } from "convex/server";
 import worker, { handleTelegramCommand } from "./handler";
 import { createAuthSessionToken } from "./auth";
 import type { PartnerReportData, PartnerUpdateStatus } from "../shared/partnerUpdates";
@@ -44,7 +47,22 @@ test("durable job freezes reports once, deduplicates starts, and retries only re
     sent.push(chat);
     return Response.json({ ok: true, result: { message_id: 1 } });
   });
-  const env = { ...baseEnv,
+  const token = "isolated-cash-flow-test";
+  process.env.CONVEX_SERVICE_TOKEN = token;
+  const db = convexTest(schema, {
+    "../convex/_generated/server.ts": () => import("../convex/_generated/server"),
+    "../convex/ownerReviews.ts": () => import("../convex/ownerReviews")
+  });
+  let indexAvailable = false;
+  t.mock.method(ConvexHttpClient.prototype, "mutation", async (fn: typeof api.ownerReviews.recordCashFlowDeliveries, args: FunctionArgs<typeof fn>) => {
+    assert.equal(getFunctionName(fn), "ownerReviews:recordCashFlowDeliveries");
+    if (!indexAvailable) throw new Error("Index temporarily unavailable");
+    return db.mutation(fn, args);
+  });
+  t.mock.method(ConvexHttpClient.prototype, "query", (fn: typeof api.ownerReviews.receivedCashFlow, args: FunctionArgs<typeof fn>) => db.query(fn, args));
+  const env = { ...baseEnv, TELEGRAM_AUTH_USERS_JSON: JSON.stringify({ ...users, Sani: undefined, Sanjin: "2" }),
+    CONVEX_URL: "https://fixture.convex.cloud", CONVEX_SERVICE_TOKEN: token,
+    PARTNER_UPDATES: { getByName: (jobId: string) => { assert.equal(jobId, id); return job; } },
     ASSETS: { fetch: async (request: Request) => new Response("/* bundle */", { headers: { "content-type": request.url.endsWith("js") ? "application/javascript" : "text/css" } }) },
     BROWSER: { quickAction: async () => { renders++; return new Response(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), { headers: { "content-type": "image/png" } }); } }
   } as unknown as WorkerEnv;
@@ -55,7 +73,33 @@ test("durable job freezes reports once, deduplicates starts, and retries only re
   assert.equal(renders, 1);
   assert.deepEqual(sent, ["5"]);
   assert.equal((await job.status())?.status, "partial");
+  assert.ok(alarm, "A failed index write must keep an alarm");
+  indexAvailable = true;
+  await job.alarm();
+  assert.deepEqual(sent, ["5"]);
   assert.equal(alarm, null);
+
+  const route = "/api/monthly-review/cash-flow";
+  const fetchAs = async (username: string, query = "") => worker.fetch(await request(route + query, username), env);
+  const list = async (username: string, query = "") => {
+    const response = await fetchAs(username, query);
+    assert.equal(response.status, 200);
+    return (await response.json() as { rows: Array<{ id: string; sentAt: string; reportDate: string }> }).rows;
+  };
+  const received = await list("ali m");
+  assert.deepEqual(received.map(r => [r.id, r.reportDate]), [[id, "2026-09-09"]]);
+  assert.ok(Number.isFinite(Date.parse(received[0].sentAt)));
+  assert.deepEqual(Object.keys(received[0]).sort(), ["id", "reportDate", "sentAt"]);
+  for (const username of ["amin", "sanjin", "ali"]) {
+    assert.deepEqual(await list(username, "?chatId=5"), []);
+    assert.equal((await fetchAs(username, "?id=" + id + "&chatId=5")).status, 404);
+  }
+  assert.deepEqual(await list("ali m", "?preview=Amin"), []);
+  assert.equal((await fetchAs("ben", "?preview=Amin")).status, 403);
+  const image = await fetchAs("ali m", "?id=" + id);
+  assert.equal(image.headers.get("content-type"), "image/png");
+  assert.match(image.headers.get("cache-control")!, /no-store/);
+  assert.deepEqual(new Uint8Array(await image.arrayBuffer()), new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]));
   rejectSani = false;
   await job.retry("Ali");
   await job.alarm();
@@ -64,6 +108,10 @@ test("durable job freezes reports once, deduplicates starts, and retries only re
   assert.equal((await job.status())?.status, "complete");
   await job.start(id, "Ali", data, ["Ben"], "cash-flow"); await job.alarm();
   assert.equal(sent.length, 2);
+  assert.deepEqual(await list("ali m"), received);
+  assert.deepEqual((await list("sanjin")).map(r => r.id), [id]);
+  assert.equal((await fetchAs("sanjin", "?id=" + id)).status, 200);
+  await assert.rejects(db.query(api.ownerReviews.receivedCashFlow, { serviceToken: "wrong", chatId: "5", cursor: null }), /Unauthorized/);
   await assert.rejects(job.correctTestUpdate(["Ben"]));
   await job.correctTestUpdate(["Ali M", "Sani"]);
   await job.correctTestUpdate(["Ali M", "Sani"]);

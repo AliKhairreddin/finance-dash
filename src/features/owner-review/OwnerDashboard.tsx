@@ -7,17 +7,19 @@ import type { BalanceView } from "../../../shared/partnerBalances";
 import { reportMetricLabels } from "../../../shared/managementReportBreakdown";
 import { ReviewStatus, ReviewTable, Signers } from "./ReviewDetails";
 import { reviewApi, usd, useReviewData } from "./reviewApi";
+import { ReceivedCashFlow } from "./ReceivedCashFlow";
 import { PartnerBalances } from "./PartnerBalances";
 import { OwnerBankCards } from "./OwnerBankCards";
 import { OwnerProfitCards } from "./OwnerProfitCards";
 import "./ownerReview.css";
 
-const dashboardViews = ["balance", "accounts", "results", "transactions", "sign-off"] as const;
+const dashboardViews = ["balance", "accounts", "results", "cash-flow", "transactions", "sign-off"] as const;
 type DashboardView = typeof dashboardViews[number];
 const dashboardSections = [
   { view: "balance", label: "Company owes you" },
   { view: "accounts", label: "Account balances" },
-  { view: "results", label: "Profit and loss" }
+  { view: "results", label: "Profit and loss" },
+  { view: "cash-flow", label: "Cash Flow" }
 ] as const;
 
 type MonthChoice = { id: string; period: string; query: string; review: ReviewSummary | null };
@@ -63,8 +65,9 @@ function OwnerMonthlyDashboard({ apiBase, owner, previewAmin, testReviewId, dist
   }
   const requestedReview = testReviewId || selected;
   const [refresh, setRefresh] = useState(0);
-  const list = useReviewData<ReviewSummary[]>(apiBase, previewAmin ? "list?preview=Amin" : "list", refresh, true);
-  const imported = useReviewData<{ importId: string; periods: string[] }>(apiBase, previewAmin ? "imported?preview=Amin" : "imported", refresh);
+  const showMonthly = distribution || section !== "cash-flow";
+  const list = useReviewData<ReviewSummary[]>(apiBase, !showMonthly ? null : previewAmin ? "list?preview=Amin" : "list", refresh, true);
+  const imported = useReviewData<{ importId: string; periods: string[] }>(apiBase, !showMonthly ? null : previewAmin ? "imported?preview=Amin" : "imported", refresh);
   const current = (list.data ?? []).filter(r => r.current);
   const choices = current.map(publishedMonth);
   if (imported.data) {
@@ -86,7 +89,7 @@ function OwnerMonthlyDashboard({ apiBase, owner, previewAmin, testReviewId, dist
   const error = list.error || imported.error || detail.error;
   const hasCombinedReview = !!detail.data?.review?.combinedBalances?.[owner];
   return <><header className="owner-heading partner-page-heading"><h1>{distribution ? "Distribution" : "Partner dashboard"}</h1>
-      {!distribution && !testReviewId && choices.length > 0 && <label>Report month<select value={choice?.id ?? ""} onChange={e => setSelected(e.target.value)}>
+      {showMonthly && !distribution && !testReviewId && choices.length > 0 && <label>Report month<select value={choice?.id ?? ""} onChange={e => setSelected(e.target.value)}>
         {!choice && <option value="">Choose a month</option>}
         {choice?.review && !choice.review.current && <option value={choice.id}>{monthLabel(choice.period)} · v{choice.review.revision} (superseded)</option>}
         {choices.map(({ id, period, review }) => {
@@ -95,7 +98,7 @@ function OwnerMonthlyDashboard({ apiBase, owner, previewAmin, testReviewId, dist
             : review && needsOwnerReview(review, owner) ? "Needs your review" : review ? reviewStatus(review) : "Pending finance review";
           return <option key={id} value={id}>{monthLabel(period)} · {status}</option>;
         })}</select></label>}</header>
-      {error ? <div role="alert">{error} <Button variant="outline" onClick={() => setRefresh(n => n + 1)}>Retry</Button></div>
+      {showMonthly && (error ? <div role="alert">{error} <Button variant="outline" onClick={() => setRefresh(n => n + 1)}>Retry</Button></div>
         : !list.data || !imported.data ? <p role="status">Loading report months…</p>
         : !choice || !query ? <section className="panel owner-panel"><h2>{requestedReview ? "Report month unavailable" : "No monthly figures available yet"}</h2>
           <p>{testReviewId ? "Reopen the test link for the report you want to review." : selected ? "Choose an available month to continue." : "Monthly figures appear here after finance imports a report."}</p></section>
@@ -104,13 +107,14 @@ function OwnerMonthlyDashboard({ apiBase, owner, previewAmin, testReviewId, dist
           openReview={distribution || view === "sign-off" || testReviewId ? undefined : () => setView("sign-off")}
           drillTo={distribution ? undefined : drillTo} period={choice.period} key={query + testReviewId} apiBase={apiBase} owner={owner} mode={testReviewId ? "test" : previewAmin ? "read-only" : "owner"} report={detail.data.report} review={detail.data.review}
           showLatest={latest ? () => setSelected(latest.id) : undefined}
-          onDecision={() => { if (!distribution) setSelected(choice.id); setRefresh(n => n + 1); }} />}
+          onDecision={() => { if (!distribution) setSelected(choice.id); setRefresh(n => n + 1); }} />)}
       {!distribution && <nav className="owner-nav partner-section-nav" aria-label="Dashboard sections"><div className="segmented-control">
         {dashboardSections.map(({ view: target, label }) => <button key={target} type="button"
           aria-current={section === target ? "page" : undefined} className={section === target ? "active" : ""}
           onClick={() => setView(target)}>{label}</button>)}
       </div></nav>}
       {(distribution || section === "balance") && <PartnerBalances apiBase={apiBase} preview={previewAmin} refresh={refresh} hideReview={hasCombinedReview} />}
+      {!distribution && section === "cash-flow" && <ReceivedCashFlow apiBase={apiBase} preview={previewAmin} />}
       {!distribution && section === "accounts" && <OwnerBankCards apiBase={apiBase} preview={previewAmin} />}
       {!distribution && section === "results" && !error && detail.data && query && <ReportDetails key={query} apiBase={apiBase} query={query}
         report={detail.data.report} transactionsOpen={view === "transactions"} setView={setView}

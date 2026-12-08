@@ -42,6 +42,7 @@ export async function deliverPartnerImages(
     try {
       await send(target.chatId, images);
       recipient.status = "sent";
+      recipient.sentAt = new Date().toISOString();
       delete recipient.error;
     } catch (error) {
       recipient.status = error instanceof TelegramDeliveryError && !error.unconfirmed ? "failed" : "unconfirmed";
