@@ -11,6 +11,9 @@ export type DashboardPage = keyof typeof dashboardPageLabels;
 export const dashboardPages = Object.keys(dashboardPageLabels) as DashboardPage[];
 export const activityDayMs = 86_400_000;
 export const activityRetentionDays = 180;
+export function validActivityDays(value: string): boolean {
+  return /^[1-9]\d{0,2}$/.test(value) && Number(value) <= activityRetentionDays;
+}
 export const activityKindLabels = {
   login: "Signed in", logout: "Signed out", view: "Page visit", action: "Action"
 } as const;

@@ -40,26 +40,47 @@ export const record = mutation({
   }
 });
 
+const reportArgs = { serviceToken: v.string(), viewer: v.string(), fromDay: v.number(), toDay: v.number(), cursor: v.union(v.null(), v.string()) };
+function authorizePeriod(token: string, viewer: string, fromDay: number, toDay: number) {
+  authorize(token);
+  if (!isAliAdministratorName(viewer)) throw new ConvexError("Access denied");
+  if (![fromDay, toDay].every(Number.isSafeInteger) || fromDay > toDay || toDay - fromDay >= activityRetentionDays) {
+    throw new ConvexError("Invalid activity period");
+  }
+}
+
 export const report = query({
-  args: { serviceToken: v.string(), viewer: v.string(), fromDay: v.number(), toDay: v.number(), cursor: v.union(v.null(), v.string()) },
+  args: reportArgs,
   returns: v.object({
     events: v.array(v.object({ ...eventFields, username: v.string(), at: v.number(), id: v.string() })),
-    cursor: v.union(v.null(), v.string()), usage: v.array(v.object({ username: v.string(), minutes: v.number(), lastActiveAt: v.number() }))
+    cursor: v.union(v.null(), v.string())
   }),
   handler: async (ctx, { serviceToken, viewer, fromDay, toDay, cursor }) => {
-    authorize(serviceToken);
-    if (!isAliAdministratorName(viewer)) throw new ConvexError("Access denied");
-    if (![fromDay, toDay].every(Number.isSafeInteger) || fromDay > toDay || toDay - fromDay >= 7) throw new ConvexError("Choose up to seven days");
+    authorizePeriod(serviceToken, viewer, fromDay, toDay);
     const events = await ctx.db.query("dashboardEvents").withIndex("by_creation_time",
       q => q.gte("_creationTime", fromDay * activityDayMs).lt("_creationTime", (toDay + 1) * activityDayMs))
       .order("desc").paginate({ cursor, numItems: 250 });
-    const usage = cursor ? [] : await ctx.db.query("dashboardUsage").withIndex("by_day_username",
-      q => q.gte("day", fromDay).lte("day", toDay)).take(2001);
-    if (usage.length > 2000) throw new ConvexError("Choose a shorter activity period");
     return {
       events: events.page.map(({ _id, _creationTime, username, kind, detail, status }) => ({
         id: _id, at: _creationTime, username, kind, detail, status
-      })), cursor: events.isDone ? null : events.continueCursor, usage: usage.map(({ username, minutes, lastMinute }) => ({ username, minutes, lastActiveAt: lastMinute * 60_000 }))
+      })), cursor: events.isDone ? null : events.continueCursor
+    };
+  }
+});
+
+export const usagePage = query({
+  args: reportArgs,
+  returns: v.object({
+    usage: v.array(v.object({ username: v.string(), minutes: v.number(), lastActiveAt: v.number() })),
+    cursor: v.union(v.null(), v.string())
+  }),
+  handler: async (ctx, { serviceToken, viewer, fromDay, toDay, cursor }) => {
+    authorizePeriod(serviceToken, viewer, fromDay, toDay);
+    const usage = await ctx.db.query("dashboardUsage").withIndex("by_day_username",
+      q => q.gte("day", fromDay).lte("day", toDay)).paginate({ cursor, numItems: 1000 });
+    return {
+      usage: usage.page.map(({ username, minutes, lastMinute }) => ({ username, minutes, lastActiveAt: lastMinute * 60_000 })),
+      cursor: usage.isDone ? null : usage.continueCursor
     };
   }
 });

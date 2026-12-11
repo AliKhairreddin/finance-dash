@@ -4,12 +4,12 @@ import { Button } from "@/components/ui/button";
 import { FilterPopover } from "@/components/ui/filter-toolbar";
 import "./activityLog.css";
 import { InfoPopover } from "@/components/ui/finance-visuals";
-import { CalendarDatePicker } from "@/components/ui/calendar-period-picker";
+import { CalendarPeriodPicker, calendarDateRangeLabel, type CalendarDateRange } from "@/components/ui/calendar-period-picker";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { SortableTableHead, compareTableValues, type TableSortDirection } from "@/components/ui/sortable-table-head";
 import { isIsoDate, useUrlState } from "@/lib/url-state";
 import {
-  activityDayMs, activityKindLabels, activityRetentionDays, type ActivityReportPage, type DashboardEvent
+  activityDayMs, activityKindLabels, activityRetentionDays, validActivityDays, type ActivityReportPage, type DashboardEvent
 } from "../../../shared/dashboardActivity";
 
 // The first production Worker with dashboard activity tracking went live at this instant.
@@ -45,8 +45,9 @@ async function loadPeriod(url: string, signal: AbortSignal) {
 
 export function ActivityLog({ apiBase }: { apiBase: string }) {
   const today = utcDate(Date.now());
-  const [end, setEnd] = useUrlState("activityEnd", today, { isValid: isIsoDate });
-  const [days, setDays] = useUrlState("activityDays", "7", { allowedValues: ["1", "7"] });
+  const [selectedEnd, setEnd] = useUrlState("activityEnd", "", { isValid: isIsoDate });
+  const end = selectedEnd || today;
+  const [days, setDays] = useUrlState("activityDays", "7", { isValid: validActivityDays });
   const [user, setUser] = useUrlState("activityUser", "");
   const [sort, setSort] = useUrlState<SortKey>("activitySort", "at", { allowedValues: keys });
   const [direction, setDirection] = useUrlState<TableSortDirection>("activityOrder", "desc", { allowedValues: ["asc", "desc"] });
@@ -75,19 +76,23 @@ export function ActivityLog({ apiBase }: { apiBase: string }) {
   const lastActive = data?.usage.reduce((latest, u) => !user || u.username === user ? Math.max(latest, u.lastActiveAt) : latest, 0);
   const pageSize = 50, pageCount = Math.ceil(rows.length / pageSize), current = Math.min(page, Math.max(0, pageCount - 1));
   const users = data?.users ?? [];
-  const minDate = utcDate(Date.parse(today) - (activityRetentionDays - Number(days)) * activityDayMs);
+  const minDate = utcDate(Date.parse(today) - (activityRetentionDays - 1) * activityDayMs);
+  const start = utcDate(Date.parse(end) - (Number(days) - 1) * activityDayMs);
+  const range = { fromDate: start, toDate: end };
+  function applyRange({ fromDate, toDate }: CalendarDateRange) {
+    setEnd(toDate);
+    setDays(String((Date.parse(toDate) - Date.parse(fromDate)) / activityDayMs + 1));
+    setPage(0);
+  }
 
   const periodEndExclusive = Date.parse(end) + activityDayMs;
   const beforeTracking = periodEndExclusive <= trackingStarted;
-  const includesTrackingStart = !beforeTracking && periodEndExclusive - Number(days) * activityDayMs < trackingStarted;
+  const includesTrackingStart = !beforeTracking && Date.parse(start) < trackingStarted;
 
   const filters = <>
     <NativeSelect aria-label="Activity user" value={user} onValueChange={value => { setUser(value); setPage(0); }}>
       <NativeSelectOption value="">All users</NativeSelectOption>
       {[...new Set(user ? [...users, user] : users)].map(name => <NativeSelectOption key={name} value={name}>{name}</NativeSelectOption>)}
-    </NativeSelect>
-    <NativeSelect aria-label="Activity period" value={days} onValueChange={value => { setDays(value === "1" ? "1" : "7"); setPage(0); }}>
-      <NativeSelectOption value="7">7 days ending</NativeSelectOption><NativeSelectOption value="1">Single day</NativeSelectOption>
     </NativeSelect>
   </>;
 
@@ -104,12 +109,16 @@ export function ActivityLog({ apiBase }: { apiBase: string }) {
       <div className="activity-header-actions">
         <div className="activity-inline-filters">{filters}</div>
         <div className="activity-compact-filters">
-          <FilterPopover label="Activity filters" iconOnly activeCount={Number(!!user) + Number(days !== "7")}>
+          <FilterPopover label="Activity filters" iconOnly activeCount={Number(!!user)}>
             {filters}
           </FilterPopover>
         </div>
-        <CalendarDatePicker ariaLabel="Period ending (UTC)" min={minDate} max={today} value={end}
-          onChange={value => { setEnd(value); setPage(0); }} />
+        <CalendarPeriodPicker ariaLabel="Activity date range (UTC)" min={minDate} max={today} dateRange={range}
+          triggerLabel={calendarDateRangeLabel(range)} onApply={applyRange}
+          presetAriaLabel="Activity period presets" presetOptions={[{ value: "1", label: "Single day" }, { value: "7", label: "7 days ending", minEndDate: utcDate(Date.parse(minDate) + 6 * activityDayMs) }]}
+          onSelectPreset={(length, toDate) => applyRange({
+            fromDate: utcDate(Date.parse(toDate) - (Number(length) - 1) * activityDayMs), toDate
+          })} />
         <Button className="icon-button" aria-label="Refresh activity log" disabled={loading} onClick={() => setRevision(v => v + 1)}><RefreshCw size={15} className={loading ? "spin" : ""} /></Button>
       </div>
     </header>

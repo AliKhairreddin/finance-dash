@@ -35,6 +35,7 @@ test("only Ali and Ali M can read the report, including direct API and deep-link
   const date = new Date().toISOString().slice(0, 10), url = "/api/activity-log?end=" + date;
   const readers: string[] = [];
   t.mock.method(ConvexHttpClient.prototype, "query", async (fn: Parameters<typeof getFunctionName>[0], args: {viewer: string}) => {
+    if (getFunctionName(fn) === "dashboardActivity:usagePage") return { usage: [], cursor: null };
     assert.equal(getFunctionName(fn), "dashboardActivity:report"); readers.push(args.viewer);
     return { events: [], usage: [], cursor: null };
   });
@@ -93,11 +94,50 @@ test("duplicate deliveries and simultaneous tabs count each visit and active min
   await db.mutation(api.dashboardActivity.record, { ...args, event: null });
   const result = await db.query(api.dashboardActivity.report, report);
   assert.equal(result.events.length, 2);
-  assert.deepEqual(result.usage, [{ username: "Meet", minutes: 2, lastActiveAt: Math.floor(Date.now() / 60_000) * 60_000 }]);
+  assert.deepEqual((await db.query(api.dashboardActivity.usagePage, report)).usage, [{ username: "Meet", minutes: 2, lastActiveAt: Math.floor(Date.now() / 60_000) * 60_000 }]);
   await assert.rejects(db.query(api.dashboardActivity.report, { ...report, viewer: "Alaa" }), /Access denied/);
   await assert.rejects(db.query(api.dashboardActivity.report, { ...report, serviceToken: "" }), /Unauthorized/);
   await assert.rejects(db.mutation(api.dashboardActivity.record, { ...args, serviceToken: "", event: view }), /Unauthorized/);
   t.mock.timers.tick(activityRetentionDays * activityDayMs);
   await db.mutation(internal.dashboardActivity.prune, {});
-  assert.deepEqual(await db.query(api.dashboardActivity.report, report), { events: [], cursor: null, usage: [] });
+  assert.deepEqual(await db.query(api.dashboardActivity.report, report), { events: [], cursor: null });
+  assert.deepEqual(await db.query(api.dashboardActivity.usagePage, report), { usage: [], cursor: null });
+});
+
+test("custom dates include both UTC boundary days and aggregate every usage page", async t => {
+  process.env.CONVEX_SERVICE_TOKEN = token;
+  const db = convexTest(schema, modules);
+  const now = Date.parse("2026-12-11T04:00:00Z");
+  const start = Date.parse("2026-11-01T00:00:00Z"), afterEnd = Date.parse("2026-11-13T00:00:00Z");
+  t.mock.timers.enable({ apis: ["Date"], now: start - 1 });
+  for (const [at, detail] of [[start - 1, "before"], [start, "first"], [afterEnd - 1, "last"], [afterEnd, "after"]] as const) {
+    t.mock.timers.setTime(at);
+    await db.mutation(api.dashboardActivity.record, { serviceToken: token, username: "Meet",
+      event: { kind: "view", detail, eventId: detail } });
+  }
+  t.mock.timers.setTime(now);
+  let usageReads = 0;
+  t.mock.method(ConvexHttpClient.prototype, "query", async (fn: typeof api.dashboardActivity.report,
+    args: { serviceToken: string; viewer: string; fromDay: number; toDay: number; cursor: string | null }) => {
+    if (getFunctionName(fn) === "dashboardActivity:report") return db.query(api.dashboardActivity.report, args);
+    assert.equal(getFunctionName(fn), "dashboardActivity:usagePage");
+    usageReads++;
+    if (!args.cursor) {
+      const result = await db.query(api.dashboardActivity.usagePage, args);
+      return { usage: result.usage, cursor: "extra-usage-page" };
+    }
+    return { usage: [{ username: "Meet", minutes: 3, lastActiveAt: start }], cursor: null };
+  });
+  const route = "/api/activity-log?end=2026-11-12&days=12";
+  const response = await request("Ali M", route);
+  assert.equal(response.status, 200);
+  const data = await response.json() as { events: Array<{ detail: string }>; usage: unknown[] };
+  assert.deepEqual(data.events.map(e => e.detail), ["last", "first"]);
+  assert.deepEqual(data.usage, [{ username: "Meet", minutes: 5, lastActiveAt: afterEnd - 60_000 }]);
+  assert.equal(usageReads, 2);
+  for (const query of ["end=2026-12-11&days=181", "end=2026-12-12&days=1", "end=2026-12-10&days=180",
+    "end=2026-11-31&days=2", "end=2026-12-11&days=0", "end=2026-12-11&days=1.5"]) {
+    assert.equal((await request("Ali", "/api/activity-log?" + query)).status, 400, query);
+  }
+  assert.equal((await request("Ali", "/api/activity-log?end=2026-12-11&days=180")).status, 200);
 });

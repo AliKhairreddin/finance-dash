@@ -19,6 +19,7 @@ export type CalendarDateRange = {
 export type CalendarPeriodPickerOption = {
   value: string;
   label: string;
+  minEndDate?: string;
 };
 
 function calendarDateLabel(value: string): string {
@@ -255,6 +256,8 @@ export function CalendarPeriodPicker({
   dateRange,
   disabled = false,
   isLoading = false,
+  min,
+  max = financeOperatingDate(),
   onApply,
   onSelectPreset,
   presetAriaLabel,
@@ -266,14 +269,15 @@ export function CalendarPeriodPicker({
   dateRange: CalendarDateRange;
   disabled?: boolean;
   isLoading?: boolean;
+  min?: string;
+  max?: string;
   onApply: (dateRange: CalendarDateRange) => void | Promise<void>;
-  onSelectPreset: (value: string) => void | Promise<void>;
+  onSelectPreset: (value: string, endingDate: string) => void | Promise<void>;
   presetAriaLabel: string;
   presetOptions: CalendarPeriodPickerOption[];
   triggerClassName?: string;
   triggerLabel: string;
 }) {
-  const today = financeOperatingDate();
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const [isOpen, setIsOpen] = useState(false);
@@ -302,15 +306,16 @@ export function CalendarPeriodPicker({
   }
 
   function openPicker(): void {
-    setDraftFromDate(dateRange.fromDate);
-    setDraftToDate(dateRange.toDate);
-    setVisibleMonth(calendarMonth(dateRange.toDate));
+    const bound = (date: string) => date > max ? max : min && date < min ? min : date;
+    setDraftFromDate(bound(dateRange.fromDate));
+    setDraftToDate(bound(dateRange.toDate));
+    setVisibleMonth(calendarMonth(bound(dateRange.toDate)));
     setSelectingEnd(false);
     setIsOpen(true);
   }
 
   function selectDate(value: string): void {
-    if (value > today) return;
+    if (value > max || (min && value < min)) return;
     if (!selectingEnd) {
       setDraftFromDate(value);
       setDraftToDate(value);
@@ -354,7 +359,7 @@ export function CalendarPeriodPicker({
     };
   }, [isOpen]);
 
-  const visibleMonthIsCurrentOrFuture = visibleMonth >= calendarMonth(today);
+  const visibleMonthIsCurrentOrFuture = visibleMonth >= calendarMonth(max);
   return (
     <>
       <Button
@@ -390,12 +395,12 @@ export function CalendarPeriodPicker({
                 if (!value) return;
                 setPreset(value);
                 setIsOpen(false);
-                void Promise.resolve(onSelectPreset(value)).finally(() => setPreset(""));
+                void Promise.resolve(onSelectPreset(value, draftToDate)).finally(() => setPreset(""));
               }}
             >
               <NativeSelectOption value="" disabled>Presets</NativeSelectOption>
               {presetOptions.map((option) => (
-                <NativeSelectOption key={option.value} value={option.value}>
+                <NativeSelectOption key={option.value} value={option.value} disabled={option.minEndDate !== undefined && draftToDate < option.minEndDate}>
                   {option.label}
                 </NativeSelectOption>
               ))}
@@ -406,6 +411,7 @@ export function CalendarPeriodPicker({
               className="icon-button"
               type="button"
               aria-label="Previous month"
+              disabled={min !== undefined && visibleMonth <= calendarMonth(min)}
               onClick={() => setVisibleMonth((current) => shiftCalendarMonth(current, -1))}
             >
               <ChevronLeft size={16} />
@@ -431,7 +437,7 @@ export function CalendarPeriodPicker({
               if (!value) return <span className="bank-calendar-empty" key={`empty-${index}`} />;
               const isSelected = value === draftFromDate || value === draftToDate;
               const isInRange = value > draftFromDate && value < draftToDate;
-              const isFuture = value > today;
+              const outsideBounds = value > max || (min !== undefined && value < min);
               return (
                 <button
                   key={value}
@@ -440,7 +446,7 @@ export function CalendarPeriodPicker({
                   role="gridcell"
                   aria-label={calendarDateLabel(value)}
                   aria-selected={isSelected || isInRange}
-                  disabled={isFuture}
+                  disabled={outsideBounds}
                   onClick={() => selectDate(value)}
                 >
                   {Number(value.slice(-2))}
@@ -459,7 +465,7 @@ export function CalendarPeriodPicker({
             <Button
               className="primary-button"
               type="button"
-              disabled={disabled || isLoading || !draftFromDate || !draftToDate || draftToDate > today}
+              disabled={disabled || isLoading || !draftFromDate || !draftToDate || draftToDate > max || (min !== undefined && draftFromDate < min)}
               onClick={() => {
                 setIsOpen(false);
                 void onApply({ fromDate: draftFromDate, toDate: draftToDate });

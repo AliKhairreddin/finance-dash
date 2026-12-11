@@ -2,7 +2,7 @@ import { ConvexHttpClient } from "convex/browser";
 import { api } from "../convex/_generated/api";
 import { dashboardPageAllowed, isAliAdministratorName } from "../shared/dashboardAccess";
 import {
-  activityDayMs, activityRetentionDays, activitySectionLabel, dashboardPageLabels, type ActivityKind, type DashboardPage
+  activityDayMs, activityRetentionDays, activitySectionLabel, dashboardPageLabels, validActivityDays, type DashboardUsage, type ActivityKind, type DashboardPage
 } from "../shared/dashboardActivity";
 import type { DashboardSession } from "../shared/types";
 import { boundedBytes } from "./documentIntake";
@@ -144,6 +144,21 @@ export async function recordServerActivity(env: ActivityEnv, context: Background
 
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "Cache-Control": "private, no-store" } });
 
+async function periodUsage(db: ConvexHttpClient, args: { serviceToken: string; viewer: string; fromDay: number; toDay: number }) {
+  const totals = new Map<string, DashboardUsage>();
+  let cursor: string | null = null;
+  do {
+    const page: { usage: DashboardUsage[]; cursor: string | null } = await db.query(api.dashboardActivity.usagePage, { ...args, cursor });
+    for (const row of page.usage) {
+      const prior = totals.get(row.username);
+      totals.set(row.username, { username: row.username, minutes: (prior?.minutes ?? 0) + row.minutes,
+        lastActiveAt: Math.max(prior?.lastActiveAt ?? 0, row.lastActiveAt) });
+    }
+    cursor = page.cursor;
+  } while (cursor);
+  return [...totals.values()];
+}
+
 export async function handleDashboardActivity(request: Request, env: ActivityEnv, session: DashboardSession) {
   const url = new URL(request.url);
   if (url.pathname === "/api/activity-log/visit") {
@@ -176,18 +191,21 @@ export async function handleDashboardActivity(request: Request, env: ActivityEnv
   const date = Date.parse(end + "T00:00:00Z");
   const today = Math.floor(Date.now() / activityDayMs), toDay = date / activityDayMs, fromDay = toDay - Number(days) + 1;
   if (!/^\d{4}-\d\d-\d\d$/.test(end) || !Number.isFinite(date) || new Date(date).toISOString().slice(0, 10) !== end ||
-    !["1", "7"].includes(days) || toDay > today || fromDay <= today - activityRetentionDays) {
+    !validActivityDays(days) || toDay > today || fromDay <= today - activityRetentionDays) {
     return json({ message: "Choose a period within the last " + activityRetentionDays + " days." }, 400);
   }
   const cursor = url.searchParams.get("cursor");
   if (cursor && cursor.length > 8192) return json({ message: "Invalid cursor" }, 400);
   try {
-    const result = await new ConvexHttpClient(env.CONVEX_URL).query(api.dashboardActivity.report, {
-      serviceToken: env.CONVEX_SERVICE_TOKEN, viewer: session.username, fromDay, toDay, cursor
-    });
+    const db = new ConvexHttpClient(env.CONVEX_URL);
+    const args = { serviceToken: env.CONVEX_SERVICE_TOKEN, viewer: session.username, fromDay, toDay };
+    const [result, usage] = await Promise.all([
+      db.query(api.dashboardActivity.report, { ...args, cursor }),
+      cursor ? [] : periodUsage(db, args)
+    ]);
     const users = cursor ? [] : [env.TELEGRAM_AUTH_USERS_JSON, env.TELEGRAM_TOPUP_USERS_JSON,
       env.TELEGRAM_MEDIA_SPEND_USERS_JSON, env.TELEGRAM_TRANSACTION_REVIEWER_USERS_JSON].flatMap(config =>
       (parseTelegramAuthUsers(config) ?? []).filter(u => !isAliAdministratorName(u.username)).map(u => u.username));
-    return json({ ...result, users });
+    return json({ ...result, usage, users });
   } catch { return json({ message: "Could not load the activity log." }, 503); }
 }
