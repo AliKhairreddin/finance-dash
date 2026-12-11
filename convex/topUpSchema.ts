@@ -12,9 +12,11 @@ export const paymentNoticeResult = v.union(
   v.object({ state: v.literal("blocked") }),
   v.object({ state: v.literal("pending"), retryAt: v.optional(v.number()) })
 );
+export const topUpStatus = v.union(v.literal("pending"), v.literal("approved"), v.literal("paid"), v.literal("rejected"));
 export const topUpFields = { ...topUpInputFields,
+  kind: v.optional(v.literal("flex_cognitive")),
   number: v.number(), documentId: v.optional(v.id("financialDocuments")), fileName: v.optional(v.string()), contentType: v.optional(v.string()),
-  status: v.union(v.literal("pending"), v.literal("approved"), v.literal("paid"), v.literal("rejected")), version: v.number(), originalAmount: v.number(),
+  status: topUpStatus, version: v.number(), originalAmount: v.number(),
   createdAt: v.string(), updatedAt: v.string(), deletedAt: v.optional(v.string()), deletedBy: v.optional(v.string()), approvedBy: v.optional(v.string()), paidBy: v.optional(v.string()),
   events: v.array(v.object({ at: v.string(), actor: v.string(), action: v.string(), amount: v.number() })),
   notificationError: v.optional(v.string()), draftStatus: v.string(), draftError: v.optional(v.string()), draftWarning: v.optional(v.string()), draftId: v.optional(v.string()),

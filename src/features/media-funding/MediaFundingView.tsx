@@ -16,6 +16,7 @@ import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { FlexCognitiveCard } from "./FlexCognitiveCard";
 import { CalendarDatePicker } from "@/components/ui/calendar-period-picker";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -125,12 +126,16 @@ export function MediaFundingView({
   apiBase,
   companies = [],
   restricted = false,
+  showCognitiveFunds = false,
+  readOnlyPreview = false,
   onOpenBankFunding,
   onOpenMediaSpend
 }: {
   apiBase: string;
   companies?: Provider[];
   restricted?: boolean;
+  showCognitiveFunds?: boolean;
+  readOnlyPreview?: boolean;
   onOpenBankFunding?: (companyName?: string, fromDate?: string) => void;
   onOpenCompanies?: () => void;
   onOpenMediaSpend: () => void;
@@ -262,6 +267,8 @@ export function MediaFundingView({
       </header>
 
       {error && <div className="income-callout warning media-spend-alert" role="alert"><CircleAlert size={17} /><span>{error}</span></div>}
+
+      {showCognitiveFunds && <FlexCognitiveCard apiBase={apiBase} readOnly={readOnlyPreview} />}
 
       <div className="media-spend-summary" aria-label="Provider balance summary">
         <article className="media-spend-summary-card total"><span className="media-spend-summary-icon"><WalletCards size={17} /></span><div><span>Estimated balance</span><strong>{data ? money(data.summary.estimatedBalance, data.currency) : "—"}</strong></div></article>

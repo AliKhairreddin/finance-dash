@@ -18,7 +18,22 @@ export interface TopUpInput {
   walletAddress?: string; network?: string;
   paymentMethod: string; wiseLink: string; notes: string; bmNames: string[]; accountNames: string[];
 }
+export interface FlexTopUpReceipt {
+  number: number;
+  amount: number;
+  status: TopUpStatus;
+  createdAt: string;
+}
+export interface FlexCognitiveFunds {
+  balance: { available: number; asOf: string } | null;
+  requests: FlexTopUpReceipt[];
+}
+export function topUpTypeLabel(r: Pick<TopUpRequest, "kind" | "currency">): string {
+  if (r.kind === "flex_cognitive") return "Flex top-up";
+  return isCryptoTopUp(r.currency) ? "Purchase" : "Ad spend";
+}
 export interface TopUpRequest extends TopUpInput {
+  kind?: "flex_cognitive";
   _id: string; number: number; documentId?: string; fileName?: string; contentType?: string;
   status: TopUpStatus; version: number; createdAt: string; updatedAt: string;
   originalAmount: number; approvedBy?: string; paidBy?: string; deletedAt?: string; deletedBy?: string;
@@ -88,6 +103,11 @@ export function topUpSummary(r: TopUpRequest, invoiceUrl: string): string {
   if (r.status === "approved" || r.status === "paid") {
     footer.push(r.approvedBy ? `✅ Approved by ${r.approvedBy}` : "Approver not recorded");
   }
+  if (r.kind === "flex_cognitive") return [
+    `Flex Cognitive top-up #${r.number}`, `Requested by ${r.member}`,
+    `Destination: ${r.companyName}`, `Amount: ${money(r.amount)}`,
+    ...(r.openBalance !== undefined ? [`Last reported balance at request: ${money(r.openBalance)}`] : []), ...footer
+  ].join("\n");
   if (isCryptoTopUp(r.currency)) return [`🛒 ${r.events?.at(-1)?.action === "restored" ? "Restored" : r.status === "pending" ? "New" : r.status === "approved" ? "Approved" : r.status === "rejected" ? "Rejected" : "Paid"} Purchase Request #${r.number}`, "",
     `${r.priority === "Urgent" ? "🔴 URGENT" : "🟢 NORMAL"}`, "",
     `🏢 Recipient: ${r.companyName}`, `👥 ${r.team} → ${r.member}`, "", `💰 Amount: ${money(r.amount)}`, ...(r.network ? [`🌐 Network: ${r.network}`] : []), `👛 Wallet: ${r.walletAddress}`, "",

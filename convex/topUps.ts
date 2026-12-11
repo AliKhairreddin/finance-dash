@@ -1,10 +1,10 @@
 import { ConvexError, v } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
-import { mutation, query, internalMutation } from "./_generated/server";
+import { mutation, query, internalMutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
-import { topUpInputFields, topUpRecord, paymentDetails, paymentNoticeResult } from "./topUpSchema";
+import { topUpInputFields, topUpRecord, topUpStatus, paymentDetails, paymentNoticeResult } from "./topUpSchema";
 import type { Doc } from "./_generated/dataModel";
-import { validateTopUpInput, validateTopUpAmount, isCryptoTopUp, topUpTransition } from "../shared/topUps";
+import { validateTopUpInput, validateTopUpAmount, isCryptoTopUp, topUpTransition, type TopUpInput } from "../shared/topUps";
 function authorize(token: string) { if (!process.env.CONVEX_SERVICE_TOKEN || token !== process.env.CONVEX_SERVICE_TOKEN) throw new ConvexError("Unauthorized"); }
 const now = () => new Date().toISOString();
 export const options = query({
@@ -25,6 +25,70 @@ export const rateLimit = mutation({
   }
 });
 export const bySubmission = query({ args: { serviceToken: v.string(), submissionId: v.string() }, returns: v.union(topUpRecord, v.null()), handler: async (ctx, a) => { authorize(a.serviceToken); return ctx.db.query("topUpRequests").withIndex("by_submission", q => q.eq("submissionId", a.submissionId)).unique(); } });
+async function enqueueTopUp(ctx: MutationCtx, input: TopUpInput & Pick<Doc<"topUpRequests">, "kind" | "documentId" | "fileName" | "contentType">) {
+  const counter = await ctx.db.query("topUpSettings").withIndex("by_key", q => q.eq("key", "sequence")).unique();
+  const number = (counter?.sequence ?? 0) + 1;
+  if (counter) await ctx.db.patch(counter._id, { sequence: number });
+  else await ctx.db.insert("topUpSettings", { key: "sequence", sequence: number });
+  const at = now();
+  const id = await ctx.db.insert("topUpRequests", {
+    ...input, number, status: "pending", version: 1, originalAmount: input.amount, createdAt: at, updatedAt: at,
+    events: [{ at, actor: input.member, action: "submitted", amount: input.amount }],
+    draftStatus: input.kind === "flex_cognitive" || isCryptoTopUp(input.currency) ? "not_applicable" : "awaiting_approval"
+  });
+  await ctx.db.insert("topUpDeliveries", { requestId: id, version: 1, state: "pending", attempts: 0 });
+  await ctx.scheduler.runAfter(0, internal.topUpProcessing.deliver, { id, version: 1 });
+  return (await ctx.db.get(id))!;
+}
+
+const cognitiveAccountId = "flex-84dd86e5-aed2-47a0-8a9a-fe738dfae129";
+async function cognitiveBalance(ctx: QueryCtx, connectionKey: string) {
+  const account = await ctx.db.query("bankAccounts").withIndex("by_account_id", q => q.eq("id", cognitiveAccountId)).unique();
+  if (account?.source !== "flex" || account.connectionKey !== connectionKey || account.currency !== "USD"
+    || account.flex?.type !== "banking" || account.flex.status !== "active") return null;
+  return { available: account.flex.available, asOf: account.flex.availableAsOf };
+}
+
+const receipt = v.object({ number: v.number(), amount: v.number(), status: topUpStatus, createdAt: v.string() });
+function flexReceipt({ number, amount, status, createdAt }: Doc<"topUpRequests">) {
+  return { number, amount, status, createdAt };
+}
+
+export const getCognitiveFunds = query({
+  args: { serviceToken: v.string(), connectionKey: v.string(), member: v.string() },
+  returns: v.object({ balance: v.union(v.null(), v.object({ available: v.number(), asOf: v.string() })), requests: v.array(receipt) }),
+  handler: async (ctx, args) => {
+    authorize(args.serviceToken);
+    const balance = await cognitiveBalance(ctx, args.connectionKey);
+    const rows = await ctx.db.query("topUpRequests").withIndex("by_kind_member_deleted",
+      q => q.eq("kind", "flex_cognitive").eq("member", args.member).eq("deletedAt", undefined)).order("desc").take(10);
+    return { balance, requests: rows.map(flexReceipt) };
+  }
+});
+
+export const requestCognitiveTopUp = mutation({
+  args: { serviceToken: v.string(), connectionKey: v.string(), member: v.string(), submissionId: v.string(), amount: v.number() },
+  returns: receipt,
+  handler: async (ctx, args) => {
+    authorize(args.serviceToken);
+    if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(args.submissionId)) throw new ConvexError("Invalid request ID");
+    const amount = validateTopUpAmount(args.amount, "USD");
+    const submissionId = `flex-cognitive:${args.member}:${args.submissionId}`;
+    const existing = await ctx.db.query("topUpRequests").withIndex("by_submission", q => q.eq("submissionId", submissionId)).unique();
+    if (existing) {
+      if (existing.deletedAt || existing.originalAmount !== amount) throw new ConvexError("This submission was already used. Check your recent requests.");
+      return flexReceipt(existing);
+    }
+    const balance = await cognitiveBalance(ctx, args.connectionKey);
+    if (!balance) throw new ConvexError("The Cognitive Flex account is unavailable.");
+    return flexReceipt(await enqueueTopUp(ctx, {
+      kind: "flex_cognitive", submissionId, amount, currency: "USD", companyName: "Mojo Labs LLC · Cognitive",
+      member: args.member, team: "Cognitive", priority: "Normal", openBalance: balance.available,
+      paymentMethod: "", wiseLink: "", notes: "", bmNames: [], accountNames: []
+    }));
+  }
+});
+
 export const create = mutation({
   args: { serviceToken: v.string(), input: v.object(topUpInputFields), documentId: v.optional(v.id("financialDocuments")) }, returns: topUpRecord,
   handler: async (ctx, a) => {
@@ -36,11 +100,8 @@ export const create = mutation({
     const state = await ctx.db.query("dashboardState").withIndex("by_key", q => q.eq("key", "default")).unique();
     const provider = state?.providers.find(p => p.id === input.providerId);
     if (input.providerId && !provider) throw new ConvexError("Company no longer exists. Search again.");
-    const counter = await ctx.db.query("topUpSettings").withIndex("by_key", q => q.eq("key", "sequence")).unique(); const number = (counter?.sequence ?? 0) + 1;
-    if (counter) await ctx.db.patch(counter._id, { sequence: number }); else await ctx.db.insert("topUpSettings", { key: "sequence", sequence: number });
-    const at = now(); const id = await ctx.db.insert("topUpRequests", { ...input, companyName: provider?.name ?? input.companyName, ...(document ? { documentId: document._id, fileName: document.fileName, contentType: document.contentType } : {}), number, status: "pending", version: 1, originalAmount: input.amount, createdAt: at, updatedAt: at, events: [{ at, actor: input.member, action: "submitted", amount: input.amount }], draftStatus: isCryptoTopUp(input.currency) ? "not_applicable" : "awaiting_approval" });
-    await ctx.db.insert("topUpDeliveries", { requestId: id, version: 1, state: "pending", attempts: 0 });
-    await ctx.scheduler.runAfter(0, internal.topUpProcessing.deliver, { id, version: 1 }); return (await ctx.db.get(id))!;
+    return enqueueTopUp(ctx, { ...input, companyName: provider?.name ?? input.companyName,
+      ...(document ? { documentId: document._id, fileName: document.fileName, contentType: document.contentType } : {}) });
   }
 });
 export const list = query({
@@ -57,11 +118,12 @@ export const transition = mutation({
   args: { serviceToken: v.string(), id: v.id("topUpRequests"), version: v.number(), action: v.union(v.literal("approve"), v.literal("adjust"), v.literal("paid"), v.literal("reject")), actor: v.string(), amount: v.optional(v.number()) }, returns: topUpRecord,
   handler: async (ctx, a) => { authorize(a.serviceToken); const r = await ctx.db.get(a.id); if (!r || r.deletedAt || r.version !== a.version) throw new ConvexError("This request has changed. Refresh before acting.");
     const status = topUpTransition(r.status, a.action, r.draftStatus); const amount = a.action === "adjust" ? a.amount : r.amount;
-    const prepareDraft = !isCryptoTopUp(r.currency) && ["Revolut", "Bank Transfer", ""].includes(r.paymentMethod);
+    const supplierRequest = !r.kind && !isCryptoTopUp(r.currency);
+    const prepareDraft = supplierRequest && ["Revolut", "Bank Transfer", ""].includes(r.paymentMethod);
     try { validateTopUpAmount(amount, r.currency); } catch (error) { throw new ConvexError((error as Error).message); }
     if (amount === undefined) throw new ConvexError("Enter an amount");
     let providerId = r.providerId;
-    if (a.action === "approve" && !providerId && !isCryptoTopUp(r.currency)) {
+    if (a.action === "approve" && !providerId && supplierRequest) {
       const state = await ctx.db.query("dashboardState").withIndex("by_key", q => q.eq("key", "default")).unique(); if (!state) throw new ConvexError("Dashboard is unavailable");
       const normalized = r.companyName.trim().toLowerCase(); const existing = state.providers.find(p => [p.name, ...p.aliases].some(n => n.trim().toLowerCase() === normalized));
       providerId = existing?.id ?? `topup-provider-${r._id}`;

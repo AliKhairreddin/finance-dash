@@ -238,7 +238,7 @@ import { PartnerBalances } from "@/features/owner-review/PartnerBalances";
 import { ReceivedCashFlow } from "@/features/owner-review/ReceivedCashFlow";
 import { OwnerDashboard } from "@/features/owner-review/OwnerDashboard";
 import { ManagementReportView } from "@/features/management-report/ManagementReportView";
-import { dashboardHomePage, dashboardPageAllowed } from "../shared/dashboardAccess";
+import { canRequestCognitiveFunds, dashboardHomePage, dashboardPageAllowed } from "../shared/dashboardAccess";
 import { CashFlowOpenInvoicesView, CashFlowPositionView } from "@/features/cash-flow/CashFlowViews";
 import { MediaFundingView } from "@/features/media-funding/MediaFundingView";
 import { MediaSpendView } from "@/features/media-spend/MediaSpendView";
@@ -2297,8 +2297,12 @@ function App() {
   if (session?.role === "media-spend-reviewer") {
     return (
       <main className="transaction-reviewer-shell">
-        <header className="transaction-reviewer-header">
+        <header className="transaction-reviewer-header media-reviewer-header">
           <div className="transaction-reviewer-brand"><Banknote size={20} /><strong>Finance</strong></div>
+          <nav aria-label="Media finance" className="segmented-control media-reviewer-navigation">
+            <button type="button" className={activeTab === "media-spend" ? "active" : ""} aria-current={activeTab === "media-spend" ? "page" : undefined} onClick={() => setActiveTab("media-spend")}>Media spend</button>
+            <button type="button" className={activeTab === "media-funding" ? "active" : ""} aria-current={activeTab === "media-funding" ? "page" : undefined} onClick={() => setActiveTab("media-funding")}>Provider funds</button>
+          </nav>
           <div className="transaction-reviewer-account">
             <span>{session.username}</span>
             <ThemeToggle themeMode={themeMode} onToggle={toggleThemeMode} />
@@ -2307,7 +2311,7 @@ function App() {
         </header>
         <div className="transaction-reviewer-content">
           {activeTab === "media-funding"
-            ? <MediaFundingView apiBase={apiBase} restricted onOpenMediaSpend={() => setActiveTab("media-spend")} />
+            ? <MediaFundingView apiBase={apiBase} restricted showCognitiveFunds={canRequestCognitiveFunds(session.role, session.username)} readOnlyPreview={!!activePreview} onOpenMediaSpend={() => setActiveTab("media-spend")} />
             : <MediaSpendView apiBase={apiBase} onOpenProviderBalances={() => setActiveTab("media-funding")} />}
         </div>
       </main>

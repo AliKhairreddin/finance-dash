@@ -16,7 +16,7 @@ import { handleRevolutAuthorization } from "./revolutAuthorization";
 import { routeStatementSurface, statementsInbox } from "./statementRouting";
 import { fetchAppShell, isPublicTopUpPath } from "./appShell";
 import { receiveStatementEmail } from "./statements";
-import { handlePublicTopUps, handleTopUpApi, handleTopUpTelegram, refreshTopUpButtons, sendTopUpNotification, testWagnerNotice, topUpSetup, WagnerNoticeError } from "./topUps";
+import { handleCognitiveFunds, handlePublicTopUps, handleTopUpApi, handleTopUpTelegram, refreshTopUpButtons, sendTopUpNotification, testWagnerNotice, topUpSetup, WagnerNoticeError } from "./topUps";
 import { prepareTopUpDraft } from "./topUpDrafts";
 import { handleReceivedCashFlow } from "./receivedCashFlow";
 import { handleOwnerReview, sendOwnerReviewAdminNotice, sendOwnerReviewEmail, sendOwnerReviewTest } from "./ownerReview";
@@ -7493,6 +7493,7 @@ async function handleApi(
       return json({ ok: true });
     }
 
+    if (url.pathname === "/api/media-funding/flex-cognitive") return await handleCognitiveFunds(request, env, session);
     if (url.pathname === "/api/media-funding/companies" && request.method === "GET") {
       return json(await getConvexClient(env).query(api.mediaFunding.listSupplierCompanies, { serviceToken: getConvexServiceToken(env) }));
     }

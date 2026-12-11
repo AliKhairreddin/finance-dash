@@ -26,6 +26,7 @@ const actions: Record<string, string> = {
   "PATCH manual-bank-transactions/:id": "Edit bank transaction",
   "DELETE manual-bank-transactions/:id": "Delete bank transaction",
   "POST media-spend/sync": "Refresh media spend",
+  "POST media-funding/flex-cognitive": "Request Flex Cognitive top-up",
   "POST media-funding/assignments": "Save ad account assignment",
   "DELETE media-funding/assignments/:id": "Remove ad account assignment",
   "POST media-funding/payment-methods": "Change payment method",

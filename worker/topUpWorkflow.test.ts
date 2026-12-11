@@ -399,3 +399,38 @@ test("bulk deletion validates every version before changing rows and preserves i
   assert.equal(db.deletedFiles.length, 0);
   await assert.rejects(db.run(topUps.deleteBatch, { ...auth, requests, actor: "Ali" }), /changed/);
 });
+
+test("Cognitive funding uses one bound balance, deduplicates retries and shares the approval queue", async () => {
+  const db = setup();
+  const args = { ...auth, member: "Hetarth", connectionKey: "flex-connection" };
+  const asOf = "2026-12-11T19:00:00Z";
+  const account = { id: "flex-84dd86e5-aed2-47a0-8a9a-fe738dfae129", source: "flex", connectionKey: args.connectionKey,
+    currency: "USD", flex: { type: "banking", status: "active", available: 0, availableAsOf: asOf } };
+  db.tables.set("bankAccounts", [account, { ...account, id: "wagner", flex: { ...account.flex, available: 95000 } }]);
+  const input = { ...args, amount: 500, submissionId: crypto.randomUUID() };
+  assert.deepEqual(await db.run(topUps.getCognitiveFunds, args), { balance: { available: 0, asOf }, requests: [] });
+  assert.equal((await db.run(topUps.getCognitiveFunds, { ...args, connectionKey: "another" })).balance, null);
+  await assert.rejects(db.run(topUps.requestCognitiveTopUp, { ...input, connectionKey: "another" }), /unavailable/);
+  await assert.rejects(db.run(topUps.requestCognitiveTopUp, { ...input, amount: -1 }), /positive/);
+  const receipt = await db.run(topUps.requestCognitiveTopUp, input);
+  assert.deepEqual(await db.run(topUps.requestCognitiveTopUp, input), receipt);
+  await assert.rejects(db.run(topUps.requestCognitiveTopUp, { ...input, amount: 501 }), /already used/);
+  assert.deepEqual((await db.run(topUps.getCognitiveFunds, args)).requests, [receipt]);
+  assert.deepEqual((await db.run(topUps.getCognitiveFunds, { ...args, member: "Other" })).requests, []);
+  assert.equal(db.scheduled.length, 1);
+  const [record] = db.tables.get("topUpRequests")!;
+  const id = record._id;
+  assert.match(topUpSummary(record as never, ""), /Flex Cognitive top-up/);
+  assert.doesNotMatch(topUpSummary(record as never, ""), /Invoice|LoveMeDo|undefined/);
+  const adjusted = await db.run(topUps.transition, { ...auth, id, version: 1, action: "adjust", actor: "Amin", amount: 450 });
+  const approved = await db.run(topUps.transition, { ...auth, id, version: adjusted.version, action: "approve", actor: "Amin" });
+  assert.equal(approved.draftStatus, "not_applicable");
+  assert.equal(approved.paymentNotice.state, "pending");
+  assert.equal(db.io.ledgerWrites, 0);
+  const paid = await db.run(topUps.transition, { ...auth, id, version: approved.version, action: "paid", actor: "Ali M" });
+  const final = await db.run(topUps.getCognitiveFunds, args);
+  assert.deepEqual(final.requests, [{ ...receipt, amount: 450, status: "paid" }]);
+  assert.equal(final.balance.available, 0);
+  await db.run(topUps.setDeleted, { ...auth, id, version: paid.version, deleted: true, actor: "Ali" });
+  assert.deepEqual((await db.run(topUps.getCognitiveFunds, args)).requests, []);
+});

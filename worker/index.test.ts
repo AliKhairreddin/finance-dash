@@ -1295,6 +1295,7 @@ test("media spend range reads expose interior missing days even when global cove
 test("Hetarth's Worker session enforces Media Spend access before any financial API call", async () => {
   const env = authenticatedEnv({
     ASSETS: { fetch: async () => new Response("asset") },
+    FLEX_ORGANIZATION_ID: "test-org",
     DASHBOARD_MEDIA_SPEND_USERS: "Hetarth",
     TELEGRAM_MEDIA_SPEND_USERS_JSON: JSON.stringify({ Hetarth: "9090909090" }),
     CONVEX_URL: "https://test.convex.cloud", CONVEX_SERVICE_TOKEN: "test-service"
@@ -1311,6 +1312,7 @@ test("Hetarth's Worker session enforces Media Spend access before any financial 
       return Response.json({ status: "success", value: null });
     }
     paths.push(body.path);
+    if (body.path === "topUps:requestCognitiveTopUp") assert.equal(body.args[0].member, "Hetarth");
     if (body.path === "mediaFunding:assignTargets") {
       assignmentWrites.push(body.args[0]);
       return Response.json({ status: "success", value: { rebuildFrom: "2026-10-18", rebuildTo: "2026-10-18", billingRevisions: [{ providerId: "provider-1", revision: 1 }] } });
@@ -1351,6 +1353,15 @@ test("Hetarth's Worker session enforces Media Spend access before any financial 
     assert.equal(saved.status, 200);
     assert.equal(auditStatuses.at(-1), 200);
     assert.deepEqual(paths.slice(-3), ["mediaFunding:assignTargets", "mediaFunding:rebuildDate", "mediaFunding:completeBillingRebuild"]);
+    const flexUrl = "https://finance.example/api/media-funding/flex-cognitive";
+    assert.equal((await worker.fetch(await authenticatedRequest(flexUrl, {}, "hetarth"), env)).status, 200);
+    assert.equal(paths.at(-1), "topUps:getCognitiveFunds");
+    const payload = JSON.stringify({ amount: 500, submissionId: crypto.randomUUID(), member: "Ali" });
+    assert.equal((await worker.fetch(await authenticatedRequest(flexUrl, { method: "POST", body: payload }, "hetarth"), env)).status, 403);
+    const result = await worker.fetch(await authenticatedRequest(flexUrl, { method: "POST", body: payload, headers: { Origin: "https://finance.example" } }, "hetarth"), env);
+    assert.equal(result.status, 201);
+    assert.equal(paths.at(-1), "topUps:requestCognitiveTopUp");
+    assert.equal((await worker.fetch(await authenticatedRequest(flexUrl, {}, "finance-test"), env)).status, 403);
     assert.equal(assignmentWrites.length, 1);
     assert.deepEqual((assignmentWrites[0] as { targets: unknown }).targets, targets);
   } finally { globalThis.fetch = originalFetch; }

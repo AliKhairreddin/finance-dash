@@ -1,4 +1,7 @@
 import { ConvexHttpClient } from "convex/browser";
+import { canRequestCognitiveFunds } from "../shared/dashboardAccess";
+import { requireBankConnectionKey } from "../shared/bankConnectionIdentity";
+import type { DashboardSession } from "../shared/types";
 import { ConvexError } from "convex/values";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
@@ -38,6 +41,30 @@ async function signature(env: WorkerEnv, id: string, expires: string): Promise<s
 async function invoiceLink(env: WorkerEnv, id: string): Promise<string> { const expires = String(Date.now() + 30 * 86400_000); const url = new URL(`/api/public/top-ups/${id}/invoice`, env.PUBLIC_APP_URL); url.searchParams.set("expires", expires); url.searchParams.set("token", await signature(env, id, expires)); return url.toString(); }
 async function invoice(env: WorkerEnv, id: Id<"topUpRequests">, publicLink = false): Promise<Response> { const convex = client(env), r = await convex.query(api.topUps.get, { ...auth(env), id }); if (!r || (publicLink && r.deletedAt)) return json({ message: "Request not found" }, 404); if (!r.documentId || !r.fileName || !r.contentType) return json({ message: "No invoice was attached to this request" }, 404); const doc = await convex.query(api.documents.get, { ...auth(env), id: r.documentId }); if (!doc?.url) return json({ message: "Invoice is unavailable" }, 404); const file = await fetch(doc.url, { signal: AbortSignal.timeout(20_000) }); if (!file.ok) throw new Error("Invoice could not be read"); return new Response(file.body, { headers: { "Content-Type": r.contentType, "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(r.fileName)}`, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'; frame-ancestors 'self'" } }); }
 async function limit(request: Request, env: WorkerEnv, kind: string, maximum: number) { const raw = `${kind}:${request.headers.get("CF-Connecting-IP") ?? "local"}`; const hashed = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw))), b => b.toString(16).padStart(2, "0")).join(""); return client(env).mutation(api.topUps.rateLimit, { ...auth(env), key: hashed, limit: maximum }); }
+export async function handleCognitiveFunds(request: Request, env: WorkerEnv, session: DashboardSession): Promise<Response> {
+  if (!canRequestCognitiveFunds(session.role, session.username)) return json({ message: "Access denied" }, 403);
+  const connectionKey = await requireBankConnectionKey(env, "flex");
+  const args = { ...auth(env), connectionKey, member: session.username };
+  if (request.method === "GET") return json(await client(env).query(api.topUps.getCognitiveFunds, args));
+  if (request.method !== "POST") return json({ message: "Method not allowed" }, 405);
+  if (request.headers.get("Origin") !== new URL(request.url).origin) return json({ message: "Submit the request from Provider funds" }, 403);
+  let amount: number, submissionId: string;
+  try {
+    const input = JSON.parse(new TextDecoder().decode(await boundedBytes(request.body, 1024)));
+    amount = validateTopUpAmount(input?.amount, "USD");
+    if (typeof input.submissionId !== "string" || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(input.submissionId)) throw new Error("Invalid request ID");
+    submissionId = input.submissionId;
+  } catch (error) {
+    return json({ message: errorMessage(error, "Check the request amount") }, 400);
+  }
+  try {
+    return json(await client(env).mutation(api.topUps.requestCognitiveTopUp, { ...args, amount, submissionId }), 201);
+  } catch (error) {
+    if (error instanceof ConvexError) return json({ message: errorMessage(error, "Check your recent requests") }, 409);
+    throw error;
+  }
+}
+
 export async function handlePublicTopUps(request: Request, env: WorkerEnv): Promise<Response | null> {
   const url = new URL(request.url); if (!url.pathname.startsWith("/api/public/top-ups")) return null;
   try {

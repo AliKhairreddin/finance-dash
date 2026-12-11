@@ -50,6 +50,7 @@ export async function prepareTopUpDraft(env: WorkerEnv, id: Id<"topUpRequests">,
   if (options.review && options.review.reviewed !== true) throw new Error("Verify the invoice and funding account first");
   const convex = new ConvexHttpClient(env.CONVEX_URL), auth = { serviceToken: env.CONVEX_SERVICE_TOKEN }; const r = await convex.query(api.topUps.get, { ...auth, id });
   if (!r || r.deletedAt || r.status !== "approved") throw new Error("Approve the request before preparing a draft");
+  if (r.kind === "flex_cognitive") throw new Error("Flex Cognitive top-ups are funded manually");
   if (isCryptoTopUp(r.currency)) throw new Error("Crypto requests are paid manually; Revolut bank drafts do not apply");
   const token = crypto.randomUUID(); if (!await convex.mutation(api.topUps.claimDraft, { ...auth, id, token })) throw new Error("A draft already exists, is running, or needs reconciliation in Revolut");
   const { review } = options;

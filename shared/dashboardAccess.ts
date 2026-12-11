@@ -36,14 +36,18 @@ export function dashboardHomePage(role: DashboardAccessRole): "owner" | "overvie
   return role === "media-spend-reviewer" ? "media-spend" : "banks";
 }
 
+export function canRequestCognitiveFunds(role: DashboardAccessRole, username: string): boolean {
+  return role === "media-spend-reviewer" && username.trim().toLowerCase() === "hetarth";
+}
+
 export function mediaSpendReviewerCanAccess(request: Request): boolean {
   const path = new URL(request.url).pathname;
   if (request.method === "GET") {
     return ["/api/session", "/api/media-spend", "/api/media-spend/assignments",
-      "/api/media-spend/wagner", "/api/media-spend/wagner/dimensions", "/api/media-funding", "/api/media-funding/companies"].includes(path);
+      "/api/media-spend/wagner", "/api/media-spend/wagner/dimensions", "/api/media-funding", "/api/media-funding/companies", "/api/media-funding/flex-cognitive"].includes(path);
   }
   if (request.method === "POST") {
-    return ["/api/media-spend/sync", "/api/media-funding/assignments", "/api/media-funding/payment-methods", "/api/media-funding/providers"].includes(path);
+    return ["/api/media-funding/flex-cognitive", "/api/media-spend/sync", "/api/media-funding/assignments", "/api/media-funding/payment-methods", "/api/media-funding/providers"].includes(path);
   }
   if (request.method === "PATCH") return /^\/api\/media-funding\/providers\/[^/]+$/u.test(path);
   if (request.method === "DELETE") return /^\/api\/media-funding\/(?:providers|assignments)\/[^/]+$/u.test(path);
