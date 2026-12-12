@@ -341,7 +341,7 @@ export function AllBankTransactionsView({
             <ToolbarSearchField
               ariaLabel="Search all bank transactions"
               className="bank-toolbar-search"
-              placeholder="Search transactions"
+              placeholder="Search"
               value={query}
               onChange={setQuery}
             />

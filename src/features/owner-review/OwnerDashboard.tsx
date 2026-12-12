@@ -98,6 +98,11 @@ function OwnerMonthlyDashboard({ apiBase, owner, previewAmin, testReviewId, dist
             : review && needsOwnerReview(review, owner) ? "Needs your review" : review ? reviewStatus(review) : "Pending finance review";
           return <option key={id} value={id}>{monthLabel(period)} · {status}</option>;
         })}</select></label>}</header>
+      {!distribution && <nav className="owner-nav partner-section-nav" aria-label="Dashboard sections"><div className="segmented-control">
+        {dashboardSections.map(({ view: target, label }) => <button key={target} type="button"
+          aria-current={section === target ? "page" : undefined} className={section === target ? "active" : ""}
+          onClick={() => setView(target)}>{label}</button>)}
+      </div></nav>}
       {showMonthly && (error ? <div role="alert">{error} <Button variant="outline" onClick={() => setRefresh(n => n + 1)}>Retry</Button></div>
         : !list.data || !imported.data ? <p role="status">Loading report months…</p>
         : !choice || !query ? <section className="panel owner-panel"><h2>{requestedReview ? "Report month unavailable" : "No monthly figures available yet"}</h2>
@@ -108,11 +113,6 @@ function OwnerMonthlyDashboard({ apiBase, owner, previewAmin, testReviewId, dist
           drillTo={distribution ? undefined : drillTo} period={choice.period} key={query + testReviewId} apiBase={apiBase} owner={owner} mode={testReviewId ? "test" : previewAmin ? "read-only" : "owner"} report={detail.data.report} review={detail.data.review}
           showLatest={latest ? () => setSelected(latest.id) : undefined}
           onDecision={() => { if (!distribution) setSelected(choice.id); setRefresh(n => n + 1); }} />)}
-      {!distribution && <nav className="owner-nav partner-section-nav" aria-label="Dashboard sections"><div className="segmented-control">
-        {dashboardSections.map(({ view: target, label }) => <button key={target} type="button"
-          aria-current={section === target ? "page" : undefined} className={section === target ? "active" : ""}
-          onClick={() => setView(target)}>{label}</button>)}
-      </div></nav>}
       {(distribution || section === "balance") && <PartnerBalances apiBase={apiBase} preview={previewAmin} refresh={refresh} hideReview={hasCombinedReview} />}
       {!distribution && section === "cash-flow" && <ReceivedCashFlow apiBase={apiBase} preview={previewAmin} />}
       {!distribution && section === "accounts" && <OwnerBankCards apiBase={apiBase} preview={previewAmin} />}

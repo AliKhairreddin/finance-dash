@@ -56,7 +56,7 @@ export function ContractsView({ apiBase, providers }: { apiBase: string; provide
           <div className="contracts-inbox"><a href={`mailto:${contractsInbox}`}>{contractsInbox}</a><Button className="icon-button" aria-label="Copy contracts email" onClick={() => { void navigator.clipboard.writeText(contractsInbox).then(() => setNotice("Contracts email copied"), () => setError("Could not copy the email address")); }}><Copy size={14} /></Button><InfoPopover label="Email contracts">Forward attachments here to recognize the company automatically. Uncertain matches appear in Unassigned. Supports PDF, Word (.docx), text and images up to 10 MB each. Sender restrictions are shared with the receipts inbox in Documents settings.</InfoPopover></div>
           <Button className="secondary-button" disabled={loading} onClick={() => void load()} aria-label="Refresh contracts"><RefreshCw size={15} className={loading ? "spin" : ""} /></Button>
         </ResponsiveToolbarGroup>
-        <Button className="primary-button" onClick={() => setUploadOpen(true)}><Upload size={15} /> Upload documents</Button>
+        <Button className="primary-button" onClick={() => setUploadOpen(true)}><Upload size={15} /><span>Upload documents</span></Button>
       </div>
     </header>
     {error && <div className="inline-error" role="alert">{error}</div>}{notice && <p role="status" className="contracts-notice">{notice}</p>}

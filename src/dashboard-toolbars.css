@@ -129,7 +129,7 @@
 .invoice-panel .invoice-toolbar { grid-template-columns: auto minmax(0, 1fr) auto; }
 .invoice-panel .invoice-toolbar.has-selection { grid-template-columns: auto minmax(0, 1fr); }
 .invoice-toolbar-controls { display: flex; align-items: center; gap: 6px; }
-.invoice-toolbar-controls .invoice-view-select { width: clamp(5rem, 9vw, 8rem); flex: none; }
+.invoice-toolbar-controls .invoice-view-select { width: clamp(7.25rem, 9vw, 8.5rem); flex: none; }
 .invoice-toolbar-controls .invoice-list-toolbar { flex: 1; min-width: 0; }
 .invoice-panel .selection-action-bar { min-width: 0; }
 .invoice-panel .selection-action-bar > span { white-space: normal; }
@@ -224,6 +224,9 @@
     gap: 8px;
   }
   .management-report-page-header .management-report-page-controls { display: contents; }
+  .management-report-page-header:has(.with-period) { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  .management-report-page-header:has(.with-period) > div:first-child { grid-area: 1 / 1 / 2 / -1; padding-right: 155px; }
+  .management-report-page-header .management-report-upload { justify-self: end; }
   .management-report-page-header .management-report-upload { grid-column: 2; grid-row: 1; }
   .management-report-page-header .management-report-field { grid-row: 2; grid-column: auto; width: 100%; min-width: 0; }
 }
@@ -241,6 +244,10 @@
   .invoice-toolbar-controls { grid-column: 1 / -1; grid-row: 2; }
 }
 @container invoice-panel (max-width: 600px) {
+  .invoice-panel .invoice-toolbar.has-selection .invoice-toolbar-controls { display: contents; }
+  .invoice-panel .invoice-toolbar.has-selection .invoice-view-select { grid-area: 1 / 2; width: 6.75rem; }
+  .invoice-panel .invoice-toolbar.has-selection .selection-action-bar { grid-area: 2 / 1 / 3 / -1; width: 100%; }
+  .invoice-panel .selection-action-bar > span { flex: 1; }
   .invoice-panel .invoice-header-actions .document-create-trigger { width: auto; }
   .invoice-panel .invoice-header-actions .document-create-trigger span { display: none; }
   .invoice-heading, .invoice-heading .row-actions { gap: 4px; }
@@ -249,23 +256,61 @@
   .invoice-list-toolbar .toolbar-popover-trigger { min-width: 36px; padding-inline: 7px; }
   .invoice-list-toolbar .toolbar-popover-trigger > span:not(.toolbar-filter-count) { display: none; }
 }
-@media (max-width: 760px) {
-  .bank-overview-header:has(> .bank-sync-status) {
-    grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(5rem, 1fr);
-    align-items: center;
-    gap: 6px;
+.bank-heading { display: contents; }
+.bank-status-compact { display: none; }
+.bank-overview-header .bank-headline-metrics { grid-row: 1; grid-column: 2; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.bank-headline-metric { container-type: inline-size; align-content: center; }
+.bank-headline-metric > strong { font-size: clamp(.8rem, 12.4cqi, 1.35rem); }
+.bank-overview-header .bank-headline-metric > :is(strong, span) { white-space: normal; overflow-wrap: anywhere; }
+.bank-overview-header .bank-overview-title h2 { white-space: normal; }
+.bank-heading > .bank-sync-status { justify-self: start; }
+.bank-overview-header:has(.bank-sync-status):not(:has(.bank-headline-metrics)) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+@media (max-width: 1340px) {
+  .bank-overview-header:not(.bank-manual-header,.bank-amex-header) { grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; }
+  .bank-overview-header:not(.bank-amex-header) .bank-headline-metrics { grid-row: 2; grid-column: 1 / -1; }
+  .bank-overview-header .bank-headline-metric:first-child { border-left: none; padding-left: 0; }
+}
+@media (max-width: 1120px) {
+  .bank-overview-header.bank-amex-header .bank-headline-metrics { grid-row: 2; grid-column: 1 / -1; }
+}
+
+@media (max-width: 920px) {
+  .bank-overview-bar .bank-overview-header:not(.bank-manual-header) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
   }
-  .bank-overview-header:has(> .bank-sync-status) .bank-overview-title { grid-column: 1 / 3; grid-row: 1; }
-  .bank-overview-header:has(> .bank-sync-status) .bank-header-controls { grid-column: 3 / -1; grid-row: 1; }
-  .bank-overview-header:has(> .bank-sync-status) .bank-headline-metrics { grid-column: 1 / 4; grid-row: 2; }
-  .bank-overview-header > .bank-sync-status { grid-column: 4; grid-row: 2; max-width: 100%; justify-self: end; padding-inline: 4px; gap: 2px; }
-  .bank-overview-header .bank-headline-metric { padding-inline: 4px; }
-  .bank-overview-header .bank-headline-metric > span { white-space: normal; }
-  .bank-overview-header:has(.bank-header-controls > .searchable-select) .bank-overview-title { grid-column: 1; }
-  .bank-overview-header:has(.bank-header-controls > .searchable-select) .bank-header-controls { grid-column: 2 / -1; }
-  .bank-header-controls > .searchable-select { display: block; flex: 1 1 6rem; min-width: 0; }
-  .bank-header-controls .bank-source-select { min-width: 0; flex: 0 1 8rem; }
-  .bank-overview-header > .bank-sync-status > span:not(.note-popover) { white-space: normal; }
+  .bank-heading { display: grid; gap: 3px; min-width: 0; }
+  .bank-heading .eyebrow, .bank-heading .bank-status-full, .bank-heading .bank-sync-status > svg { display: none; }
+  .bank-heading .bank-status-compact { display: block; }
+  .bank-heading .bank-sync-status {
+    grid-row: auto;
+    gap: 3px;
+    padding: 0 2px 0 6px;
+    min-height: 26px;
+    font-size: .68rem;
+    white-space: normal;
+  }
+  .bank-header-controls > .searchable-select { display: block; width: clamp(5.7rem, 29vw, 9rem); min-width: 0; }
+  .bank-header-controls .bank-source-select { min-width: 0; width: clamp(5.6rem, 29vw, 9rem); }
+  .bank-header-controls .bank-source-select:only-child { width: clamp(8.5rem, 40vw, 11rem); }
+  .bank-header-controls .amex-statements-button { width: auto; flex: none; }
+  .bank-overview-header .bank-headline-metric { padding-inline: 6px; align-content: space-between; }
+  .bank-overview-header .bank-headline-metric:last-child { padding-right: 0; }
+  .bank-headline-metric > strong { font-size: clamp(.75rem, 12.6cqi, 1.1rem); }
+}
+
+@media (max-width: 760px) {
+  .bank-overview-bar .bank-overview-header { padding: 10px; }
+  .bank-overview-header .bank-headline-metrics { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .bank-overview-header .bank-headline-metrics:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 8px; }
+  .bank-headline-metrics:has(> :nth-child(4)) .bank-headline-metric:nth-child(odd) { border-left: none; padding-left: 0; }
+  .bank-header-controls :is(.searchable-select-control, .bank-navigation-trigger) { padding-inline: 7px; gap: 3px; }
+  .bank-header-controls .simple-select-value { font-size: .8rem; }
+  .bank-date-controls .bank-date-range-trigger { height: auto; gap: 5px; padding-inline: 6px; }
+  .bank-date-range-trigger span { white-space: normal; line-height: 1.25; }
   .holdings-stack .income-panel-header { display: flex; flex-flow: row wrap; align-items: center; }
   .holdings-stack .income-panel-header > div { min-width: 0; max-width: 100%; }
   .holdings-stack .income-panel-header .row-actions { display: flex; gap: 6px; }
@@ -276,7 +321,7 @@
   .analytics-header .analytics-global-filters { display: flex; flex-wrap: nowrap; align-items: center; width: 100%; }
   .analytics-global-filters .analytics-period-status { flex: 1 1 auto; width: auto; }
   .analytics-header .analytics-period-value { white-space: normal; }
-  .bank-overview-header .bank-headline-metrics:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
   .income-schedule-strip { grid-template-columns: minmax(0, 1fr) auto; }
   .income-schedule-strip .schedule-icon { display: none; }
   .income-schedule-strip .schedule-primary { grid-column: 1; }
@@ -330,4 +375,42 @@
     padding-inline: 0;
   }
   .redtrack-page .media-spend-header-actions > .secondary-button:not(.bank-date-range-trigger) > span { display: none; }
+}
+
+
+@media (max-width: 420px) {
+  .management-report-page-header:has(.with-period) > div:first-child { padding-right: 44px; }
+  .management-report-upload button span {
+    position: absolute;
+    clip-path: inset(50%);
+    height: 1px;
+    width: 1px;
+    overflow: hidden;
+  }
+  .management-report-upload button { width: 40px; min-height: 38px; padding: 0; }
+}
+@media (max-width: 380px) {
+  .panel-header :is(.unified-bank-toolbar,.reconciliation-toolbar) .toolbar-search-field { grid-template-columns: minmax(0, 1fr) auto; padding-inline: 6px; }
+  .panel-header :is(.unified-bank-toolbar,.reconciliation-toolbar) .toolbar-search-field > svg { display: none; }
+  .panel-header :is(.unified-bank-toolbar,.reconciliation-toolbar) .toolbar-search-field input { font-size: .81rem; padding-inline: 0; }
+  .panel-header :is(.unified-bank-toolbar,.reconciliation-toolbar) .bank-activity-view-toggle button { width: 32px; min-width: 32px; padding-inline: 4px; }
+  .directory-header .secondary-button { padding-inline: 7px; font-size: .82rem; }
+  .management-report-page-header:has(.with-period) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); }
+  .management-report-page-header .searchable-select-input { padding-inline: 5px; }
+  .contracts-header-actions .primary-button span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .contracts-header-actions .primary-button { width: 40px; min-height: 38px; padding: 0; }
+  .position-toolbar h1 { font-size: 1.2rem; }
+  .position-toolbar .cash-flow-topbar-actions > button { gap: 4px; padding-inline: 5px; }
+}
+
+@media (max-width: 360px) {
+  .bank-overview-header .bank-headline-metrics:has(> :nth-child(3):last-child) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 8px;
+  }
+  .bank-headline-metrics:has(> :nth-child(3):last-child) .bank-headline-metric:first-child { grid-column: 1 / -1; }
+  .bank-headline-metrics:has(> :nth-child(3):last-child) .bank-headline-metric:nth-child(2) {
+    padding-left: 0;
+    border-left: 0;
+  }
 }

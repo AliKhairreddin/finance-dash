@@ -1,6 +1,8 @@
 import { activePreview, dashboardApiBase as apiBase } from "@/lib/dashboard-preview";
-import { dashboardPages, type DashboardPage } from "../shared/dashboardActivity";
+import { dashboardPageLabels, dashboardPages, type DashboardPage } from "../shared/dashboardActivity";
 import { PreviewPage } from "./features/preview/PreviewPage";
+import { Categories } from "@/features/settings/Categories";
+import { UrlStateLink } from "@/components/ui/url-state-link";
 import { ActivityLog } from "./features/activity-log/ActivityLog";
 import { useDashboardActivity } from "./features/activity-log/useDashboardActivity";
 import { canSharePartnerUpdates } from "../shared/partnerUpdates";
@@ -20,15 +22,12 @@ import { revolutEntityViews, type RevolutEntityView, revolutEntities, revolutLab
 import { accountBalanceGroups, accountBalanceRow, companyBalanceCards, pendingBalanceCompanies, slashVirtualBalanceRows } from "../shared/accountBalanceGroups";
 import { DocumentsView } from "@/features/expenses/DocumentsView";
 import {
-  ArrowDownUp,
   ArrowDownRight,
   ArrowUpRight,
   BadgeDollarSign,
   Banknote,
-  BookOpen,
   Building2,
   Check,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
@@ -37,11 +36,9 @@ import {
   Download,
   FileText,
   FilePlus2,
-  Home,
   ReceiptText,
   Info,
   KeyRound,
-  Landmark,
   Link2,
   Loader2,
   LogOut,
@@ -53,14 +50,11 @@ import {
   RefreshCw,
   Save,
   Search,
-  Settings,
   ShieldCheck,
   Sparkles,
   Sun,
   Trash2,
-  TrendingUp,
   Upload,
-  UserRound,
   WalletCards,
   X
 } from "lucide-react";
@@ -79,8 +73,8 @@ import {
   useState
 } from "react";
 import { createPortal } from "react-dom";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { UrlStateLink } from "@/components/ui/url-state-link";
+import { DashboardSidebar as Sidebar } from "@/components/DashboardSidebar";
+import { Button } from "@/components/ui/button";
 import { BankPeriodPicker, CalendarDatePicker, CalendarPeriodPicker } from "@/components/ui/calendar-period-picker";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ActiveFilterBar, type ActiveFilter, FilterFieldGroup, FilterPopover, ToolbarSearchField } from "@/components/ui/filter-toolbar";
@@ -704,6 +698,9 @@ function App() {
   useEffect(() => {
     if (session && !dashboardPageAllowed(session.role, requestedTab, session.username)) setActiveTab(dashboardHomePage(session.role));
   }, [session, requestedTab, setActiveTab]);
+  useEffect(() => {
+    if (session) document.title = `${dashboardPageLabels[activeTab]} · Finance`;
+  }, [activeTab, session]);
   const [incomeAutomationReadAt, setIncomeAutomationReadAt] = useState<string | undefined>(() => {
     return window.localStorage.getItem(incomeAutomationReadStorageKey) ?? undefined;
   });
@@ -2219,7 +2216,7 @@ function App() {
       />
   );
   if (session && (activeTab === "preview" || activeTab === "activity-log" || activeTab === "cash-flow-received")) {
-    return <main className="app-shell">{sidebar}<div className="main-column"><div className="route-stage" key={activeTab}>
+    return <main className="app-shell">{sidebar}<div className="main-column" id="dashboard-content" tabIndex={-1}><div className="route-stage" key={activeTab}>
       {activeTab === "preview" && <PreviewPage />}
       {activeTab === "activity-log" && <ActivityLog apiBase={apiBase} />}
       {activeTab === "cash-flow-received" && <ReceivedCashFlow apiBase={apiBase} />}
@@ -2289,7 +2286,7 @@ function App() {
   }
 
   if (session?.role === "top-up-reviewer") {
-    return <main className="app-shell"><Sidebar activeTab={activeTab} role={session.role} username={session.username} incomeAutomationUnreadCount={0} topUpPendingCount={topUpPendingCount} themeMode={themeMode} onToggleTheme={toggleThemeMode} onSync={async () => {}} isSyncing={false} /><div className="main-column"><div className="route-stage" key={activeTab}>
+    return <main className="app-shell"><Sidebar activeTab={activeTab} role={session.role} username={session.username} incomeAutomationUnreadCount={0} topUpPendingCount={topUpPendingCount} themeMode={themeMode} onToggleTheme={toggleThemeMode} onSync={async () => {}} isSyncing={false} /><div className="main-column" id="dashboard-content" tabIndex={-1}><div className="route-stage" key={activeTab}>
       {activeTab === "documents" ? <DocumentsView apiBase={apiBase} /> : <TopUpsView apiBase={apiBase} />}
     </div></div></main>;
   }
@@ -2368,7 +2365,7 @@ function App() {
   return (
     <main className="app-shell">
       {sidebar}
-      <div className="main-column">
+      <div className="main-column" id="dashboard-content" tabIndex={-1}>
         {(error || notice) && (
           <div className={error ? "toast error" : "toast"} role={error ? "alert" : "status"} aria-live={error ? "assertive" : "polite"}>
             {error ? <CircleAlert size={16} /> : <Check size={16} />}
@@ -2402,7 +2399,7 @@ function App() {
                 <span>Cash & wallets</span>
                 <small>{groupedHoldingMoney(dashboard.holdings)}</small>
               </article>
-              <article className="liability">
+              <article className="liability" data-has-debt={Object.values(cardLiabilities).some(amount => amount > 0)}>
                 <InfoPopover label="card debt"><span>Card debt is shown for visibility but is not deducted from available liquidity.</span></InfoPopover>
                 <strong><AnimatedNumber animationKey="overview-card-liabilities" value={formatUsdCurrencyTotal(cardLiabilities, dashboard.fxRates, money(0))} /></strong>
                 <span>Card debt · not deducted</span>
@@ -2955,7 +2952,7 @@ function TransactionReviewerWorkspace({
                 <ToolbarSearchField
                   ariaLabel="Search bank transactions"
                   className="bank-toolbar-search"
-                  placeholder="Search transactions"
+                  placeholder="Search"
                   value={searchTerm}
                   onChange={setSearchTerm}
                 />
@@ -3071,286 +3068,6 @@ function ThemeToggle({ themeMode, onToggle }: { themeMode: ThemeMode; onToggle: 
   );
 }
 
-function SidebarActions({
-  id,
-  open,
-  themeMode,
-  onToggleOpen,
-  onToggleTheme,
-  onSync,
-  isSyncing,
-  mobile = false,
-  canSync = true
-}: {
-  canSync?: boolean;
-  id: string;
-  open: boolean;
-  themeMode: ThemeMode;
-  onToggleOpen: () => void;
-  onToggleTheme: () => void;
-  onSync: () => Promise<void>;
-  isSyncing: boolean;
-  mobile?: boolean;
-}) {
-  const nextTheme = themeMode === "dark" ? "light" : "dark";
-  const menuId = `${id}-menu`;
-  return (
-    <div className={`sidebar-actions-group ${mobile ? "mobile-sidebar-actions" : ""}`}>
-      <Button
-        aria-controls={menuId}
-        aria-expanded={open}
-        className="sidebar-actions-trigger"
-        data-testid={`${id}-trigger`}
-        onClick={onToggleOpen}
-        type="button"
-      >
-        <UserRound aria-hidden="true" size={16} />
-        <span>Account</span>
-        <ChevronDown aria-hidden="true" className={open ? "open" : ""} size={15} />
-      </Button>
-      {open && (
-        <div className="sidebar-actions-list" data-testid={`${id}-menu`} id={menuId}>
-          <Button
-            aria-label={`Switch to ${nextTheme} mode`}
-            className="sidebar-action-item"
-            onClick={onToggleTheme}
-            title={`Switch to ${nextTheme} mode`}
-            type="button"
-          >
-            {themeMode === "dark" ? <Sun aria-hidden="true" size={15} /> : <Moon aria-hidden="true" size={15} />}
-            <span>{nextTheme === "dark" ? "Dark mode" : "Light mode"}</span>
-          </Button>
-          {canSync && <Button
-            aria-label="Refresh and sync dashboard data"
-            className="sidebar-action-item"
-            disabled={isSyncing}
-            onClick={() => void onSync()}
-            title="Import current bank activity and refresh dashboard data"
-            type="button"
-          >
-            {isSyncing ? <Loader2 aria-hidden="true" className="spin" size={15} /> : <RefreshCw aria-hidden="true" size={15} />}
-            <span>{isSyncing ? "Syncing" : "Sync data"}</span>
-          </Button>}
-          {!activePreview && <a className="sidebar-action-item sidebar-logout-action" href="/logout">
-            <LogOut aria-hidden="true" size={15} />
-            <span>Log out</span>
-          </a>}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function Sidebar({
-  activeTab,
-  role,
-  username,
-  incomeAutomationUnreadCount,
-  topUpPendingCount,
-  themeMode,
-  onToggleTheme,
-  onSync,
-  isSyncing
-}: {
-  activeTab: ActiveTab;
-  role: DashboardSession["role"];
-  username: string;
-  incomeAutomationUnreadCount: number;
-  topUpPendingCount: number | null;
-  themeMode: ThemeMode;
-  onToggleTheme: () => void;
-  onSync: () => Promise<void>;
-  isSyncing: boolean;
-}) {
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [actionsMenuOpen, setActionsMenuOpen] = useState(false);
-  const sidebarRef = useRef<HTMLElement>(null);
-  type SidebarItem = { id: ActiveTab; label: string; icon: React.ReactNode };
-  const primaryItems: SidebarItem[] = [
-    { id: "overview", label: "Overview", icon: <Home size={17} /> },
-    { id: "analytics", label: "Analytics", icon: <PieChart size={17} /> },
-    { id: "media-spend", label: "Media spend", icon: <BadgeDollarSign size={17} /> },
-    { id: "banks", label: "Banks", icon: <Landmark size={17} /> },
-  ];
-  const operationsItems: SidebarItem[] = [
-    { id: "management", label: "Management", icon: <BookOpen size={17} /> },
-    { id: "distribution", label: "Distribution", icon: <CircleDollarSign size={17} /> }
-  ];
-  const accountingItems: SidebarItem[] = [
-    { id: "revenue", label: "Revenue", icon: <BadgeDollarSign size={17} /> },
-    { id: "redtrack", label: "RedTrack", icon: <TrendingUp size={17} /> },
-    { id: "invoices", label: "Invoices", icon: <FileText size={17} /> },
-    { id: "expenses", label: "Expenses", icon: <ReceiptText size={17} /> },
-    { id: "top-ups", label: "Top-up requests", icon: <CircleDollarSign size={17} /> },
-    { id: "documents", label: "Documents", icon: <FileText size={17} /> }
-  ];
-  const cashFlowItems: SidebarItem[] = [
-    { id: "cash-flow", label: "Position", icon: <WalletCards size={17} /> },
-    { id: "cash-flow-received", label: "Received reports", icon: <FileText size={17} /> },
-    { id: "cash-flow-invoices", label: "Open invoices", icon: <FileText size={17} /> },
-    { id: "media-funding", label: "Provider funds", icon: <CircleDollarSign size={17} /> }
-  ];
-  const workspaceItems: SidebarItem[] = [
-    { id: "providers", label: "Companies", icon: <Building2 size={17} /> },
-    { id: "contracts", label: "Contracts", icon: <FileText size={17} /> },
-    { id: "preview", label: "Preview", icon: <UserRound size={17} /> },
-    { id: "activity-log", label: "Activity Log", icon: <ShieldCheck size={17} /> },
-    { id: "settings", label: "Settings", icon: <Settings size={17} /> }
-  ];
-  const activeItem = [...primaryItems, ...cashFlowItems, ...accountingItems, ...operationsItems, ...workspaceItems]
-    .find((item) => item.id === activeTab) ?? primaryItems[0];
-
-  useEffect(() => {
-    if (!mobileMenuOpen && !actionsMenuOpen) return;
-
-    function closeOnOutsidePress(event: PointerEvent) {
-      if (!sidebarRef.current?.contains(event.target as Node)) {
-        setMobileMenuOpen(false);
-        setActionsMenuOpen(false);
-      }
-    }
-
-    function closeOnEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setMobileMenuOpen(false);
-        setActionsMenuOpen(false);
-      }
-    }
-
-    document.addEventListener("pointerdown", closeOnOutsidePress);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.removeEventListener("pointerdown", closeOnOutsidePress);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [actionsMenuOpen, mobileMenuOpen]);
-
-  function closeNavigationMenus() {
-    setMobileMenuOpen(false);
-    setActionsMenuOpen(false);
-  }
-
-  function navigationLink(item: SidebarItem, nested = false, mobile = false) {
-    if (!dashboardPageAllowed(role, item.id, username)) return null;
-    const unreadCount = item.id === "revenue" ? incomeAutomationUnreadCount : item.id === "top-ups" ? topUpPendingCount ?? 0 : 0;
-    return (
-      <UrlStateLink
-        key={item.id}
-        stateKey="page"
-        value={item.id}
-        defaultValue="overview"
-        aria-label={unreadCount > 0 ? `${item.label}, ${unreadCount} ${item.id === "top-ups" ? "requests awaiting action" : `unread automation ${unreadCount === 1 ? "update" : "updates"}`}` : item.label}
-        className={`${buttonVariants()} ${activeTab === item.id ? "active" : ""} ${nested ? "nested" : ""} ${unreadCount > 0 ? "has-meta" : ""}`}
-        onNavigate={closeNavigationMenus}
-        aria-current={activeTab === item.id ? "page" : undefined}
-        role={mobile ? "menuitem" : undefined}
-        title={item.label}
-      >
-        {item.icon}
-        <span>{item.label}</span>
-        {unreadCount > 0 && (
-          <span aria-hidden="true" className="sidebar-notification-badge">
-            {unreadCount > 99 ? "99+" : unreadCount}
-          </span>
-        )}
-      </UrlStateLink>
-    );
-  }
-
-  return (
-    <aside className="sidebar" aria-label="Finance dashboard navigation" ref={sidebarRef}>
-      <div className="mobile-command-bar">
-        <div className="mobile-nav-shell">
-          <Button
-            aria-controls="mobile-navigation-menu"
-            aria-expanded={mobileMenuOpen}
-            aria-haspopup="menu"
-            className="mobile-nav-trigger"
-            data-testid="mobile-nav-trigger"
-            onClick={() => {
-              setMobileMenuOpen((current) => !current);
-              setActionsMenuOpen(false);
-            }}
-            type="button"
-          >
-            <span className="mobile-nav-current">{activeItem.icon}<span>{activeItem.label}</span></span>
-            <ChevronDown className={mobileMenuOpen ? "open" : ""} size={18} />
-          </Button>
-          {mobileMenuOpen && (
-            <div className="mobile-nav-menu" data-testid="mobile-nav-menu" id="mobile-navigation-menu" role="menu">
-              {primaryItems.map((item) => navigationLink(item, false, true))}
-              <div className="mobile-nav-group-label">Accounting</div>
-              {accountingItems.map((item) => navigationLink(item, false, true))}
-              {role === "administrator" && <div className="mobile-nav-group-label">Cash Flow</div>}
-              {cashFlowItems.map((item) => navigationLink(item, false, true))}
-              {operationsItems.some(item => dashboardPageAllowed(role, item.id, username)) && <><div className="mobile-nav-group-label has-badge">
-                <span>Operations</span>
-                <span className="sidebar-beta-badge">Beta</span>
-              </div>
-              {operationsItems.map((item) => navigationLink(item, false, true))}</>}
-              {role === "administrator" && <div className="mobile-nav-group-label">Workspace</div>}
-              {workspaceItems.map((item) => navigationLink(item, false, true))}
-            </div>
-          )}
-        </div>
-        <SidebarActions
-              canSync={!activePreview && role !== "top-up-reviewer"}
-          id="mobile-account-actions"
-          isSyncing={isSyncing}
-          mobile
-          onSync={onSync}
-          onToggleOpen={() => {
-            setActionsMenuOpen((current) => !current);
-            setMobileMenuOpen(false);
-          }}
-          onToggleTheme={onToggleTheme}
-          open={actionsMenuOpen}
-          themeMode={themeMode}
-        />
-      </div>
-      <div className="sidebar-brand">
-        <Banknote size={19} />
-        <strong>Finance</strong>
-      </div>
-      <nav className="sidebar-nav">
-        {primaryItems.map((item) => navigationLink(item))}
-        <div className="sidebar-section-label">Accounting</div>
-        <div className="sidebar-income-group">
-          {accountingItems.map((item) => navigationLink(item, true))}
-        </div>
-        {role === "administrator" && <><div className="sidebar-section-label">Cash Flow</div>
-        <div className="sidebar-income-group">
-          {cashFlowItems.map((item) => navigationLink(item, true))}
-        </div></>}
-        {operationsItems.some(item => dashboardPageAllowed(role, item.id, username)) && <><div className="sidebar-section-label has-badge">
-          <span>Operations</span>
-          <span className="sidebar-beta-badge">Beta</span>
-        </div>
-        <div className="sidebar-income-group">
-          {operationsItems.map((item) => navigationLink(item, true))}
-        </div></>}
-        {role === "administrator" && <><div className="sidebar-section-label">Workspace</div>
-        <div className="sidebar-income-group">
-          {workspaceItems.map((item) => navigationLink(item, true))}
-        </div></>}
-      </nav>
-      <div className="sidebar-footer">
-        {activeTab === "management" && <p>Live operations · report imported separately</p>}
-        <SidebarActions
-              canSync={!activePreview && role !== "top-up-reviewer"}
-          id="desktop-account-actions"
-          isSyncing={isSyncing}
-          onSync={onSync}
-          onToggleOpen={() => setActionsMenuOpen((current) => !current)}
-          onToggleTheme={onToggleTheme}
-          open={actionsMenuOpen}
-          themeMode={themeMode}
-        />
-      </div>
-    </aside>
-  );
-}
-
 function MetricCard({
   icon,
   label,
@@ -3370,13 +3087,9 @@ function MetricCard({
 }) {
   return (
     <article className={`metric-card ${danger ? "danger" : ""} ${good ? "good" : ""}`}>
-      <div className="metric-icon">{icon}</div>
-      <div className="metric-card-content">
-        <InfoPopover label={label}>{detail}</InfoPopover>
-        <strong><AnimatedNumber animationKey={`overview-metric-${label}`} value={value} /></strong>
-        <span>{label}</span>
-        {breakdown && <small className="currency-breakdown">{breakdown}</small>}
-      </div>
+      <div className="metric-card-label">{icon}{label}<InfoPopover label={label}>{detail}</InfoPopover></div>
+      <strong><AnimatedNumber animationKey={`overview-metric-${label}`} value={value} /></strong>
+      {breakdown && <small className="currency-breakdown">{breakdown}</small>}
     </article>
   );
 }
@@ -4273,18 +3986,20 @@ function BanksView({
       {bankPeriodMetricsError && <div className="income-callout warning" role="alert"><span>{bankPeriodMetricsError}{periodSnapshot ? " Showing the previous calculation." : ""}</span><Button className="secondary-button" disabled={isLoadingBankPeriodMetrics} onClick={onRetryPeriodMetrics}>Retry totals</Button></div>}
       <section className="panel wide-panel bank-overview-bar">
         <div className={`panel-header bank-overview-header${isManualOnlyBankSource(activeBank) ? " bank-manual-header" : activeBank === "amex" ? " bank-amex-header" : ""}`}>
-          <div className="bank-overview-title">
-            <p className="eyebrow">Banks</p>
-            <h2>{activeBankLabel}</h2>
-            {activeBank === "amex" && <LatestAmexStatement />}
-            {activeBank === "amex" && activeSourceStatus?.configured && syncStatus}
+          <div className="bank-heading">
+            <div className="bank-overview-title">
+              <p className="eyebrow">Banks</p>
+              <h2>{activeBankLabel}</h2>
+              {activeBank === "amex" && <LatestAmexStatement />}
+              {activeBank === "amex" && activeSourceStatus?.configured && syncStatus}
+            </div>
+            {isManualOnlyBankSource(activeBank) ? <span className="status-pill">Manual ledger</span> : activeBank !== "amex" && syncStatus}
           </div>
           {headerMetrics && (
             <div className="bank-headline-metrics" aria-label={`${activeBankLabel} key metrics`}>
               {headerMetrics}
             </div>
           )}
-          {isManualOnlyBankSource(activeBank) ? <span className="status-pill">Manual ledger</span> : activeBank !== "amex" && syncStatus}
           <div className="bank-header-controls">
             {activeBank === "amex" && <AmexStatementImport onImported={onStatementImported} />}
             {activeBank === "mercury" && (
@@ -4703,8 +4418,12 @@ function BankSyncStatus({
         : tone === "good"
           ? <Check aria-hidden="true" size={15} />
           : <CircleAlert aria-hidden="true" size={15} />}
-      <span>{label}</span>
+      <span className="bank-status-full">{label}</span>
+      <span className="bank-status-compact">{backgroundIsRunning ? "Syncing" : issues.length ? "Attention" :
+        backgroundFailed ? "Sync failed" : backgroundPending ? "Pending" : allLive ? "Live" :
+        integrationStatuses.length ? "Partial" : "Manual"}</span>
       <InfoPopover label="bank sync status">
+        <strong>{label}</strong>
         {details.map((detail) => <span key={detail}>{detail}</span>)}
       </InfoPopover>
     </div>
@@ -7563,7 +7282,7 @@ function ProvidersView({
   return (
     <section className="panel">
       <header className="panel-header directory-header">
-        <h2>Companies</h2>
+        <div className="row-actions"><h2>Companies</h2><span className="total-pill">{visibleProviders.length}</span></div>
         <Button className="secondary-button" onClick={onAdd}><Plus size={16} /> Add company</Button>
         <NativeSelect aria-label="Directory filter" value={scope} onValueChange={value => setScope(value as "all" | ProviderType)}>
           <NativeSelectOption value="all">All companies</NativeSelectOption>
@@ -7575,7 +7294,7 @@ function ProvidersView({
           <input
             aria-label="Search companies"
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search companies"
+            placeholder="Search"
             type="search"
             value={query}
           />
@@ -7614,9 +7333,9 @@ function ProvidersView({
                 )}
               </div>
             </div>
-            <div className="tag-list">
-              {provider.tags.length > 0 ? provider.tags.map((tag) => <span key={tag}>{tag}</span>) : <span>No tags</span>}
-            </div>
+            {provider.tags.length > 0 && <div className="tag-list">
+              {provider.tags.map(tag => <span key={tag}>{tag}</span>)}
+            </div>}
             <div className="provider-detail-list">
               {provider.source === "merit" && <span className="provider-sync-label">Synced from Merit</span>}
               {provider.email && <span>{provider.email}</span>}
@@ -7636,14 +7355,10 @@ function ProvidersView({
               {provider.meritDetails?.bankAccount && <span>Bank: {provider.meritDetails.bankAccount}</span>}
             </div>
             <div className="alias-list">
-              {provider.aliases.filter((alias) => alias.trim().toLowerCase() !== provider.name.trim().toLowerCase()).length > 0 ? (
-                provider.aliases
+              {provider.aliases
                   .filter((alias) => alias.trim().toLowerCase() !== provider.name.trim().toLowerCase())
                   .slice(0, 6)
-                  .map((alias) => <span key={alias}>{alias}</span>)
-              ) : (
-                <span className="muted-chip">No known bank aliases</span>
-              )}
+                  .map((alias) => <span key={alias}>{alias}</span>)}
             </div>
             {provider.type === "client" && (
               <div className="company-revenue-rules">
@@ -7677,8 +7392,9 @@ function ProvidersView({
           </article>
         ))}
         {visibleProviders.length === 0 && (
-          <div className="empty-state">
+          <div className="empty-state" role="status">
             {normalizedQuery ? `No companies match “${query.trim()}”` : "No companies in this filter"}
+            {(normalizedQuery || scope !== "all") && <Button variant="outline" onClick={() => { setQuery(""); setScope("all"); }}>Clear filters</Button>}
           </div>
         )}
       </div>
@@ -7749,6 +7465,9 @@ function DeleteCompanyDialog({
   );
 }
 
+const settingsSections = ["connections", "categories", "owners", "ai"] as const;
+const settingsLabels = { connections: "Connections", categories: "Categories", owners: "Owners", ai: "AI" };
+
 function SettingsView({
   dashboard,
   onCreateTeam,
@@ -7771,6 +7490,7 @@ function SettingsView({
   onSaveAiSettings: (payload: SaveAiSettingsPayload) => Promise<void>;
   onRunAiPrompt: (payload: AiPromptPayload) => Promise<AiPromptResult>;
 }) {
+  const [section] = useUrlState("settingsSection", "connections", { allowedValues: settingsSections });
   const missing = dashboard.integrationStatus.flatMap((item) => item.needs.map((need) => ({ source: item.label, need })));
   const meritIntegration = dashboard.integrationStatus.find((integration) => integration.id === "merit");
   const [selectedModel, setSelectedModel] = useState(dashboard.aiSettings.model);
@@ -7876,7 +7596,14 @@ function SettingsView({
 
   return (
     <div className="settings-stack">
-      <section className="panel">
+      <header className="settings-heading">
+        <h1>Settings</h1>
+        <nav className="settings-links" aria-label="Settings sections">
+          {settingsSections.map(id => <UrlStateLink key={id} stateKey="settingsSection" value={id} defaultValue="connections"
+            aria-current={section === id ? "page" : undefined}>{settingsLabels[id]}</UrlStateLink>)}
+        </nav>
+      </header>
+      {section === "connections" && <section className="panel">
         <div className="panel-header">
           <div>
             <p className="eyebrow">API readiness</p>
@@ -7896,16 +7623,10 @@ function SettingsView({
               </div>
               <p className={integration.issue ? "integration-issue" : undefined}>{integration.message}</p>
               {integration.id === "wise" && integration.issue && <Button className="secondary-button" onClick={onOpenWise}>Open Wise</Button>}
-              {integration.needs.length > 0 && <span className="field-help">Administrator: configure these server settings to enable this connection.</span>}
-              <div className="need-list">
-                {integration.needs.length > 0 ? (
-                  integration.needs.map((need) => <code key={need}>{need}</code>)
-                ) : integration.issue ? (
-                  <code className="warning-code">connection needs attention</code>
-                ) : (
-                  <code>configured</code>
-                )}
-              </div>
+              {integration.needs.length > 0 && <details className="connection-fields">
+                <summary>{integration.needs.length} missing server {integration.needs.length === 1 ? "setting" : "settings"}</summary>
+                <div className="need-list">{integration.needs.map(need => <code key={need}>{need}</code>)}</div>
+              </details>}
             </article>
           ))}
         </div>
@@ -7921,72 +7642,11 @@ function SettingsView({
             Marking paid here never marks paid in Merit.
           </span>
         </div>
-      </section>
-      <section className="panel category-management-panel">
-        <div className="panel-header">
-          <div>
-            <p className="eyebrow">Accounting setup</p>
-            <h2>Categories</h2>
-          </div>
-          <div className="row-actions">
-            <span className="total-pill">{dashboard.transactionCategories.length} categories</span>
-            <Button className="primary-button" type="button" onClick={() => setCategoryEditor("new")}>
-              <Plus size={16} />
-              Add category
-            </Button>
-          </div>
-        </div>
-        <p className="section-intro">
-          Categories are available anywhere transactions or revenue rules are classified. Built-in names and types stay locked because reporting logic depends on them.
-        </p>
-        <div className="category-management-list" role="list">
-          {dashboard.transactionCategories.map((category) => {
-            const usageCount = categoryUsage.get(category.name) ?? 0;
-            const deleteDisabled = category.system || usageCount > 0;
-            const deleteTitle = category.system
-              ? "Built-in categories cannot be deleted"
-              : usageCount > 0
-                ? `Reassign ${usageCount} ${usageCount === 1 ? "reference" : "references"} before deleting`
-                : `Delete ${category.name}`;
-            return (
-              <article className="category-management-row" key={category.id} role="listitem">
-                <span className="category-color-swatch" style={{ backgroundColor: category.color }} aria-hidden="true" />
-                <div className="category-management-name">
-                  <strong>{category.name}</strong>
-                  <span>{category.system ? "Built-in" : "Custom"}</span>
-                </div>
-                <span className={`category-direction-pill ${category.direction}`}>
-                  {category.direction === "in" ? "Money in" : category.direction === "out" ? "Money out" : "Money in & out"}
-                </span>
-                <span className="category-usage">{usageCount} {usageCount === 1 ? "reference" : "references"}</span>
-                <div className="row-actions">
-                  <Button
-                    className="icon-button"
-                    type="button"
-                    aria-label={`Edit ${category.name}`}
-                    title={`Edit ${category.name}`}
-                    onClick={() => setCategoryEditor(category)}
-                  >
-                    <Pencil size={15} />
-                  </Button>
-                  <Button
-                    className="icon-button destructive-icon-button"
-                    type="button"
-                    aria-label={`Delete ${category.name}`}
-                    title={deleteTitle}
-                    disabled={deleteDisabled}
-                    onClick={() => setCategoryDeleteTarget(category)}
-                  >
-                    <Trash2 size={15} />
-                  </Button>
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      </section>
+      </section>}
+      {section === "categories" && <Categories categories={dashboard.transactionCategories} usage={categoryUsage}
+        onEdit={setCategoryEditor} onDelete={setCategoryDeleteTarget} />}
 
-      <section className="panel">
+      {section === "owners" && <section className="panel">
         <div className="panel-header">
           <div>
             <p className="eyebrow">Operating setup</p>
@@ -8014,9 +7674,9 @@ function SettingsView({
             <span key={team.id}>{team.name}</span>
           ))}
         </div>
-      </section>
+      </section>}
 
-      <section className="panel">
+      {section === "ai" && <section className="panel">
         <div className="panel-header">
           <div>
             <p className="eyebrow">AI settings</p>
@@ -8080,7 +7740,7 @@ function SettingsView({
             </div>
           )}
         </form>
-      </section>
+      </section>}
 
       {categoryEditor && (
         <TransactionCategoryDialog

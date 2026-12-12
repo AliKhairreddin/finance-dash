@@ -86,7 +86,7 @@ function ManagementReportUpload({ apiBase, onImported }: { apiBase: string; onIm
     }} />
     <Button type="button" variant="outline" disabled={uploading} onClick={() => input.current?.click()} title="Upload a management report .xlsx workbook (up to 10 MB)">
       {uploading ? <Loader2 size={15} className="spin" aria-hidden="true" /> : <Upload size={15} aria-hidden="true" />}
-      {uploading ? "Importing workbook…" : "Upload report"}
+      <span>{uploading ? "Importing workbook…" : "Upload report"}</span>
     </Button>
     {error && <p className="inline-error" role="alert">{error}</p>}
   </div>;
@@ -168,7 +168,7 @@ function monthPeriodOptionLabel(value: string): string {
 function yearToDateOptionLabel(value: string): string {
   const date = new Date(`${value}T00:00:00`);
   const end = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(date);
-  return `Year to date · Jan 1–${end}`;
+  return `YTD · Jan 1–${end}`;
 }
 
 function valueTone(value: number): string {

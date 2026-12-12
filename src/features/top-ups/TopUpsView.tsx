@@ -16,7 +16,7 @@ const amount = (n: number | undefined, currency: string) => n === undefined ? "�
 const title = (s: string) => s.split("_").map(v => v[0]?.toUpperCase() + v.slice(1)).join(" ");
 const columns = ["number", "requestType", "companyName", "team", "amount", "lastThreeDaysSpend", "expectedThreeDaysSpend", "status", "createdAt"] as const;
 type Sort = typeof columns[number];
-const labels: Record<Sort, string> = { number: "Request", requestType: "Type", companyName: "Recipient / company", team: "Team / member", amount: "Amount", lastThreeDaysSpend: "Last 3 days · USD", expectedThreeDaysSpend: "Next 3 days · USD", status: "Status", createdAt: "Submitted" };
+const labels: Record<Sort, string> = { number: "Request", requestType: "Type", companyName: "Recipient", team: "Team / member", amount: "Amount", lastThreeDaysSpend: "Last 3 days", expectedThreeDaysSpend: "Next 3 days", status: "Status", createdAt: "Submitted" };
 export function useTopUpSummary(apiBase: string, enabled: boolean) {
   const [count, setCount] = useState<number | null>(0);
   useEffect(() => { if (!enabled) return; let cancelled = false;
@@ -115,7 +115,53 @@ export function TopUpsView({ apiBase, administrator = false }: { apiBase: string
     </header>
     {notice && <p role="status">{notice}</p>}
     {error && <p role="alert" className="inline-error">{error}</p>}
-    {busy && !rows.length ? <p role="status"><Loader2 className="spin" size={18} /> Loading requests…</p> : <div className="table-wrap"><table className="data-table topup-request-table"><thead><tr>{administrator && !deleted && <th scope="col"><Checkbox aria-label="Select all matching deletable requests" disabled={!selectable.length || deleting} checked={allSelected} indeterminate={!allSelected && chosen.length > 0} onCheckedChange={checked => setSelectedIds(checked === true ? selectable.map(r => r._id) : [])} /></th>}{columns.map(key => <SortableTableHead key={key} sortKey={key} activeSortKey={sort} direction={direction} onSort={key => { if (sort === key) setDirection(direction === "asc" ? "desc" : "asc"); else { setSort(key); setDirection("asc"); } }}>{labels[key]}</SortableTableHead>)}<th scope="col">Invoice</th></tr></thead><tbody>{visible.map(r => <tr key={r._id}>{administrator && !deleted && <td><Checkbox aria-label={`Select request #${r.number}`} disabled={deleting || !selectable.some(item => item._id === r._id)} checked={chosen.some(item => item._id === r._id)} onCheckedChange={checked => setSelectedIds(ids => checked === true ? [...ids.filter(id => id !== r._id), r._id] : ids.filter(id => id !== r._id))} /></td>}<td><Button variant="link" onClick={() => setSelected(r._id)}>#{r.number}</Button></td><td>{topUpTypeLabel(r)}</td><td><Button className="topup-company-button" variant="link" onClick={() => setSelected(r._id)}>{r.companyName}</Button>{!r.kind && !r.providerId && !isCryptoTopUp(r.currency) && <small>New provider · awaiting approval</small>}</td><td>{r.team}<small>{r.member}</small></td><td>{amount(r.amount, r.currency)}</td><td>{amount(r.lastThreeDaysSpend, "USD")}</td><td>{amount(r.expectedThreeDaysSpend, "USD")}</td><td><span className={`status-pill ${r.status === "paid" ? "good" : "warning"}`}>{title(r.status)}</span>{r.notificationError && <small className="inline-error">Telegram delivery failed</small>}</td><td>{new Date(r.createdAt).toLocaleString()}</td><td>{!r.documentId || !r.fileName ? "—" : r.contentType === "application/pdf" ? <PdfPreviewButton sourceUrl={`${apiBase}/top-ups/${r._id}/invoice`} fileName={r.fileName} /> : <a href={`${apiBase}/top-ups/${r._id}/invoice`} target="_blank" rel="noreferrer">View invoice</a>}</td></tr>)}{!visible.length && <tr><td colSpan={columns.length + 1 + (administrator && !deleted ? 1 : 0)}>No top-up requests{search || status !== "all" ? " match these filters" : " yet"}.</td></tr>}</tbody></table></div>}
+    {busy && !rows.length ? <p role="status"><Loader2 className="spin" size={18} /> Loading requests…</p> :
+      <div className="table-wrap">
+        <table className="data-table topup-request-table">
+          <thead>
+            <tr>
+              {administrator && !deleted && <th scope="col"><Checkbox aria-label="Select all matching deletable requests" disabled={!selectable.length || deleting} checked={allSelected} indeterminate={!allSelected && chosen.length > 0} onCheckedChange={checked => setSelectedIds(checked === true ? selectable.map(r => r._id) : [])} /></th>}
+              {columns.map(key => (
+                <SortableTableHead key={key} sortKey={key} activeSortKey={sort} direction={direction}
+                  onSort={key => {
+                    setDirection(sort === key && direction === "asc" ? "desc" : "asc");
+                    setSort(key);
+                  }}>
+                  {labels[key]}
+                </SortableTableHead>
+              ))}
+              <th scope="col">Invoice</th>
+            </tr>
+          </thead>
+          <tbody>
+            {visible.map(r => {
+              const created = new Date(r.createdAt);
+              return <tr key={r._id}>
+                {administrator && !deleted && <td className="topup-choice"><Checkbox aria-label={`Select request #${r.number}`} disabled={deleting || !selectable.some(item => item._id === r._id)} checked={chosen.some(item => item._id === r._id)} onCheckedChange={checked => setSelectedIds(ids => checked === true ? [...ids.filter(id => id !== r._id), r._id] : ids.filter(id => id !== r._id))} /></td>}
+                <td className="topup-number"><Button variant="link" onClick={() => setSelected(r._id)}>#{r.number}</Button></td>
+                <td className="topup-type">{topUpTypeLabel(r)}</td>
+                <td className="topup-recipient">
+                  <Button className="topup-company-button" variant="link" onClick={() => setSelected(r._id)}>{r.companyName}</Button>
+                  {!r.kind && !r.providerId && !isCryptoTopUp(r.currency) && <small>New provider · awaiting approval</small>}
+                </td>
+                <td className="topup-member">{r.team}<small>{r.member}</small></td>
+                <td className="topup-sum">{amount(r.amount, r.currency)}</td>
+                <td className="topup-previous"><small>{labels.lastThreeDaysSpend} · USD</small>{amount(r.lastThreeDaysSpend, "USD")}</td>
+                <td className="topup-next"><small>{labels.expectedThreeDaysSpend} · USD</small>{amount(r.expectedThreeDaysSpend, "USD")}</td>
+                <td className="topup-state">
+                  <span className={`status-pill ${r.status === "paid" ? "good" : "warning"}`}>{title(r.status)}</span>
+                  {r.notificationError && <small className="inline-error">Telegram delivery failed</small>}
+                </td>
+                <td className="topup-created">{created.toLocaleDateString()}<small>{created.toLocaleTimeString()}</small></td>
+                <td className="topup-invoice">{!r.documentId || !r.fileName ? "—" : r.contentType === "application/pdf" ? <PdfPreviewButton sourceUrl={`${apiBase}/top-ups/${r._id}/invoice`} fileName={r.fileName} /> : <a href={`${apiBase}/top-ups/${r._id}/invoice`} target="_blank" rel="noreferrer">View invoice</a>}</td>
+              </tr>;
+            })}
+            {!visible.length && <tr><td colSpan={columns.length + 1 + (administrator && !deleted ? 1 : 0)}>
+              No top-up requests{search || status !== "all" ? " match these filters" : " yet"}.
+            </td></tr>}
+          </tbody>
+        </table>
+      </div>}
     {deleteTargets && <Dialog open onOpenChange={open => { if (!open && !deleting) setDeleteTargets(null); }}><DialogContent><DialogTitle>Delete {deleteTargets.length} selected request{deleteTargets.length === 1 ? "" : "s"}?</DialogTitle><p>These requests will move to Deleted requests and can be restored. Invoices and history will be retained. Existing Revolut drafts must be managed in Revolut.</p><p>Requests {deleteTargets.map(r => `#${r.number}`).join(", ")}</p>{deleteError && <p role="alert" className="inline-error">{deleteError}</p>}<div className="row-actions"><Button variant="outline" disabled={deleting} onClick={() => setDeleteTargets(null)}>{deleteError ? "Close" : "Cancel"}</Button><Button variant="destructive" disabled={deleting || !!deleteError} onClick={() => void deleteSelected()}>{deleting ? "Deleting…" : `Delete ${deleteTargets.length} requests`}</Button></div></DialogContent></Dialog>}
     {detail && <TopUpDetail key={detail._id} record={detail} apiBase={apiBase} administrator={administrator} onClose={() => setSelected("")} onSaved={() => { void refresh(); window.dispatchEvent(new Event("finance:top-ups-changed")); }} />}
   </section>;

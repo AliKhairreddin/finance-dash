@@ -74,7 +74,67 @@
 
 .topup-detail-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}.topup-detail-grid dt{font-size:12px;color:var(--app-muted);margin-bottom:5px}.topup-detail-grid dd{margin:0;overflow-wrap:anywhere}.topup-detail{max-height:88dvh;overflow:auto;width:min(860px,95vw)!important;max-width:860px!important}.topup-detail h3{margin:18px 0 12px}.topup-events{display:grid;gap:8px;font-size:13px;list-style:none;padding:0}.topup-events li{display:flex;justify-content:space-between;gap:10px}.topup-detail .row-actions{flex-wrap:wrap;margin-top:15px}.topup-detail .topup-draft-form{display:grid;gap:12px}.topup-status-counts{display:flex;gap:8px;align-items:center}.topup-requests td{vertical-align:middle}.topup-requests td small{display:block;color:var(--app-muted);margin-top:3px}.topup-requests .topup-company-button{text-align:left;font-weight:600}.topup-restricted-nav{display:flex;gap:8px;margin-bottom:20px}@media(max-width:600px){.topup-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.topup-events li{flex-direction:column;gap:2px}}
 
-.topup-request-table{min-width:1160px}.topup-request-table td{white-space:nowrap}.topup-request-table td:nth-child(2){min-width:150px}.topup-request-table td:nth-child(3){min-width:130px}.topup-request-table td small{font-size:11px}
+.topup-request-table td { overflow-wrap: anywhere; }
+.topup-request-table td small { font-size: 11px; }
+.topup-request-table .topup-company-button {
+  display: block;
+  padding-inline: 0;
+  white-space: normal;
+  height: auto;
+  text-align: left;
+}
+.topup-request-table .topup-sum { font-weight: 650; font-variant-numeric: tabular-nums; }
+.topup-request-table :is(.topup-previous, .topup-next) small { display: none; }
+@container (min-width: 761px) {
+  .topup-request-table :is(td, th) { padding-inline: 8px; }
+  .topup-request-table :is(.topup-sum, .topup-previous, .topup-next, .topup-created) { white-space: nowrap; }
+  .topup-request-table .topup-recipient { min-width: 145px; }
+  .topup-request-table .topup-number button { padding-inline: 0; }
+}
+@container (max-width: 760px) {
+  .topup-requests .topup-request-table, .topup-request-table :is(thead, tbody) { display: block; min-width: 0; }
+  .topup-request-table thead tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px;
+    padding: 6px;
+    background: var(--table-head-bg);
+    border-bottom: 1px solid var(--line);
+  }
+  .topup-request-table thead tr th { position: static; padding: 0; border: 0; box-shadow: none; width: auto; }
+  .topup-request-table thead th:last-child { display: none; }
+  .topup-request-table th:has([role=checkbox]) { padding-inline: 6px; }
+  .topup-request-table .sortable-table-heading {
+    margin: 0; padding: 4px 6px; min-height: 32px;
+    font-weight: 550; font-size: .75rem; text-transform: none; letter-spacing: normal;
+  }
+  .topup-request-table .sortable-table-heading.active { color: var(--primary-text); background: var(--primary-bg); }
+  .topup-request-table tbody tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 6px 10px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .topup-request-table tbody tr td { width: auto; min-width: 0; padding: 0; white-space: normal; border: 0; }
+  .topup-request-table .topup-choice { grid-area: 1 / 1; }
+  .topup-request-table .topup-number { grid-area: 1 / 2; }
+  .topup-request-table tr:not(:has(.topup-choice)) .topup-number { grid-column: 1 / 3; }
+  .topup-request-table .topup-number button { padding: 0; }
+  .topup-request-table .topup-state { grid-area: 1 / 3; text-align: right; }
+  .topup-request-table .topup-recipient { grid-area: 2 / 1 / 3 / 3; }
+  .topup-request-table .topup-sum { grid-area: 2 / 3; text-align: right; }
+  .topup-request-table .topup-type { grid-area: 3 / 1 / 4 / 3; }
+  .topup-request-table .topup-member { grid-area: 3 / 3; text-align: right; }
+  .topup-request-table .topup-previous { grid-area: 4 / 1 / 5 / 3; }
+  .topup-request-table .topup-next { grid-area: 4 / 3; text-align: right; }
+  .topup-request-table :is(.topup-previous, .topup-next) small { display: block; }
+  .topup-request-table .topup-created { grid-area: 5 / 1 / 6 / 3; color: var(--app-muted); }
+  .topup-request-table .topup-invoice { grid-area: 5 / 3; text-align: right; }
+  .topup-request-table td[colspan] { grid-column: 1 / -1; }
+}
 .topup-detail .topup-draft-form select{width:100%;min-height:34px;border:1px solid var(--line);border-radius:8px;background:var(--control-bg);padding:6px 10px}
 
 .topup-delete-actions{border-top:1px solid var(--border);padding-top:1rem}.topup-delete-actions p{margin-bottom:.75rem}
