@@ -16,6 +16,7 @@
   },
   "durable_objects": {
     "bindings": [
+      { "name": "STATEMENTS_TEST_CODES", "class_name": "StatementsTestCode" },
       { "name": "SLASH_CARD_ALERTS", "class_name": "SlashCardAlerts" },
       { "name": "PARTNER_UPDATES", "class_name": "PartnerUpdates" },
       { "name": "TELEGRAM_INBOX", "class_name": "TelegramInbox" },
@@ -26,6 +27,7 @@
     ]
   },
   "exports": {
+    "StatementsTestCode": { "type": "durable-object", "storage": "sqlite" },
     "SlashCardAlerts": { "type": "durable-object", "storage": "sqlite" },
     "PartnerUpdates": { "type": "durable-object", "storage": "sqlite" },
     "TelegramInbox": { "type": "durable-object", "storage": "sqlite" },

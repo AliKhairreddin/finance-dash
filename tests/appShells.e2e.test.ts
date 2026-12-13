@@ -6,11 +6,14 @@ import { build } from "esbuild";
 import { Miniflare } from "miniflare";
 import ts from "typescript";
 import { createAuthSessionToken } from "../worker/auth";
+import { createHash, randomBytes } from "node:crypto";
+import { createStatementPassword } from "../worker/statementPassword";
 
 const finance = "finance.thatcanadian.dev";
 const statements = "statements.thatcanadian.dev";
 const receipts = "receipts.thatcanadian.dev";
 const secret = "isolated-app-shell-test-secret";
+const credential = await createStatementPassword("local-password-for-test-only");
 const config = ts.parseConfigFileTextToJson("wrangler.jsonc", await readFile("wrangler.jsonc", "utf8")).config;
 let runtime: Miniflare;
 
@@ -27,10 +30,15 @@ before(async () => {
         name, type: "worker",
         compatibilityDate: config.compatibility_date, compatibilityFlags: config.compatibility_flags,
         manifest: { mainModule: "worker.mjs", modules: { "worker.mjs": { type: "esm", contents: bundle.outputFiles[0].text } } },
-        exports: { TelegramOtpState: { type: "durable-object", storage: "sqlite" } },
+        exports: {
+          TelegramOtpState: { type: "durable-object", storage: "sqlite" },
+          StatementsTestCode: { type: "durable-object", storage: "sqlite" }
+        },
         env: {
           ASSETS: { type: "assets" },
           AUTH_SESSION_SECRET: { type: "text", value: secret },
+          STATEMENT_PASSWORD_USERS_JSON: { type: "text", value: JSON.stringify({ "ali m": credential, alaa: credential }) },
+          STATEMENTS_TEST_CODES: { type: "durable-object", workerName: name, exportName: "StatementsTestCode" },
           TELEGRAM_BOT_TOKEN: { type: "text", value: "local-test" },
           TELEGRAM_AUTH_USERS_JSON: { type: "text", value: JSON.stringify({ Ali: "1", "Ali M": "2", Alaa: "3", Amin: "4" }) },
           TELEGRAM_PASSWORDLESS_USERS_JSON: { type: "text", value: "[]" },
@@ -78,6 +86,35 @@ async function assertApp(host: string, routes: string[], file: string, user?: st
 
 test("public top-up links serve the built form", async () => {
   await assertApp(finance, ["/top-up", "/top-up/", "/payments", "/payments/?source=test"], "top-up.html");
+});
+
+test("Finance issues browser-bound, single-use Statements test codes only for Ali and Ali M", async () => {
+  const verifier = randomBytes(32).toString("base64url");
+  const challenge = createHash("sha256").update(verifier).digest("base64url");
+  const authorize = "/auth/statements-test?challenge=" + challenge;
+  const redeem = (code: string, value = verifier) => runtime.dispatchFetch("https://" + finance + "/auth/statements-test/redeem", {
+    method: "POST", redirect: "manual", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ code, verifier: value }).toString()
+  });
+  assert.equal((await fetchRoute(finance, authorize)).headers.get("Location"), "/login?returnTo=" + encodeURIComponent(authorize));
+  assert.equal((await fetchRoute(finance, authorize, "GET", "amin")).status, 403);
+  assert.equal((await fetchRoute(finance, authorize, "GET", "statement-password:alaa:" + credential.salt)).status, 403);
+  assert.equal((await fetchRoute(finance, "/auth/statements-test", "GET", "ali")).status, 400);
+  assert.equal((await redeem("invalid")).status, 400);
+  for (const [user, subject] of [["Ali", "ali"], ["Ali M", "statement-password:ali m:" + credential.salt]]) {
+    const start = await fetchRoute(finance, authorize + "&redirect_uri=https://example.org", "GET", subject);
+    assert.equal(start.status, 200);
+    assert.equal(start.headers.get("Cache-Control"), "no-store");
+    const html = await start.text();
+    assert.ok(html.includes('action="https://test.thatcanadian.dev/auth/finance"'));
+    assert.ok(!html.includes("example.org"));
+    const code = html.match(/name="code" value="([a-f0-9]{64})"/)?.[1];
+    assert.ok(code);
+    assert.equal((await redeem(code, randomBytes(32).toString("base64url"))).status, 400);
+    const results = await Promise.all([redeem(code), redeem(code)]);
+    assert.deepEqual(results.map(r => r.status).sort(), [200, 400]);
+    assert.deepEqual(await results.find(r => r.status === 200)!.json(), { username: user });
+  }
 });
 
 test("the receipt camera opens at its manifest start URL without a session", async () => {

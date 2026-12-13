@@ -43,6 +43,13 @@ interface DurableObjectTransaction {
 interface DurableObjectStorage extends DurableObjectTransaction {
 	transaction<T>(closure: (storage: DurableObjectTransaction) => Promise<T>): Promise<T>;
 }
+interface SqliteObjectStorage extends DurableObjectStorage {
+	readonly kv: {
+		get<T>(key: string): T | undefined;
+		put<T>(key: string, value: T): void;
+		delete(key: string): boolean;
+	};
+}
 
 interface DurableObjectState {
 	readonly storage: DurableObjectStorage;
@@ -50,6 +57,12 @@ interface DurableObjectState {
 
 interface DurableObjectNamespace<T> {
 	getByName(name: string): T;
+}
+interface DurableObjectId { toString(): string }
+interface LoginCodeNamespace extends DurableObjectNamespace<import("./worker/index").StatementsTestCode> {
+	newUniqueId(): DurableObjectId;
+	idFromString(id: string): DurableObjectId;
+	get(id: DurableObjectId): import("./worker/index").StatementsTestCode;
 }
 
 declare module "cloudflare:workers" {
@@ -179,11 +192,12 @@ interface __BaseEnv_WorkerEnv {
 	LEMONMAX_SPEND_CURRENCY: string;
 	LEMONMAX_SYNC_START_DATE: string;
 	TELEGRAM_OTP_STATE: DurableObjectNamespace<import("./worker/index").TelegramOtpState>;
+	STATEMENTS_TEST_CODES: LoginCodeNamespace;
 }
 declare namespace Cloudflare {
 	interface GlobalProps {
 		mainModule: typeof import("./worker/index");
-		durableNamespaces: "PartnerUpdates" | "TelegramInbox" | "TelegramOtpState" | "SlashCardAlerts";
+		durableNamespaces: "PartnerUpdates" | "TelegramInbox" | "TelegramOtpState" | "SlashCardAlerts" | "StatementsTestCode";
 	}
 	interface Env extends __BaseEnv_WorkerEnv {}
 }

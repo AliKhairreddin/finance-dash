@@ -1,3 +1,4 @@
+export { StatementsTestCode } from "./statementsTestCode";
 export { TelegramInbox } from "./telegramInbox";
 export { PartnerUpdates } from "./partnerUpdates";
 export { TelegramOtpState } from "./telegramOtpState";

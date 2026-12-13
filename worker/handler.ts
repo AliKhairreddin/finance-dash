@@ -14,6 +14,7 @@ import { draftKissterraWeek, existingKissterraInvoices, isKissterraPartner, kiss
 import { fetchTuneTotals } from "../shared/tune";
 import { handleRevolutAuthorization } from "./revolutAuthorization";
 import { routeStatementSurface, statementsInbox } from "./statementRouting";
+import { authorizeStatementsTest, redeemStatementsTest, testAuthorizationPath, testExchangePath } from "./statementsTestLogin";
 import { fetchAppShell, isPublicTopUpPath } from "./appShell";
 import { receiveStatementEmail } from "./statements";
 import { handleCognitiveFunds, handlePublicTopUps, handleTopUpApi, handleTopUpTelegram, refreshTopUpButtons, sendTopUpNotification, testWagnerNotice, topUpSetup, WagnerNoticeError } from "./topUps";
@@ -9445,12 +9446,14 @@ export default {
         return json({ ok: true });
       } catch (error) { return json({ message: "Top-up processing failed" }, { status: error instanceof WagnerNoticeError ? 424 : 502 }); }
     }
+    const url = new URL(request.url);
+    if (url.pathname === testExchangePath) return redeemStatementsTest(request, env);
     const authenticationResponse = await enforceSiteAuthentication(request, env, {
       onSessionActivity: (username, kind) => recordServerActivity(env, executionContext, username, kind, "Finance dashboard")
     });
     if (authenticationResponse) return authenticationResponse;
 
-    const url = new URL(request.url);
+    if (url.pathname === testAuthorizationPath) return authorizeStatementsTest(request, env);
     if (url.pathname.startsWith("/preview/") || url.pathname.startsWith("/api/preview/")) {
       return handleDashboardPreview(request, env, url, executionContext);
     }
