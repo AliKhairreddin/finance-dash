@@ -12,6 +12,7 @@ import { TELEGRAM_OTP_EXPIRY_MS } from "./telegramOtp";
 import {
   aminFinanceEmail,
   financePasswordHostname,
+  mediaPasswordUsername,
   parsePasswordCredentials,
   passwordAccountForLogin,
   statementPasswordUsers,
@@ -46,6 +47,7 @@ type AuthEnv = Pick<
 > & {
   STATEMENT_PASSWORD_USERS_JSON?: string;
   FINANCE_EMAIL_PASSWORD_USERS_JSON?: string;
+  FINANCE_MEDIA_PASSWORD_USERS_JSON?: string;
   TELEGRAM_TOPUP_USERS_JSON?: string;
   TELEGRAM_TRANSACTION_REVIEWER_USERS_JSON?: string;
   TELEGRAM_MEDIA_SPEND_USERS_JSON?: string;
@@ -85,6 +87,7 @@ interface LoginPageOptions {
   returnTo: string;
   scriptNonce: string;
   username?: string;
+  allowMethodSwitch?: boolean;
   error?: string;
 }
 
@@ -146,10 +149,16 @@ function telegramConfig(env: AuthEnv): TelegramAuthConfig | null {
     return "administrator";
   }
 
+  const mediaPasswordEnabled = mediaSpendUsers.some(user => user.normalizedUsername === mediaPasswordUsername
+    && roleFor(user) === "media-spend-reviewer");
+  const mediaPasswords = mediaPasswordEnabled
+    ? parsePasswordCredentials(env.FINANCE_MEDIA_PASSWORD_USERS_JSON, [mediaPasswordUsername])
+    : null;
   return {
     passwords: new Map([
       ...(parsePasswordCredentials(env.STATEMENT_PASSWORD_USERS_JSON, statementPasswordUsers) ?? []),
-      ...(parsePasswordCredentials(env.FINANCE_EMAIL_PASSWORD_USERS_JSON, [aminFinanceEmail]) ?? [])
+      ...(parsePasswordCredentials(env.FINANCE_EMAIL_PASSWORD_USERS_JSON, [aminFinanceEmail]) ?? []),
+      ...(mediaPasswords ?? [])
     ]),
     users: users.map(user => ({ ...user, role: roleFor(user) })),
     passwordlessUsernames,
@@ -427,15 +436,23 @@ function htmlResponse(
 function loginForm(options: LoginPageOptions): string {
   const returnTo = escapeHtml(options.returnTo);
   const username = escapeHtml(options.username ?? "");
+  const methodForm = (step: "request" | "telegram", label: string, className: string) => `
+      <form method="post" action="/login">
+        <input type="hidden" name="step" value="${step}">
+        <input type="hidden" name="returnTo" value="${returnTo}">
+        <input type="hidden" name="username" value="${username}">
+        <button class="${className}" type="submit">${label}</button>
+      </form>`;
   if (options.mode === "statement-password") {
     return `<p class="subhead">Sign in as ${username}.</p>
       <form method="post" action="/login">
         <input type="hidden" name="step" value="password">
         <input type="hidden" name="returnTo" value="${returnTo}">
-        <input type="hidden" name="username" value="${username}" autocomplete="username">
+        <input type="text" name="username" value="${username}" autocomplete="username" aria-label="Username" readonly hidden>
         <div class="field"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" maxlength="256" required autofocus></div>
         <button class="submit" type="submit">Sign in</button>
       </form>
+      ${options.allowMethodSwitch ? methodForm("telegram", "Send a Telegram code", "alternative") : ""}
       <div class="secondary-actions"><a href="/login?returnTo=${encodeURIComponent(options.returnTo)}">Use another username</a></div>`;
   }
   if (options.mode === "telegram-code") {
@@ -446,8 +463,9 @@ function loginForm(options: LoginPageOptions): string {
         <div class="field"><label for="code">Verification code</label><input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required autofocus></div>
         <button class="submit" type="submit">Verify code</button>
       </form>
+      ${options.allowMethodSwitch ? methodForm("request", "Use password instead", "alternative") : ""}
       <div class="secondary-actions">
-        <form method="post" action="/login"><input type="hidden" name="step" value="request"><input type="hidden" name="username" value="${username}"><input type="hidden" name="returnTo" value="${returnTo}"><button class="link-button" type="submit">Send a new code</button></form>
+        ${methodForm(options.allowMethodSwitch ? "telegram" : "request", "Send a new code", "link-button")}
         <a href="/login?returnTo=${encodeURIComponent(options.returnTo)}">Use another username</a>
       </div>`;
   }
@@ -480,6 +498,7 @@ function loginPage(options: LoginPageOptions): string {
     .eyebrow{margin:0 0 10px;color:var(--muted);font-size:11px;font-weight:720;letter-spacing:.09em;text-transform:uppercase}h1{margin:0;font-size:25px;line-height:1.18;letter-spacing:-.04em}.subhead{margin:9px 0 26px;color:var(--muted);font-size:14px;line-height:1.5}
     .field{margin-bottom:17px}label{display:block;margin:0 0 7px;font-size:13px;font-weight:650}input{width:100%;height:42px;padding:0 12px;border:1px solid var(--line);border-radius:10px;outline:none;color:var(--ink);background:var(--control)}input:hover,input:focus{border-color:var(--line2)}input:focus{box-shadow:0 0 0 3px var(--focus)}
     .submit{width:100%;min-height:42px;margin-top:3px;border:0;border-radius:10px;color:var(--buttonText);background:var(--button);font-size:14px;font-weight:680}.submit:hover{background:var(--button2)}
+    .alternative{width:100%;min-height:42px;margin-top:10px;border:1px solid var(--line);border-radius:10px;color:var(--ink);background:var(--control);font-size:14px;font-weight:600}.alternative:hover{background:var(--track)}
     .error{margin:-5px 0 18px;padding:10px 12px;border:1px solid var(--errorLine);border-radius:10px;color:var(--error);background:var(--errorBg);font-size:13px}.secondary-actions{display:flex;justify-content:space-between;gap:12px;margin-top:18px;font-size:12px}.secondary-actions form{margin:0}.secondary-actions a,.link-button{padding:0;border:0;color:var(--muted);background:transparent;text-decoration:underline;text-underline-offset:3px}
     .session{display:flex;align-items:center;justify-content:center;gap:6px;margin:20px 0 0;color:var(--muted);font-size:12px}.session svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2}
     button:focus-visible,a:focus-visible{outline:3px solid var(--focus);outline-offset:2px}@media(max-width:520px){header{min-height:64px;padding:14px 16px}main{padding:88px 16px 28px}.card{padding:24px 22px}}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -580,15 +599,15 @@ async function telegramSessionUsername(
   if (subject.startsWith(STATEMENT_PASSWORD_SESSION_PREFIX)) {
     const [username, salt, extra] = subject.slice(STATEMENT_PASSWORD_SESSION_PREFIX.length).split(":");
     const account = passwordAccountForLogin(audience, username);
-    if (!salt || extra !== undefined || !account || !telegramUser(config, account)) return null;
-    return config.passwords.get(username)?.salt === salt ? account : null;
+    if (!salt || extra !== undefined || !account || !telegramUser(config, account.username)) return null;
+    return config.passwords.get(username)?.salt === salt ? account.username : null;
   }
   const passwordless = subject.startsWith(PASSWORDLESS_SESSION_SUBJECT_PREFIX);
   const username = passwordless
     ? subject.slice(PASSWORDLESS_SESSION_SUBJECT_PREFIX.length)
     : subject;
   if (!config.users.some((user) => user.normalizedUsername === username)) return null;
-  if (passwordAccountForLogin(audience, username)) return null;
+  if (passwordAccountForLogin(audience, username)?.allowTelegram === false) return null;
   if (passwordless && (!config.passwordlessUsernames.has(username) || (audience !== "statements.thatcanadian.dev" && ownerForLogin(username)))) return null;
   return username;
 }
@@ -636,11 +655,12 @@ function requestOccurredAt(now: number): string {
   return new Date(now).toISOString().replace("T", " ").replace(/\.\d{3}Z$/u, " UTC");
 }
 
-async function requestTelegramLogin(
+async function requestLogin(
   request: Request,
   env: AuthEnv,
   config: TelegramAuthConfig,
   url: URL,
+  step: "request" | "telegram",
   usernameInput: string,
   returnTo: string,
   dependencies: AuthDependencies
@@ -648,9 +668,14 @@ async function requestTelegramLogin(
   const now = dependencies.now?.() ?? Date.now();
   const normalizedUsername = normalizeFinanceUsername(usernameInput);
   const account = passwordAccountForLogin(url.hostname, normalizedUsername);
-  if (account) {
-    if (!telegramUser(config, account) || !config.passwords.has(normalizedUsername)) return authUnavailable(url.pathname);
-    return loginHtmlResponse({ mode: "statement-password", returnTo, username: usernameInput.trim() }, {}, [expiredCookie(LOGIN_COOKIE_NAME)]);
+  const allowMethodSwitch = account?.allowTelegram === true && config.passwords.has(normalizedUsername);
+  const passwordPage = { mode: "statement-password" as const, returnTo, username: usernameInput.trim(), allowMethodSwitch };
+  if (step === "telegram" && (!allowMethodSwitch || request.headers.get("Origin") !== url.origin)) {
+    return loginHtmlResponse({ mode: "telegram-username", returnTo, error: "Invalid sign-in request." }, { status: 403 });
+  }
+  if (step === "request" && account && (!account.allowTelegram || allowMethodSwitch)) {
+    if (!telegramUser(config, account.username) || !config.passwords.has(normalizedUsername)) return authUnavailable(url.pathname);
+    return loginHtmlResponse(passwordPage, {}, [expiredCookie(LOGIN_COOKIE_NAME)]);
   }
 
   const user = telegramUser(config, usernameInput);
@@ -711,9 +736,10 @@ async function requestTelegramLogin(
   );
   const state = env.TELEGRAM_OTP_STATE.getByName(`telegram-otp:${user.normalizedUsername}`);
   const result = await state.issueOtp(generatedChallengeId, codeHash, now);
+  const retryPage = allowMethodSwitch ? passwordPage : { mode: "telegram-username" as const, returnTo };
   if (result.status === "rate_limited") {
     return loginHtmlResponse(
-      { mode: "telegram-username", returnTo, error: "Too many code requests. Please try again later." },
+      { ...retryPage, error: "Too many code requests. Please try again later." },
       { status: 429, headers: { "Retry-After": String(result.retryAfterSeconds) } }
     );
   }
@@ -723,7 +749,7 @@ async function requestTelegramLogin(
     } catch {
       await state.cancelOtp(result.challengeId, now);
       return loginHtmlResponse(
-        { mode: "telegram-username", returnTo, error: "We couldn’t send the Telegram code. Please try again." },
+        { ...retryPage, error: "We couldn’t send the Telegram code. Please try again." },
         { status: 503 }
       );
     }
@@ -738,7 +764,7 @@ async function requestTelegramLogin(
     now
   );
   return loginHtmlResponse(
-    { mode: "telegram-code", returnTo, username: user.username },
+    { mode: "telegram-code", returnTo, username: user.username, allowMethodSwitch },
     {},
     [loginCookie(token, result.expiresAt, now)]
   );
@@ -759,14 +785,17 @@ async function verifyTelegramOtp(
     ? await verifyLoginToken(loginToken, config.sessionSecret, url.hostname, now)
     : null;
   const user = challenge ? telegramUser(config, challenge.username) : undefined;
-  if (user && passwordAccountForLogin(url.hostname, user.normalizedUsername)) {
+  const account = user && passwordAccountForLogin(url.hostname, user.normalizedUsername);
+  if (user && account && !account.allowTelegram) {
     return loginHtmlResponse({ mode: "statement-password", returnTo, username: user.username, error: "Sign in with your password." }, { status: 401 }, [expiredCookie(LOGIN_COOKIE_NAME)]);
   }
+  const allowMethodSwitch = account?.allowTelegram === true && config.passwords.has(account.username);
   if (!challenge || !user || !/^[0-9]{6}$/u.test(code)) {
     return loginHtmlResponse(
       {
         mode: challenge && user ? "telegram-code" : "telegram-username",
         returnTo,
+        allowMethodSwitch,
         ...(user ? { username: user.username } : {}),
         error: "That code is invalid or has expired. Request a new code."
       },
@@ -799,6 +828,7 @@ async function verifyTelegramOtp(
       {
         mode: "telegram-code",
         returnTo,
+        allowMethodSwitch,
         username: user.username,
         error: `Incorrect code. ${result.attemptsRemaining} attempts remaining.`
       },
@@ -843,38 +873,41 @@ async function enforceTelegramAuth(
     try {
       const form = await readLoginForm(request);
       const formReturnTo = safeReturnTo(form.get("returnTo"));
-      if (form.get("step") === "password") {
+      const step = form.get("step");
+      if (step === "password") {
         const username = normalizeFinanceUsername(form.get("username") ?? "");
         const account = passwordAccountForLogin(url.hostname, username);
-        const user = account && telegramUser(config, account);
+        const user = account && telegramUser(config, account.username);
         if (request.headers.get("Origin") !== url.origin || !user) {
           return loginHtmlResponse({ mode: "telegram-username", returnTo: formReturnTo, error: "Invalid sign-in request." }, { status: 403 });
         }
         const credential = config.passwords.get(username);
         if (!credential) return authUnavailable(url.pathname);
+        const passwordPage = { mode: "statement-password" as const, returnTo: formReturnTo, username, allowMethodSwitch: account.allowTelegram };
         const retryAfter = await env.TELEGRAM_OTP_STATE.getByName(`statement-password:${username}`).consumeStatementPasswordAttempt();
         if (retryAfter) {
-          return loginHtmlResponse({ mode: "statement-password", returnTo: formReturnTo, username, error: "Too many sign-in attempts. Please try again later." }, { status: 429, headers: { "Retry-After": String(retryAfter) } });
+          return loginHtmlResponse({ ...passwordPage, error: "Too many sign-in attempts. Please try again later." }, { status: 429, headers: { "Retry-After": String(retryAfter) } });
         }
         if (!await verifyStatementPassword(form.get("password") ?? "", credential)) {
-          return loginHtmlResponse({ mode: "statement-password", returnTo: formReturnTo, username, error: "Incorrect password." }, { status: 401 });
+          return loginHtmlResponse({ ...passwordPage, error: "Incorrect password." }, { status: 401 });
         }
         const token = await createAuthSessionToken(config.sessionSecret, url.hostname, `${STATEMENT_PASSWORD_SESSION_PREFIX}${username}:${credential.salt}`, dependencies.now?.() ?? Date.now());
         await dependencies.onSessionActivity?.(user.username, "login");
         return redirect(formReturnTo, [sessionCookie(token), expiredCookie(LOGIN_COOKIE_NAME)]);
       }
-      if (form.get("step") === "request") {
-        return requestTelegramLogin(
+      if (step === "request" || step === "telegram") {
+        return requestLogin(
           request,
           env,
           config,
           url,
+          step,
           form.get("username") ?? "",
           formReturnTo,
           dependencies
         );
       }
-      if (form.get("step") === "verify") {
+      if (step === "verify") {
         return verifyTelegramOtp(
           request,
           env,

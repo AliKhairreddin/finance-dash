@@ -83,6 +83,50 @@ test("Amin’s Finance email signs in to his registered owner account", async ()
   assert.equal((await enforceSiteAuthentication(signIn(password + "A", statementPasswordHostname), config))?.status, 403);
 });
 
+test("Hetarth's password is scoped to his linked Finance media account and rotates independently", async () => {
+  const config = {
+    ...env(),
+    DASHBOARD_MEDIA_SPEND_USERS: "Hetarth",
+    TELEGRAM_MEDIA_SPEND_USERS_JSON: JSON.stringify({ Hetarth: "4" }),
+    FINANCE_MEDIA_PASSWORD_USERS_JSON: JSON.stringify({ hetarth: await createStatementPassword(password) })
+  };
+  const returnTo = "/?page=media-spend";
+  const signIn = { step: "password", username: " HETARTH ", password, returnTo };
+  const post = (fields: Record<string, string>) => request(fields, financePasswordHostname);
+  const wrong = await enforceSiteAuthentication(post({ ...signIn, password: "wrong" }), config);
+  assert.equal(wrong?.status, 401);
+  assert.equal(wrong?.headers.has("Set-Cookie"), false);
+  assert.match(await wrong!.text(), /Send a Telegram code/);
+  const logins: string[] = [];
+  const result = await enforceSiteAuthentication(post(signIn), config, {
+    async onSessionActivity(username, kind) { logins.push(`${username} ${kind}`); }
+  });
+  assert.deepEqual(logins, ["Hetarth login"]);
+  assert.equal(result?.status, 303);
+  assert.equal(result?.headers.get("Location"), returnTo);
+  const session = new Request(`https://${financePasswordHostname}/api/session`, { headers: { Cookie: cookie(result!) } });
+  assert.deepEqual(await getDashboardSession(session, config), { username: "Hetarth", role: "media-spend-reviewer" });
+  assert.equal(await getDashboardSession(session, config, "Meet"), null);
+  for (const changed of [
+    { FINANCE_MEDIA_PASSWORD_USERS_JSON: undefined },
+    { FINANCE_MEDIA_PASSWORD_USERS_JSON: JSON.stringify({ hetarth: credentials.alaa }) },
+    { FINANCE_MEDIA_PASSWORD_USERS_JSON: JSON.stringify({ ali: credentials.alaa }) },
+    { TELEGRAM_MEDIA_SPEND_USERS_JSON: undefined },
+    { DASHBOARD_ADMINISTRATOR_USERS: "Hetarth" }
+  ]) {
+    const updated = { ...config, ...changed };
+    assert.equal(await getDashboardSession(session, updated), null);
+    assert.notEqual((await enforceSiteAuthentication(post(signIn), updated))?.status, 303);
+  }
+  assert.equal((await enforceSiteAuthentication(request(signIn, statementPasswordHostname), config))?.status, 403);
+  for (const step of ["password", "telegram"]) {
+    assert.equal((await enforceSiteAuthentication(request({ ...signIn, step }, financePasswordHostname, "https://other.example"), config))?.status, 403);
+  }
+  for (const username of ["Ali M", "Alaa", "amin@digital-nudge.com", "Ali", "unknown"]) {
+    assert.equal((await enforceSiteAuthentication(post({ step: "telegram", username }), config))?.status, 403);
+  }
+});
+
 test("password authentication fails closed, rejects cross-origin posts and rate limits guesses", async () => {
   const config = env();
   assert.equal((await enforceSiteAuthentication(request({ step: "password", username: "Ali M", password }, statementPasswordHostname, "https://evil.example"), config))?.status, 403);

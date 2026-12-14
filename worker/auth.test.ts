@@ -14,6 +14,7 @@ import {
   type TelegramOtpStoredState
 } from "./telegramOtp";
 import type { TelegramSignInAlertDetails } from "./telegram";
+import { createStatementPassword, financePasswordHostname } from "./statementPassword";
 
 const testSessionSecret = "test-session-secret-with-enough-entropy";
 class FakeTelegramOtpState {
@@ -565,7 +566,7 @@ test("logout clears both authentication cookies", async () => {
   assert.match(setCookie, /SameSite=Strict/);
 });
 
-test("Hetarth stays pending until linked, then requires his own Telegram OTP for media-only access", async () => {
+test("Hetarth stays pending until linked and can use Telegram without a password configured", async () => {
   const state = new FakeTelegramOtpState();
   const pending = { ...telegramEnv(state) as object, DASHBOARD_MEDIA_SPEND_USERS: "Hetarth" } as never;
   let delivered = 0;
@@ -600,7 +601,59 @@ test("Hetarth stays pending until linked, then requires his own Telegram OTP for
   assert.equal(await getDashboardSession(sessionRequest, pending), null);
 });
 
-test("media users cannot bypass OTP or be activated without their reserved role", async () => {
+test("Hetarth can choose Telegram, resend, and switch methods without sending an unsolicited code", async () => {
+  const config = {
+    ...(telegramEnv() as WorkerEnv),
+    DASHBOARD_MEDIA_SPEND_USERS: "Hetarth",
+    TELEGRAM_MEDIA_SPEND_USERS_JSON: JSON.stringify({ Hetarth: "9090909090" }),
+    FINANCE_MEDIA_PASSWORD_USERS_JSON: JSON.stringify({ hetarth: await createStatementPassword("test-media-only-password") })
+  };
+  const origin = `https://${financePasswordHostname}`;
+  const returnTo = "/?page=media-spend";
+  let now = Date.now() - 61_000;
+  let delivered = 0;
+  const login = (step: string, cookie?: string, code = "") => {
+    const request = formRequest(`${origin}/login`, { step, username: " HETARTH ", returnTo, code }, cookie);
+    request.headers.set("Origin", origin);
+    return enforceSiteAuthentication(request, config, {
+      now: () => now, generateOtp: () => "123456",
+      async sendTelegramOtp(_env, chatId) {
+        assert.equal(chatId, "9090909090");
+        delivered++;
+      }
+    });
+  };
+  const start = await login("request");
+  const html = await start!.text();
+  assert.match(html, /autocomplete="current-password"/);
+  assert.match(html, /value="telegram"/);
+  assert.equal(delivered, 0);
+  const challenge = await login("telegram");
+  const codeForm = await challenge!.text();
+  assert.match(codeForm, /Use password instead/);
+  assert.match(codeForm, /value="telegram"/);
+  assert.equal(delivered, 1);
+  await login("telegram");
+  assert.equal(delivered, 1);
+  now += 61_000;
+  const resend = await login("telegram");
+  assert.equal(delivered, 2);
+  const cookie = cookieFrom(resend!, "__Host-finance_login");
+  const invalid = await login("verify", cookie, "000000");
+  assert.equal(invalid?.status, 401);
+  assert.match(await invalid!.text(), /Use password instead/);
+  const signedIn = await login("verify", cookie, "123456");
+  assert.equal(signedIn?.headers.get("Location"), returnTo);
+  const session = new Request(`${origin}/api/session`, { headers: { Cookie: cookieFrom(signedIn!, "__Host-finance_session") } });
+  assert.deepEqual(await getDashboardSession(session, config), { username: "Hetarth", role: "media-spend-reviewer" });
+  const retry = formRequest(`${origin}/login`, { step: "telegram", username: "hetarth", returnTo });
+  retry.headers.set("Origin", origin);
+  const failed = await enforceSiteAuthentication(retry, config, { async sendTelegramOtp() { throw new Error("offline"); } });
+  assert.equal(failed?.status, 503);
+  assert.match(await failed!.text(), /autocomplete="current-password"/);
+});
+
+test("media users cannot sign in passwordlessly or be activated without their reserved role", async () => {
   const base = { ...telegramEnv() as object, DASHBOARD_MEDIA_SPEND_USERS: "Hetarth", TELEGRAM_MEDIA_SPEND_USERS_JSON: JSON.stringify({ Hetarth: "9090909090" }) };
   for (const config of [
     { ...base, TELEGRAM_PASSWORDLESS_USERS_JSON: JSON.stringify(["Hetarth"]) },

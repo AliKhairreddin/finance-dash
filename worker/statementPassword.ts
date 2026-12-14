@@ -4,17 +4,21 @@ import { normalizeFinanceUsername } from "./telegram";
 export const statementPasswordHostname = "statements.thatcanadian.dev";
 export const financePasswordHostname = "finance.thatcanadian.dev";
 export const aminFinanceEmail = "amin@digital-nudge.com";
+export const mediaPasswordUsername = "hetarth";
 export const statementPasswordUsers = ["ali m", "alaa"] as const;
 export const statementPasswordWindowMs = 15 * 60 * 1000;
 export const statementPasswordMaxAttempts = 10;
 
 export interface StatementPasswordCredential { salt: string; hash: string }
 
-export function passwordAccountForLogin(hostname: string, login: string): string | null {
+export function passwordAccountForLogin(hostname: string, login: string): { username: string; allowTelegram: boolean } | null {
   const username = normalizeFinanceUsername(login);
-  if (hostname === financePasswordHostname && username === aminFinanceEmail) return "amin";
+  if (hostname === financePasswordHostname) {
+    if (username === aminFinanceEmail) return { username: "amin", allowTelegram: false };
+    if (username === mediaPasswordUsername) return { username, allowTelegram: true };
+  }
   if (hostname !== financePasswordHostname && hostname !== statementPasswordHostname) return null;
-  return statementPasswordUsers.find(user => user === username) ?? null;
+  return statementPasswordUsers.some(user => user === username) ? { username, allowTelegram: false } : null;
 }
 
 export function parsePasswordCredentials(value: string | undefined, expectedUsers: readonly string[]): Map<string, StatementPasswordCredential> | null {
