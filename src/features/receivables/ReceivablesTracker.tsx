@@ -57,7 +57,7 @@ export function ReceivablesTracker({ viewPicker, dashboard, onChanged }: { viewP
         <Input aria-label="Search tracker" placeholder="Search payer, invoice or period" value={query} onChange={e => setQuery(e.target.value)} />
       </div>
       <div className="tracker-header-actions"><span>{items.length} items</span>
-        <InfoPopover label="Tracker dates and source coverage">Expected dates use Asia/Beirut. The day after an expected payment is a grace day; overdue begins the following calendar day. Report-paid lines do not independently prove bank receipt. <ul>{dashboard.integrationStatus.filter(s => ["wise", "revolut", "slash", "mercury"].includes(s.id)).map(s => <li key={s.id}>{s.label}: {s.mode} · {s.issue ?? s.message}</li>)}</ul></InfoPopover>
+        <InfoPopover label="Tracker dates and source coverage">Expected dates use Asia/Beirut. The day after an expected payment is a grace day; overdue begins the following calendar day. Report-paid lines do not independently prove bank receipt. <ul>{dashboard.integrationStatus.filter(s => (["revolut", "slash", "mercury"].includes(s.id) || (s.configured && ["flex", "amex"].includes(s.id)))).map(s => <li key={s.id}>{s.label}: {s.mode} · {s.issue ?? s.message}</li>)}</ul></InfoPopover>
         <ResponsiveToolbarGroup label="Tracker actions" compactBelow={1220}>
           <Button onClick={exportCsv}><Download size={15} /> Export</Button>{data?.canEdit && <><Button onClick={() => setShowUpload(true)}><Upload size={15} /> Weekly update</Button><Button onClick={create}><Plus size={15} /> Add receivable</Button><Button aria-label="Tracker settings" onClick={() => setShowSettings(true)}><Settings size={15} /></Button></>}
         </ResponsiveToolbarGroup>
@@ -66,7 +66,7 @@ export function ReceivablesTracker({ viewPicker, dashboard, onChanged }: { viewP
     {error && <div className="inline-error" role="alert">{error}</div>}
     {!data && !error && <p role="status">Loading saved receivables…</p>}
     <section className="panel">
-      {dashboard.integrationStatus.some(s => ["wise", "revolut", "slash", "mercury"].includes(s.id) && (!s.configured || s.mode === "partial" || Boolean(s.issue))) && <div className="tracker-health">Bank coverage may be incomplete. <a href="/?page=settings">View source health</a></div>}
+      {dashboard.integrationStatus.some(s => (["revolut", "slash", "mercury"].includes(s.id) || (s.configured && ["flex", "amex"].includes(s.id))) && (!s.configured || s.mode === "partial" || Boolean(s.issue))) && <div className="tracker-health">Bank coverage may be incomplete. <a href="/?page=settings">View source health</a></div>}
       <Table id="tracker" rows={items} columns={[
         { key: "payer", label: "Payer", value: i => i.payer, render: i => <button className="tracker-link" onClick={() => setDetailItem(i)}>{i.payer}</button> },
         { key: "entity", label: "Entity", value: i => i.entity, render: i => entities.find(e => e.id === i.entity)?.legalName ?? "Confirm entity" },

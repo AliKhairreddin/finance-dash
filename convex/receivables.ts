@@ -1,3 +1,4 @@
+import { datedTrackerItems } from "./collectionDates";
 import { bankSources } from "../shared/banks";
 import { bumpBankLedgerRevision } from "./dashboard";
 import { ConvexError, v } from "convex/values";
@@ -46,7 +47,7 @@ async function reportRows(ctx: QueryCtx | MutationCtx, rows: TrackerReportRow[])
 }
 export const list = query({ args: auth, returns: v.object({ items: v.array(trackerItem), receipts: v.array(trackerReceipt), rules: v.array(trackerRule), recipients: v.array(v.string()), enabledAt: v.optional(v.string()), reminderTime: v.string(), deliveries: v.array(trackerDelivery) }), handler: async (ctx, args) => {
   trackerAuth(args.serviceToken); const [items, receipts, settings, deliveries] = await Promise.all([trackerItems(ctx), trackerReceipts(ctx), trackerSettings(ctx), ctx.db.query("receivableDeliveries").order("desc").take(100)]);
-  return { items: items.map(plain), receipts: receipts.map(plain), rules: settings?.rules ?? defaultTrackerRules, recipients: settings?.recipients ?? [], enabledAt: settings?.enabledAt, reminderTime: settings?.reminderTime ?? "09:00", deliveries: deliveries.map(plain) };
+  return { items: (await datedTrackerItems(ctx, await trackerState(ctx), items)).map(plain), receipts: receipts.map(plain), rules: settings?.rules ?? defaultTrackerRules, recipients: settings?.recipients ?? [], enabledAt: settings?.enabledAt, reminderTime: settings?.reminderTime ?? "09:00", deliveries: deliveries.map(plain) };
 } });
 export const detail = query({ args: { ...auth, key: v.string() }, returns: v.object({ sources: v.array(trackerReportRow), receipts: v.array(trackerReceipt), audit: v.array(v.object({ actor: v.string(), action: v.string(), detail: v.string(), createdAt: v.string() })) }), handler: async (ctx, args) => {
   trackerAuth(args.serviceToken); const [sources, receipts, audit] = await Promise.all([ctx.db.query("receivableSources").withIndex("by_item", q => q.eq("itemKey", args.key)).take(501), ctx.db.query("receivableReceipts").withIndex("by_item", q => q.eq("itemKey", args.key)).take(501), ctx.db.query("receivableAudit").withIndex("by_item", q => q.eq("itemKey", args.key)).order("desc").take(100)]);
@@ -67,6 +68,14 @@ export const saveItem = mutation({ args: { ...actor, item: trackerItem, expected
     if (!state.providers.some(p => p.id === item.providerId && p.type === "client") || !item.entity || !/^[A-Z]{3}$/.test(item.currency) || item.amount <= 0 || !Number.isFinite(item.amount) || item.amount > 1e9) trackerReject("Choose a known client, entity, original currency and positive amount");
     if (existing && trackerAmounts(existing, await trackerReceipts(ctx), state.invoices, state.paymentAllocations).received > item.amount) trackerReject("Revised amount is below received cash; review its allocations first");
     if (!existing && state.invoices.some(i => i.providerId === item.providerId && i.currency === item.currency && trackerCents(i.amount) === trackerCents(item.amount) && invoiceOutstanding(i, state.paymentAllocations) > 0)) trackerReject("An invoice already represents this balance; link it instead");
+  }
+  if (existing && item.invoiceId) {
+    const [shown] = await datedTrackerItems(ctx, state, [existing]);
+    if (shown.expectedDate === item.expectedDate && shown.dateBasis !== existing.dateBasis) {
+      item.expectedDate = existing.expectedDate;
+      item.dateBasis = existing.dateBasis;
+      item.dateConfidence = existing.dateConfidence;
+    }
   }
   if (existing && existing.expectedDate !== item.expectedDate) { item.dateOverride = true; item.dateBasis = "Manual override"; item.dateConfidence = "confirmed"; }
   if (existing) await ctx.db.patch(existing._id, item); else { if ((await trackerItems(ctx)).length >= trackerLimit) trackerReject("Tracker is full"); await ctx.db.insert("receivableItems", item); }

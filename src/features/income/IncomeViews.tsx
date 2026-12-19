@@ -983,7 +983,7 @@ export function InvoicesView({
         row.invoice.issueDate,
         row.invoice.dueDate,
         prediction?.predictedDate,
-        prediction?.basis,
+        prediction?.dateLabel ?? prediction?.basis,
         prediction?.bankPattern?.confidence,
         prediction?.bankPattern ? String(prediction.bankPattern.stale) : undefined,
         row.invoice.currency,

@@ -1,3 +1,5 @@
+import { collectionLanding, handleCollectionGmail } from "./collectionGmail";
+import { handleCollections } from "./collections";
 import { dashboardActionLabel, handleDashboardActivity, recordServerActivity } from "./dashboardActivity";
 import { fetchFlexActivityBatch, flexRefreshMs, FlexRateLimitError } from "../shared/flexApi";
 import { flexCardObservations, flexBalanceObservations } from "../shared/flexAlerts";
@@ -4682,7 +4684,7 @@ async function getSnapshot(
     ...emptyWiseActivity(),
     accounts: state.bankAccounts.filter((account) => account.source === "wise")
   };
-  const paymentHistory = await getConvexClient(env).query(api.paymentForecasts.get, { serviceToken: getConvexServiceToken(env) });
+  const paymentHistory = await getConvexClient(env).query(api.paymentForecasts.get, { serviceToken: getConvexServiceToken(env), includeCollectionDates: true });
   const reviewBacklog = await getConvexClient(env).query(api.banking.getClassificationBacklog, {
     serviceToken: getConvexServiceToken(env),
     limit: 5
@@ -9239,6 +9241,8 @@ export async function handleTelegramCommand(
 
 async function handleDashboardRequest(request: Request, env: Env, session: DashboardSession, executionContext?: ExecutionContext) {
   const url = new URL(request.url);
+  if (url.pathname.startsWith("/api/collections/gmail/")) return handleCollectionGmail(request, env, session);
+  if (url.pathname === "/api/collections") return handleCollections(request, env, session);
   if (session.role === "owner" && !ownerReviewAccess(request)) return json({ message: "Owner dashboard access only" }, { status: 403 });
   if (url.pathname === "/api/monthly-review/cash-flow") return handleReceivedCashFlow(request, env, session);
   if (url.pathname.startsWith("/api/monthly-review/")) return handleOwnerReview(request, env, session);
@@ -9298,6 +9302,8 @@ export default {
     env: Env,
     executionContext?: ExecutionContext
   ): Promise<Response> {
+    const landing = collectionLanding(request);
+    if (landing) return landing;
     const statementResponse = await routeStatementSurface(request, env);
     if (statementResponse) return statementResponse;
     if (new URL(request.url).pathname === "/api/slash/card-events") return handleSlashCardWebhook(request, env);
@@ -9481,7 +9487,12 @@ export default {
     }
     return env.ASSETS.fetch(request);
   },
-  async email(message: ForwardableEmailMessage, env: Env): Promise<void> { await (message.to.toLowerCase() === statementsInbox ? receiveStatementEmail(message, env) : message.to.toLowerCase() === contractsInbox ? receiveContractEmail(message, env) : receiveDocumentEmail(message, env)); },
+  async email(message: ForwardableEmailMessage, env: Env): Promise<void> {
+    const to = message.to.toLowerCase();
+    if (to === statementsInbox) return receiveStatementEmail(message, env);
+    if (to === contractsInbox) return receiveContractEmail(message, env);
+    return receiveDocumentEmail(message, env);
+  },
   async scheduled(controller: ScheduledController, env: Env): Promise<void> {
     const failures: unknown[] = [];
     if (controller.cron === "* * * * *") {
@@ -9571,7 +9582,7 @@ export default {
         failures.push(error);
       }
       try {
-        await syncLatestBankActivity(env);
+        await syncLatestBankActivity(env, { sources: new Set(automaticTransactionBankSources.filter(isActiveBalanceSource)) });
         await getConvexClient(env).mutation(api.documents.rematch, { serviceToken: getConvexServiceToken(env) });
         await getConvexClient(env).mutation(api.documents.archiveExpenses, { serviceToken: getConvexServiceToken(env) });
       } catch (error) {

@@ -1,3 +1,5 @@
+import { canManageCollections } from "../shared/collections";
+import { CollectionSettings } from "./features/receivables/Collections";
 import { activePreview, dashboardApiBase as apiBase } from "@/lib/dashboard-preview";
 import { dashboardPageLabels, dashboardPages, type DashboardPage } from "../shared/dashboardActivity";
 import { PreviewPage } from "./features/preview/PreviewPage";
@@ -2487,6 +2489,7 @@ function App() {
 
       {activeTab === "cash-flow-invoices" && (
         <CashFlowOpenInvoicesView
+          collections={canManageCollections(session.username, session.role)}
           onTrackerChanged={loadDashboard}
           dashboard={dashboard}
           canShareUpdates={session?.role === "administrator" && canSharePartnerUpdates(session.username)}
@@ -2681,6 +2684,8 @@ function App() {
 
       {activeTab === "settings" && (
         <SettingsView
+          collections={canManageCollections(session.username, session.role)}
+          onCollectionChange={loadDashboard}
           dashboard={dashboard}
           onCreateTeam={createTeam}
           onCreateCategory={createTransactionCategory}
@@ -7465,10 +7470,12 @@ function DeleteCompanyDialog({
   );
 }
 
-const settingsSections = ["connections", "categories", "owners", "ai"] as const;
-const settingsLabels = { connections: "Connections", categories: "Categories", owners: "Owners", ai: "AI" };
+const settingsSections = ["connections", "categories", "owners", "ai", "collections"] as const;
+const settingsLabels = { collections: "Collections", connections: "Connections", categories: "Categories", owners: "Owners", ai: "AI" };
 
 function SettingsView({
+  collections,
+  onCollectionChange,
   dashboard,
   onCreateTeam,
   onCreateCategory,
@@ -7478,6 +7485,8 @@ function SettingsView({
   onRunAiPrompt,
   onOpenWise
 }: {
+  collections: boolean;
+  onCollectionChange: () => Promise<void>;
   dashboard: DashboardSnapshot;
   onOpenWise: () => void;
   onCreateTeam: (payload: CreateTeamPayload) => Promise<void>;
@@ -7490,7 +7499,8 @@ function SettingsView({
   onSaveAiSettings: (payload: SaveAiSettingsPayload) => Promise<void>;
   onRunAiPrompt: (payload: AiPromptPayload) => Promise<AiPromptResult>;
 }) {
-  const [section] = useUrlState("settingsSection", "connections", { allowedValues: settingsSections });
+  const sections = settingsSections.filter(id => collections || id !== "collections");
+  const [section] = useUrlState("settingsSection", "connections", { allowedValues: sections });
   const missing = dashboard.integrationStatus.flatMap((item) => item.needs.map((need) => ({ source: item.label, need })));
   const meritIntegration = dashboard.integrationStatus.find((integration) => integration.id === "merit");
   const [selectedModel, setSelectedModel] = useState(dashboard.aiSettings.model);
@@ -7599,10 +7609,11 @@ function SettingsView({
       <header className="settings-heading">
         <h1>Settings</h1>
         <nav className="settings-links" aria-label="Settings sections">
-          {settingsSections.map(id => <UrlStateLink key={id} stateKey="settingsSection" value={id} defaultValue="connections"
+          {sections.map(id => <UrlStateLink key={id} stateKey="settingsSection" value={id} defaultValue="connections"
             aria-current={section === id ? "page" : undefined}>{settingsLabels[id]}</UrlStateLink>)}
         </nav>
       </header>
+      {collections && section === "collections" && <CollectionSettings onChanged={onCollectionChange} />}
       {section === "connections" && <section className="panel">
         <div className="panel-header">
           <div>

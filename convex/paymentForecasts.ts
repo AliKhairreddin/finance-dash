@@ -1,3 +1,5 @@
+import { collectionDates } from "./collectionDates";
+import { trackerItems } from "./receivablesCore";
 import { bankSources } from "../shared/banks";
 import { ConvexError, v } from "convex/values";
 import { calculatePaymentHistory, paymentHistoryDays } from "../shared/paymentForecasts";
@@ -16,7 +18,7 @@ const bankPattern = v.object({
   confidence: v.union(v.literal("low"), v.literal("medium")), stale: v.boolean(), disrupted: v.boolean()
 });
 export const get = query({
-  args: { serviceToken: v.string() },
+  args: { serviceToken: v.string(), includeCollectionDates: v.optional(v.boolean()) },
   returns: v.object({
     fromDate: v.string(), toDate: v.string(), complete: v.boolean(), unverifiedReceipts: v.number(),
     clients: v.array(v.object({
@@ -24,7 +26,7 @@ export const get = query({
       lastReceipt: v.optional(v.string()), receiptIntervalDays: v.optional(v.number()), bankPattern: v.optional(bankPattern), ...timing
     })),
     predictions: v.array(v.object({
-      invoiceId: v.string(), predictedDate: v.optional(v.string()), ...timing,
+      invoiceId: v.string(), dateLabel: v.optional(v.string()), predictedDate: v.optional(v.string()), ...timing,
       basis: v.optional(v.union(v.literal("invoice_history"), v.literal("bank_pattern"))), bankPattern: v.optional(bankPattern),
       state: v.union(v.literal("estimated"), v.literal("learning"), v.literal("excluded"), v.literal("review"), v.literal("incomplete"))
     }))
@@ -46,10 +48,19 @@ export const get = query({
     if (bindings.length > bankSources.length) throw new ConvexError({ code: "BANK_CONNECTION_BINDING_LIMIT_EXCEEDED" });
     // A bounded query never presents partial history as complete totals or learned dates.
     const active = new Map(bindings.map(binding => [binding.source, binding.connectionKey]));
-    return calculatePaymentHistory({
+    const history = calculatePaymentHistory({
       providers: state.providers, invoices: state.invoices, allocations: state.paymentAllocations,
       transactions: receipts.page.filter(row => row.identityVersion === 2 && active.has(row.source) && active.get(row.source) === row.connectionKey),
       asOfDate: toDate, complete: receipts.isDone
     });
+    if (args.includeCollectionDates) {
+      const dates = await collectionDates(ctx, state, await trackerItems(ctx));
+      history.predictions = history.predictions.map(p => {
+        const d = dates.get(p.invoiceId);
+        if (!d || (d.confidence === "estimate" && p.predictedDate === d.date)) return p;
+        return { invoiceId: p.invoiceId, predictedDate: d.date, dateLabel: d.label, state: "estimated" as const, sampleSize: 0 };
+      });
+    }
+    return history;
   }
 });

@@ -1,3 +1,4 @@
+import { collectionTables } from "./collectionsSchema";
 import {
   accountBalance,
   bankSource,
@@ -47,6 +48,7 @@ const profitDistributionPaymentFact = v.object({
 
 export default defineSchema({
   ...activityTables,
+  ...collectionTables,
   ...ownerReviewTables,
   partnerBalanceSnapshots: defineTable({
     ...balanceSnapshot.fields,

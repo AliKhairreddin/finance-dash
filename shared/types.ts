@@ -424,6 +424,7 @@ export interface BankPaymentPattern {
 }
 
 export interface InvoicePaymentPrediction {
+  dateLabel?: string;
   invoiceId: string;
   sampleSize: number;
   state: "estimated" | "learning" | "excluded" | "review" | "incomplete";

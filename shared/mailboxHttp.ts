@@ -34,19 +34,19 @@ export async function mailboxJson(url: string, bearer: string | null, init: Requ
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Mailbox provider returned an invalid response");
   return value as Record<string, unknown>;
 }
-export async function mailboxEncrypt(value: string, secret: string): Promise<string> {
+export async function mailboxEncrypt(value: string, secret: string, purpose = "statements-mailboxes-v1"): Promise<string> {
   if (!/^[a-f0-9]{64}$/i.test(secret)) throw new Error("Mailbox credential encryption is not configured");
   const bytes = Uint8Array.from(secret.match(/../g)!, h => parseInt(h, 16));
   const key = await crypto.subtle.importKey("raw", bytes, "AES-GCM", false, ["encrypt"]), iv = crypto.getRandomValues(new Uint8Array(12));
-  const encrypted = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: new TextEncoder().encode("statements-mailboxes-v1") }, key, new TextEncoder().encode(value)));
+  const encrypted = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: new TextEncoder().encode(purpose) }, key, new TextEncoder().encode(value)));
   return `${Array.from(iv, x => x.toString(16).padStart(2, "0")).join("")}.${Array.from(encrypted, x => x.toString(16).padStart(2, "0")).join("")}`;
 }
-export async function mailboxDecrypt(value: string, secret: string): Promise<string> {
+export async function mailboxDecrypt(value: string, secret: string, purpose = "statements-mailboxes-v1"): Promise<string> {
   if (!/^[a-f0-9]{64}$/i.test(secret) || !/^[a-f0-9]{24}\.[a-f0-9]+$/.test(value)) throw new Error("Mailbox credential encryption is unavailable");
   const fromHex = (s: string) => Uint8Array.from(s.match(/../g)!, h => parseInt(h, 16));
   const [nonce, encrypted] = value.split(".");
   const key = await crypto.subtle.importKey("raw", fromHex(secret), "AES-GCM", false, ["decrypt"]);
-  return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromHex(nonce), additionalData: new TextEncoder().encode("statements-mailboxes-v1") }, key, fromHex(encrypted)));
+  return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromHex(nonce), additionalData: new TextEncoder().encode(purpose) }, key, fromHex(encrypted)));
 }
 export function mailboxList(provider: MailProvider, from: number, to: number, cursor?: string): string {
   if (provider === "outlook") {

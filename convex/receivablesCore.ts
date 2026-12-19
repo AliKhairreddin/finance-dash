@@ -1,3 +1,4 @@
+import { datedTrackerItems } from "./collectionDates";
 import { ConvexError } from "convex/values";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
@@ -132,7 +133,7 @@ export async function trackerReminderEvents(ctx: MutationCtx) {
   const { date, time } = trackerClock();
   const minute = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
   if (minute(time) < minute(settings.reminderTime) || minute(time) >= minute(settings.reminderTime) + 15) return;
-  const state = await trackerState(ctx), items = await trackerItems(ctx), receipts = await trackerReceipts(ctx), now = trackerNow();
+  const state = await trackerState(ctx), items = await datedTrackerItems(ctx, state, await trackerItems(ctx)), receipts = await trackerReceipts(ctx), now = trackerNow();
   const open = items.filter(i => !i.review && trackerAmounts(i, receipts, state.invoices, state.paymentAllocations).outstanding > 0);
   const tariq = open.filter(i => i.kind === "tariq" && i.checkedDate !== date);
   if ([1, 3, 5].includes(new Date(`${date}T12:00:00Z`).getUTCDay()) && tariq.length) await queueTrackerEvent(ctx, `tariq:${date}`, `Ask Tariq if he received any payment\n${tariq.map(i => i.payer).join(" · ")}`, now);

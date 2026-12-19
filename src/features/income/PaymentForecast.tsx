@@ -30,6 +30,11 @@ export function BankPatternForecast({ pattern, label, invoice }: { pattern: Bank
 export function PaymentForecast({ invoice, prediction }: { invoice: Invoice; prediction?: InvoicePaymentPrediction }) {
   if (invoice.status === "paid") return <span className="expected-payment good"><Check size={14} /> Paid{invoice.paidAt ? ` ${dateLabel(invoice.paidAt)}` : ""}</span>;
   const label = `expected payment for ${invoice.invoiceNumber || invoice.customerName}`;
+  if (prediction?.dateLabel && prediction.predictedDate) return <span className="expected-payment">
+    <span className={prediction.predictedDate < financeOperatingDate() ? "danger-text" : undefined}>
+      {dateLabel(prediction.predictedDate)}<small>{prediction.dateLabel}</small>
+    </span>
+  </span>;
   if (prediction?.state === "estimated" && prediction.basis === "bank_pattern" && prediction.bankPattern) {
     return <BankPatternForecast pattern={prediction.bankPattern} label={label} invoice={invoice} />;
   }

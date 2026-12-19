@@ -1,3 +1,4 @@
+import { Collections } from "@/features/receivables/Collections";
 import { ReceivablesTracker } from "@/features/receivables/ReceivablesTracker";
 import { PaymentForecast } from "@/features/income/PaymentForecast";
 import { ClientPaymentHistory } from "@/features/income/ClientPaymentHistory";
@@ -576,12 +577,14 @@ type OpenReceivableRow = {
   manual?: LedgerItem;
 };
 
-export function CashFlowOpenInvoicesView(props: Omit<Parameters<typeof LegacyOpenInvoicesView>[0], "viewPicker"> & { onTrackerChanged: () => Promise<void> }) {
-  const [view, setView] = useUrlState("receivablesView", "invoices", { allowedValues: ["invoices", "tracker"] });
+export function CashFlowOpenInvoicesView(props: Omit<Parameters<typeof LegacyOpenInvoicesView>[0], "viewPicker"> & { onTrackerChanged: () => Promise<void>; collections: boolean }) {
+  const [view, setView] = useUrlState("receivablesView", "invoices", { allowedValues: props.collections ? ["invoices", "tracker", "collections"] : ["invoices", "tracker"] });
   const viewPicker = <NativeSelect className="cash-flow-view-select" aria-label="Open invoices view" value={view} onValueChange={value => setView(value as typeof view)}>
     <NativeSelectOption value="invoices">Open invoices</NativeSelectOption>
     <NativeSelectOption value="tracker">Receivables tracker</NativeSelectOption>
+    {props.collections && <NativeSelectOption value="collections">Collections</NativeSelectOption>}
   </NativeSelect>;
+  if (props.collections && view === "collections") return <Collections viewPicker={viewPicker} onChanged={props.onTrackerChanged} />;
   return view === "tracker"
     ? <ReceivablesTracker viewPicker={viewPicker} dashboard={props.dashboard} onChanged={props.onTrackerChanged} />
     : <LegacyOpenInvoicesView {...props} viewPicker={viewPicker} />;
@@ -667,7 +670,7 @@ function LegacyOpenInvoicesView({
     const cell = (value: string | number | undefined) => typeof value === "number" ? String(value) : `"${(value ?? "").replace(/^[=+\-@\t\r]/, "'$&").replaceAll('"', '""')}"`;
     const csv = [["Company / item", "Source", "Status", "Due date", "Expected payment", "Estimate basis", "Bank pattern confidence", "Bank pattern stale", "Amount", "Currency", "Notes"], ...exported.map(row => {
       const prediction = dashboard.invoicePredictions.find(item => item.invoiceId === row.id);
-      return [row.name, row.source, row.status, row.dueDate, row.expectedDate, prediction?.basis ?? (row.manual ? "manual" : undefined), prediction?.bankPattern?.confidence,
+      return [row.name, row.source, row.status, row.dueDate, row.expectedDate, prediction?.dateLabel ?? prediction?.basis ?? (row.manual ? "manual" : undefined), prediction?.bankPattern?.confidence,
         prediction?.bankPattern ? String(prediction.bankPattern.stale) : undefined, row.amount, row.currency, row.notes];
     })].map(row => row.map(cell).join(",")).join("\r\n");
     const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
