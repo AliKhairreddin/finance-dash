@@ -9,8 +9,10 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { SortableTableHead, compareTableValues, type TableSortDirection } from "@/components/ui/sortable-table-head";
 import { isIsoDate, useUrlState } from "@/lib/url-state";
 import {
-  activityDayMs, activityKindLabels, activityRetentionDays, validActivityDays, type ActivityReportPage, type DashboardEvent
+  activityDayMs, activityKindLabels, activityRetentionDays, dashboardPageLabels, validActivityDays, type ActivityReportPage, type DashboardEvent
 } from "../../../shared/dashboardActivity";
+
+const pageTitle = dashboardPageLabels["activity-log"];
 
 // The first production Worker with dashboard activity tracking went live at this instant.
 const trackingStarted = Date.parse("2026-12-02T21:48:04.174Z");
@@ -99,7 +101,7 @@ export function ActivityLog({ apiBase }: { apiBase: string }) {
   return <section className="media-spend-page activity-page">
     <header className="activity-header">
       <div className="media-spend-title-row activity-title">
-        <h2>Activity Log</h2>
+        <h2>{pageTitle}</h2>
         <InfoPopover align="start" label="dashboard activity">
           <span>Detailed tracking began {trackingStartLabel}. Earlier entries are sign-ins verified from Cloudflare logs. Records are kept for {activityRetentionDays} days.</span>
           <span>A visit, focus, or interaction in a visible, focused tab counts once per user per UTC minute. Actions show the outcome of each dashboard request.</span>
@@ -119,7 +121,7 @@ export function ActivityLog({ apiBase }: { apiBase: string }) {
           onSelectPreset={(length, toDate) => applyRange({
             fromDate: utcDate(Date.parse(toDate) - (Number(length) - 1) * activityDayMs), toDate
           })} />
-        <Button className="icon-button" aria-label="Refresh activity log" disabled={loading} onClick={() => setRevision(v => v + 1)}><RefreshCw size={15} className={loading ? "spin" : ""} /></Button>
+        <Button className="icon-button" aria-label={`Refresh ${pageTitle}`} disabled={loading} onClick={() => setRevision(v => v + 1)}><RefreshCw size={15} className={loading ? "spin" : ""} /></Button>
       </div>
     </header>
     {error && <div className="integration-alert" role="alert">{error} {data && "Showing the last loaded activity."}</div>}

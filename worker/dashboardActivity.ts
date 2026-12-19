@@ -208,5 +208,5 @@ export async function handleDashboardActivity(request: Request, env: ActivityEnv
       env.TELEGRAM_MEDIA_SPEND_USERS_JSON, env.TELEGRAM_TRANSACTION_REVIEWER_USERS_JSON].flatMap(config =>
       (parseTelegramAuthUsers(config) ?? []).filter(u => !isAliAdministratorName(u.username)).map(u => u.username));
     return json({ ...result, usage, users });
-  } catch { return json({ message: "Could not load the activity log." }, 503); }
+  } catch { return json({ message: "Could not load the report." }, 503); }
 }

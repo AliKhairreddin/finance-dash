@@ -5,7 +5,7 @@ export const dashboardPageLabels = {
   distribution: "Distribution", "cash-flow": "Cash flow", "cash-flow-invoices": "Open invoices", "cash-flow-received": "Received Cash Flow reports",
   revenue: "Revenue", invoices: "Invoices", expenses: "Expenses", documents: "Documents",
   "top-ups": "Top-up requests", contracts: "Contracts", providers: "Companies", settings: "Settings",
-  "activity-log": "Activity Log"
+  "activity-log": "Insights"
 } as const;
 export type DashboardPage = keyof typeof dashboardPageLabels;
 export const dashboardPages = Object.keys(dashboardPageLabels) as DashboardPage[];
