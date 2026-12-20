@@ -1,6 +1,6 @@
 import { useStatementAccounts } from "./StatementAccountContext";
 import { simpleStatementText, statementOrigin } from "./statementWords";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { FileText, Loader2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -68,6 +68,15 @@ export function ImportHistory({ imports, onSaved }: { imports: StatementImportSu
   const [review, setReview] = useState<StatementImport | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const [editing, setEditing] = useState<{ index: number; draft: TransactionDraft } | null>(null);
   const [coverageReviewed, setCoverageReviewed] = useState(false);
+  useEffect(() => {
+    const id = new URLSearchParams(location.search).get("item");
+    if (!id || !/^[a-z0-9]+$/i.test(id)) return;
+    let active = true;
+    void statementRequest<ImportResult>(`/imports/${id}`).then(result => {
+      if (active) setReview(result.import);
+    }).catch(() => { if (active) setError("Statement import unavailable."); });
+    return () => { active = false; };
+  }, []);
   const sort = useStatementSort("imports", ["fileName", "companyId", "createdAt", "origin", "status", "transactionCount", "processed", "inserted", "duplicates", "skipped", "rejected", "unresolved"] as const, "createdAt");
   const rows = [...imports].sort((a, b) => sort.compare(sort.sort === "companyId" ? companyName(a.financialAccountId||a.companyId,accounts) : a[sort.sort], sort.sort === "companyId" ? companyName(b.financialAccountId||b.companyId,accounts) : b[sort.sort]));
   return <section className="statement-panel"><div className="statement-section-heading"><h2>File history</h2></div>{!review && <ErrorMessage error={error} />}<div className="table-wrap"><table className="data-table"><thead><tr>{sort.head("fileName", "File")}{sort.head("companyId", "Company")}{sort.head("createdAt", "Received")}{sort.head("origin", "Added from")}{sort.head("status", "Status")}{sort.head("transactionCount", "Rows")}{sort.head("processed", "Checked")}{sort.head("inserted", "Added")}{sort.head("duplicates", "Duplicates")}{sort.head("skipped", "Skipped")}{sort.head("rejected", "Rejected")}{sort.head("unresolved", "Unresolved")}<th>Actions</th></tr></thead><tbody>{rows.map(row => <tr key={row._id}><td className="statement-file-name"><FileText size={14} className="statement-inline-icon" />{row.fileName}</td><td>{row.companyId ? companyName(row.financialAccountId||row.companyId,accounts) : "Mixed / unresolved"}</td><td>{new Date(row.createdAt).toLocaleString()}</td><td>{statementOrigin(row.origin)}</td><td><StatusPill value={row.status} /></td><td>{row.transactionCount}</td><td>{row.processed}</td><td>{row.inserted}</td><td>{row.duplicates}</td><td>{row.skipped}</td><td>{row.rejected}</td><td>{row.unresolved}</td><td><Button variant="ghost" size="sm" disabled={busy} onClick={async () => { setBusy(true); setError(""); try { const result = await statementRequest<ImportResult>(`/imports/${row._id}`); setReview(result.import); } catch (err) { setError(err instanceof Error ? err.message : "Import could not be loaded"); } finally { setBusy(false); } }}>Check</Button></td></tr>)}{!rows.length && <tr><td colSpan={13} className="statement-empty">No imports in this view.</td></tr>}</tbody></table></div>

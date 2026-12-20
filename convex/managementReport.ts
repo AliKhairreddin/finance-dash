@@ -1,4 +1,5 @@
-import { mutation, query, type MutationCtx } from "./_generated/server";
+import { mutation } from "./workflowMutations";
+import { query, type MutationCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
 import { ConvexError, v } from "convex/values";
 
@@ -104,6 +105,7 @@ export const beginImport = mutation({
     contentHash: v.string(),
     parserVersion: v.string(),
     attemptId: v.string(),
+    submittedBy: v.optional(v.string()),
     sourceName: v.string(),
     sourceUrl: v.optional(v.string()),
     reportingThrough: v.string(),
@@ -138,6 +140,7 @@ export const beginImport = mutation({
       parserVersion: args.parserVersion,
       attemptId: args.attemptId,
       leaseExpiresAt: leaseExpiry(),
+      submittedBy: args.submittedBy,
       sourceName: args.sourceName,
       sourceUrl: args.sourceUrl,
       reportingThrough: args.reportingThrough,

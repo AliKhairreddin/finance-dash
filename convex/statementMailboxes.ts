@@ -1,7 +1,8 @@
 import { fullStatementManagement } from "./statementAccess";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
-import { mutation, query, internalMutation, internalQuery, type QueryCtx, type MutationCtx } from "./_generated/server";
+import { query, internalQuery, type QueryCtx, type MutationCtx } from "./_generated/server";
+import { mutation, internalMutation } from "./workflowMutations";
 import type { Id } from "./_generated/dataModel";
 import { mailboxProvider, mailboxView } from "./statementMailboxSchema";
 import { mailboxScanDate, type MailProvider } from "../shared/statementMailboxes";

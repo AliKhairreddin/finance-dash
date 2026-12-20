@@ -1,6 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
-import { mutation, query, internalMutation, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { mutation, internalMutation } from "./workflowMutations";
+import { query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { topUpInputFields, topUpRecord, topUpStatus, paymentDetails, paymentNoticeResult } from "./topUpSchema";
 import type { Doc } from "./_generated/dataModel";

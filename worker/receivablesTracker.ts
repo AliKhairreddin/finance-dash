@@ -70,8 +70,8 @@ export async function handleTrackerApi(request: Request, env: WorkerEnv): Promis
   const route = url.pathname.slice("/api/receivables-tracker".length);
   try {
     if (request.method === "GET") {
-      if (!route) return json({ ...await db.query(api.receivables.list, auth(env)), eligibleUsers: trackerEligibleUsers(env).map(u => u.normalizedUsername), canEdit: session.role === "administrator" });
-      if (route === "/reports") return json(await db.query(api.receivables.reports, identity));
+      if (!route) return json({ ...await db.query(api.receivables.list, { ...auth(env), delivery: url.searchParams.get("delivery") || undefined }), eligibleUsers: trackerEligibleUsers(env).map(u => u.normalizedUsername), canEdit: session.role === "administrator" });
+      if (route === "/reports") return json(await db.query(api.receivables.reports, { ...identity, includeKey: url.searchParams.get("key") || undefined }));
       if (route === "/detail") return json(await db.query(api.receivables.detail, { ...auth(env), key: url.searchParams.get("key") ?? "" }));
       if (route === "/candidates") return json(await db.query(api.receivables.candidateReceipts, { ...auth(env), key: url.searchParams.get("key") ?? "" }));
       if (route === "/file") {
@@ -94,7 +94,7 @@ export async function handleTrackerApi(request: Request, env: WorkerEnv): Promis
     if (route === "/reverse") return json(await db.mutation(api.receivables.reverse, { ...identity, key: payload.key, reason: payload.reason }));
     if (route === "/link") return json(await db.mutation(api.receivables.linkInvoice, { ...identity, key: payload.key, invoiceId: payload.invoiceId }));
     if (route === "/review") {
-      const existing = (await db.query(api.receivables.reports, identity)).find(r => r.key === payload.key);
+      const existing = (await db.query(api.receivables.reports, { ...identity, includeKey: payload.key })).find(r => r.key === payload.key);
       if (!existing) return json({ message: "Draft not found for this user" }, 404);
       return json(await db.mutation(api.receivables.previewReport, { ...identity, key: existing.key, week: existing.week, origin: existing.origin, rows: payload.rows, files: existing.files, summary: existing.summary }));
     }

@@ -1,7 +1,8 @@
 import { applyStatementRules } from "./statementAutomation";
 import { statementMember, requirePermission, requireScope, canReadScope } from "./statementAccess";
 import { ConvexError, v } from "convex/values";
-import { mutation, query, internalMutation, type QueryCtx, type MutationCtx } from "./_generated/server";
+import { query, type QueryCtx, type MutationCtx } from "./_generated/server";
+import { mutation, internalMutation } from "./workflowMutations";
 import type { Id, Doc } from "./_generated/dataModel";
 import { statementCompany } from "./statementSchema";
 import { normalizeStatementActor, statementAmountDecimal } from "../shared/statements";

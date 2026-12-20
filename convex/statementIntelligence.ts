@@ -1,13 +1,7 @@
 import { v, ConvexError } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
-import {
-  query,
-  mutation,
-  internalMutation,
-  internalQuery,
-  internalAction,
-  type MutationCtx,
-} from "./_generated/server";
+import { query, internalQuery, internalAction, type MutationCtx } from "./_generated/server";
+import { mutation, internalMutation } from "./workflowMutations";
 import { internal } from "./_generated/api";
 import type { StatementRow } from "../shared/statements";
 import {
@@ -110,7 +104,7 @@ export const researchJob = query({
 });
 const auth = { serviceToken: v.string(), actor: v.string() };
 export const list = query({
-  args: auth,
+  args: { ...auth, include: v.optional(v.id("statementMerchants")) },
   returns: v.string(),
   handler: async (ctx, args) => {
     const member = await statementMember(ctx, args, "contacts");
@@ -124,6 +118,10 @@ export const list = query({
         ),
       )
     ).flat();
+    if (args.include && !rows.some(r => r._id === args.include)) {
+      const requested = await ctx.db.get(args.include);
+      if (requested && canReadScope(member, requested)) rows.push(requested);
+    }
     return JSON.stringify(
       rows
         .filter((r) => canReadScope(member, r))

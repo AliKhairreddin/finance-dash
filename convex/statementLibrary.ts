@@ -1,5 +1,6 @@
 import { v, ConvexError } from "convex/values";
-import { query, mutation, type MutationCtx } from "./_generated/server";
+import { query, type MutationCtx } from "./_generated/server";
+import { mutation } from "./workflowMutations";
 import { statementMember, requireScope, canReadScope } from "./statementAccess";
 import { invoiceTotals } from "../shared/statementInvoices";
 async function releaseAllocations(

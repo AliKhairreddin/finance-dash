@@ -1,3 +1,4 @@
+import { invalidateMediaActions } from "./notificationStore";
 import { mediaFundingSourceReference } from "./mediaFundingSourceSchema";
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -339,6 +340,7 @@ function allocateBillingCents(spend: MediaFundingBillingSpend, roundedTotal: num
 }
 
 async function requestBillingRebuild(ctx: MutationCtx, providerIds: Set<Id<"mediaFundingProviders">>, from: string, updatedAt: string) {
+  await invalidateMediaActions(ctx);
   const totals = await Promise.all([...providerIds].map(async (providerId) => {
     const total = await totalsForProvider(ctx, providerId);
     if (!total) throw fundingError("MEDIA_FUNDING_STATE", "Funding provider totals are missing");
@@ -1191,6 +1193,7 @@ export const rebuildDate = mutation({
     if (assignments.length + inferred.filter((item) => !item.extendAssignmentId).length > maximumAssignments) {
       throw fundingError("MEDIA_FUNDING_LIMIT", "There are too many media funding assignments to allocate");
     }
+    if (inferred.length) await invalidateMediaActions(ctx);
     for (const item of inferred) {
       if (item.extendAssignmentId) {
         const existing = assignments.find((assignment) => assignment._id === item.extendAssignmentId)!;
@@ -1398,6 +1401,7 @@ export const setPaymentMethods = mutation({
       await ctx.db.insert("mediaAccountPaymentMethods", { ...(providerId ? { providerId } : {}), platform, accountId, method: args.method, ...(reference ? { reference } : {}), effectiveFrom: args.effectiveFrom, updatedAt: args.updatedAt });
     }
     await requireBoundedRows(ctx.db.query("mediaAccountPaymentMethods").take(maximumAssignments + 1), maximumAssignments, "There are too many account payment methods");
+    await invalidateMediaActions(ctx);
     return rebuildRange(ctx, args.effectiveFrom);
   }
 });

@@ -1,6 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
-import { internalAction, internalMutation, mutation, query } from "./_generated/server";
+import { internalMutation, mutation } from "./workflowMutations";
+import { internalAction, query } from "./_generated/server";
 import { documentExtraction } from "./documentSchema";
 import { reconcileExistingDocument } from "./documents";
 import { documentSupplier } from "../shared/documentDuplicates";

@@ -1,6 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
-import { mutation, query, internalMutation } from "./_generated/server";
+import { mutation, internalMutation } from "./workflowMutations";
+import { query } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { companyDocumentValidator, contractExtraction } from "./companyDocumentSchema";
 import { docxType, matchContractCompany, validateContractExtraction } from "../shared/companyDocuments";

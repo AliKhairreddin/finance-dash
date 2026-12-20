@@ -24,6 +24,14 @@ export function ContractsView({ apiBase, providers }: { apiBase: string; provide
   const [direction, setDirection] = useUrlState<TableSortDirection>("contractDir", "desc", { allowedValues: ["asc", "desc"] });
   const [documents, setDocuments] = useState<CompanyDocument[]>([]), [loading, setLoading] = useState(true), [error, setError] = useState("");
   const [notice, setNotice] = useState(""), [uploadOpen, setUploadOpen] = useState(false), [assigning, setAssigning] = useState<CompanyDocument | null>(null), [busy, setBusy] = useState(false);
+  const [requested, setRequested] = useUrlState("assignContract", "");
+  useEffect(() => {
+    if (!requested || loading || error) return;
+    const row = documents.find(d => d._id === requested);
+    if (row) setAssigning(row);
+    else setError("The requested contract is no longer available.");
+    setRequested("");
+  }, [documents, requested, setRequested, loading, error]);
   const requestVersion = useRef(0), loadingRef = useRef(false);
   const load = useCallback(async () => {
     loadingRef.current = true;

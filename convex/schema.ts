@@ -1,3 +1,4 @@
+import { notificationTables } from "./notificationSchema";
 import { collectionTables } from "./collectionsSchema";
 import {
   accountBalance,
@@ -47,6 +48,7 @@ const profitDistributionPaymentFact = v.object({
 });
 
 export default defineSchema({
+  ...notificationTables,
   ...activityTables,
   ...collectionTables,
   ...ownerReviewTables,
@@ -225,6 +227,7 @@ export default defineSchema({
     .index("by_key", ["key"])
     .index("by_month_currency", ["month", "currency"]),
   bankLedgerRevision: defineTable({
+    actionDates: v.optional(v.array(v.string())),
     key: v.string(),
     revision: v.number(),
     updatedAt: v.string()
@@ -366,6 +369,7 @@ export default defineSchema({
     expiresAt: v.number()
   }).index("by_key", ["key"]),
   managementReportImports: defineTable({
+    submittedBy: v.optional(v.string()),
     importId: v.string(),
     contentHash: v.string(),
     parserVersion: v.string(),

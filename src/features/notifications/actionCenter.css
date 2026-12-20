@@ -1,0 +1,37 @@
+.action-center { margin: 0 0 14px; min-width: 0; container-type: inline-size; color: var(--ink); }
+.action-center.compact { margin-bottom: 6px; }
+.notice-toolbar,.notice-footer,.notice-heading,.notice-meta,.notice-age,.notice-actions,.notice-feedback { display: flex; align-items: center; gap: 8px; }
+.notice-toolbar,.notice-footer { justify-content: space-between; }
+.notice-toolbar { padding: 7px; gap: 2px; }
+.compact .notice-toolbar { padding: 0; justify-content: flex-end; }
+.notice-toolbar button:first-child { font-weight: 650; }
+.notice-count,.notice-state,.notice-kind { font-size: 12px; line-height: 18px; border-radius: 6px; padding: 1px 7px; background: var(--line-soft); font-weight: 550; }
+.notice-count.unread { color: var(--panel); background: var(--ink); }
+.notice-dot { width: 7px; height: 7px; background: var(--ink); border-radius: 50%; flex: none; }
+.notice-entry { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line); padding: 14px 18px; font-size: 13px; line-height: 1.45; }
+.notice-heading,.notice-meta { flex-wrap: wrap; row-gap: 4px; }
+.notice-heading { font-size: 15px; margin-bottom: 4px; }
+.notice-body { min-width: 0; overflow-wrap: anywhere; }
+.notice-entry p { margin: 1px 0; }
+.notice-meta,.notice-feedback,.notice-footer { color: var(--app-muted); font-size: 12px; }
+.notice-meta { margin-top: 6px; gap: 4px 12px; }
+.notice-age { gap: 4px; }
+.notice-entry[data-overdue=true] .notice-age { color: var(--red); font-weight: 600; }
+.notice-entry[data-overdue=true] .notice-state { color: var(--red); background: var(--red-soft); }
+.notice-feedback { padding: 10px 16px; }
+.notice-feedback[role=alert] { color: var(--red); }
+.notice-more { width: 100%; }
+.notice-dialog[data-slot] { width: min(740px, calc(100% - 24px)); max-width: none; max-height: 90dvh; grid-template-rows: auto auto minmax(0,1fr) auto; }
+.notice-dialog .segmented-control { justify-self: start; }
+.notice-list { overflow-y: auto; overscroll-behavior: contain; container-type: inline-size; }
+.notice-list .notice-entry { padding-inline: 4px; }
+@container (max-width: 610px) {
+  .notice-entry { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px; }
+  .notice-actions { justify-content: flex-end; }
+  .notice-toolbar button,.notice-actions button { min-height: 38px; }
+}
+@container (max-width: 420px) {
+  .notice-label { display: none; }
+  .notice-toolbar button { padding-inline: 5px; font-size: 13px; gap: 5px; }
+  .compact .notice-toolbar { justify-content: space-between; }
+}

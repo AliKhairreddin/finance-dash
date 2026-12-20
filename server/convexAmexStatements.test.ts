@@ -15,6 +15,7 @@ function memory() {
   const scheduled: unknown[] = [], deletedFiles: string[] = [];
   const ctx = {
     db: {
+      normalizeId(name: string, id: string) { return table(name).some(r => r._id === id) ? id : null; },
       query(name: string) {
         const conditions: Array<[string, unknown]> = [];
         const range = { eq(key: string, value: unknown) { conditions.push([key, value]); return range; } };
@@ -23,13 +24,13 @@ function memory() {
           const rows = table(name).filter(row => conditions.every(([key, value]) => row[key] === value));
           return direction === "desc" ? rows.reverse() : rows;
         };
-        const query = { withIndex(_name: string, fn: (q: typeof range) => unknown) { fn(range); return query; }, order(value: string) { direction = value; return query; }, unique: async () => selected()[0] ?? null, first: async () => selected()[0] ?? null, take: async (limit: number) => selected().slice(0, limit) };
+        const query = { withIndex(_name: string, fn: (q: typeof range) => unknown) { fn(range); return query; }, order(value: string) { direction = value; return query; }, collect: async () => selected(), unique: async () => selected()[0] ?? null, first: async () => selected()[0] ?? null, take: async (limit: number) => selected().slice(0, limit) };
         return query;
       },
-      get: async (id: string) => [...tables.values()].flat().find(row => row._id === id) ?? null,
+      get: async (id: string, key?: string) => structuredClone([...tables.values()].flat().find(row => row._id === (key ?? id))) ?? null,
       insert: async (name: string, value: Record<string, unknown>) => { const id = `${name}:${table(name).length}`; table(name).push({ ...value, _id: id, _creationTime: Date.now() }); return id; },
-      patch: async (id: string, value: Record<string, unknown>) => { const row = [...tables.values()].flat().find(row => row._id === id); assert.ok(row); Object.assign(row, value); },
-      delete: async (id: string) => { for (const rows of tables.values()) { const index = rows.findIndex(row => row._id === id); if (index >= 0) rows.splice(index, 1); } }
+      patch: async (id: string, value: Record<string, unknown>, fields?: Record<string, unknown>) => { if (fields) { id = String(value); value = fields; } const row = [...tables.values()].flat().find(row => row._id === id); assert.ok(row); Object.assign(row, value); },
+      delete: async (id: string, key?: string) => { id = key ?? id; for (const rows of tables.values()) { const index = rows.findIndex(row => row._id === id); if (index >= 0) rows.splice(index, 1); } }
     },
     storage: { delete: async (id: string) => { deletedFiles.push(id); }, getUrl: async () => "https://storage.example/original.csv" },
     scheduler: { runAfter: async (...args: unknown[]) => { scheduled.push(args); } }

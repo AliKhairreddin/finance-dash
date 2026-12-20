@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Banknote, CheckCircle2, ClipboardCheck, LogOut } from "lucide-react";
+import { ActionCenter } from "@/features/notifications/ActionCenter";
 import { Button } from "@/components/ui/button";
 import { useUrlState } from "@/lib/url-state";
 import { monthLabel, needsOwnerReview, ownerForLogin, reviewStatus, type Owner, type OwnerReport, type OwnerTransaction, type ReviewDecision, type ReviewSummary } from "../../../shared/ownerReview";
@@ -47,6 +48,7 @@ export function OwnerDashboard({ apiBase, username, previewAmin, distribution, t
       </div>
     </header>
     <div className="transaction-reviewer-content">
+      {!previewAmin && <ActionCenter session={{ role: "owner", username }} compact={distribution || new URLSearchParams(window.location.search).get("ownerView") === "sign-off"} />}
       <OwnerMonthlyDashboard apiBase={apiBase} owner={owner} previewAmin={previewAmin} testReviewId={testReviewId} distribution={distribution} />
     </div></main>;
 }

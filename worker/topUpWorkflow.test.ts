@@ -26,11 +26,13 @@ function database(initial: Record<string, Row[]> = {}) {
             const fieldValue = (row: Row, field: string): any => field.split(".").reduce<any>((value, part) => value?.[part], row);
             const q = { gt(field: string, value: string) { conditions.push(row => fieldValue(row, field) > value); return q; }, eq(field: string, value: unknown) { conditions.push(row => fieldValue(row, field) === value); return q; }, lt(field: string, value: number) { conditions.push(row => fieldValue(row, field) < value); return q; }, gte(field: string, value: number) { conditions.push(row => fieldValue(row, field) >= value); return q; }, lte(field: string, value: number | string) { conditions.push(row => fieldValue(row, field) <= value); return q; } };
             select?.(q); rows = rows.filter(row => conditions.every(check => check(row))); return builder;
-          }, order(_direction: string) { return builder; }, async paginate(options: { cursor: string | null; numItems: number }) { const offset = Number(options.cursor ?? 0); return { page: rows.slice(offset, offset + options.numItems).map(row => read(table, row)), isDone: offset + options.numItems >= rows.length, continueCursor: String(offset + options.numItems) }; }, async first() { return read(table, rows[0] ?? null); }, async unique() { assert.ok(rows.length <= 1); return read(table, rows[0] ?? null); }, async take(count: number) { return rows.slice(0, count).map(row => read(table, row)); }
+          }, order(_direction: string) { return builder; }, async paginate(options: { cursor: string | null; numItems: number }) { const offset = Number(options.cursor ?? 0); return { page: rows.slice(offset, offset + options.numItems).map(row => read(table, row)), isDone: offset + options.numItems >= rows.length, continueCursor: String(offset + options.numItems) }; }, async collect() { return rows.map(row => read(table, row)); }, async first() { return read(table, rows[0] ?? null); }, async unique() { assert.ok(rows.length <= 1); return read(table, rows[0] ?? null); }, async take(count: number) { return rows.slice(0, count).map(row => read(table, row)); }
         }; return builder;
       },
-      async get(id: string): Promise<Row> { for (const [table, rows] of tables) { const row = rows.find(row => row._id === id); if (row) return read(table, row)!; } return null as unknown as Row; },
-      async patch(id: string, patch: Row) {
+      normalizeId(table: string, id: string) { return tables.get(table)?.some(r => r._id === id) ? id : null; },
+      async get(id: string, key?: string): Promise<Row> { id = key ?? id; for (const [table, rows] of tables) { const row = rows.find(row => row._id === id); if (row) return read(table, row)!; } return null as unknown as Row; },
+      async patch(id: string, patch: Row, value?: Row) {
+        if (value) { id = String(patch); patch = value; }
         const row = [...tables.values()].flat().find(row => row._id === id); assert.ok(row, id);
         Object.assign(row, structuredClone(patch));
         if ((tables.get("dashboardState") ?? []).includes(row)) {
@@ -39,7 +41,7 @@ function database(initial: Record<string, Row[]> = {}) {
         }
       },
       async insert(table: string, value: Row) { const row = { _id: `${table}:${++counter}`, _creationTime: Date.now(), ...value }; tables.set(table, [...(tables.get(table) ?? []), row]); return row._id; },
-      async delete(id: string) { for (const [table, rows] of tables) tables.set(table, rows.filter(row => row._id !== id)); },
+      async delete(id: string, key?: string) { id = key ?? id; for (const [table, rows] of tables) tables.set(table, rows.filter(row => row._id !== id)); },
       system: { async get(id: string) { return { _id: id, size: 100, sha256: "a".repeat(64) }; } }
     },
     storage: { async delete(id: string) { deletedFiles.push(id); }, async getUrl(id: string) { return `https://storage.example/${id}`; } },

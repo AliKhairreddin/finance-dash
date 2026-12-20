@@ -29,11 +29,11 @@ function storedBankEntry(entry: ManagementReportBankEntry) {
 }
 
 export async function storeManagementWorkbook(
-  convex: Pick<ConvexHttpClient, "mutation">, importToken: string, args: PreparedManagementWorkbook
+  convex: Pick<ConvexHttpClient, "mutation">, importToken: string, args: PreparedManagementWorkbook, submittedBy?: string
 ): Promise<{ importId: string; alreadyComplete: boolean }> {
   const attemptId = crypto.randomUUID();
   const begun = await convex.mutation(api.managementReport.beginImport, {
-    importToken,
+    importToken, submittedBy,
     importId: args.importId,
     contentHash: args.hash,
     parserVersion: managementReportParserVersion,

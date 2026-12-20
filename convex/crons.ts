@@ -2,6 +2,10 @@ import { cronJobs } from "convex/server";
 import { internal } from "./_generated/api";
 
 const crons = cronJobs();
+crons.interval("Refresh bank review actions", { seconds: 30 }, internal.queueActions.refreshBank, {});
+crons.interval("Refresh receivables actions", { minutes: 1 }, internal.queueActions.refreshTracker, {});
+crons.interval("Refresh media actions", { minutes: 1 }, internal.queueActions.refreshMedia, {});
+crons.interval("Index pending Finance actions", { minutes: 1 }, internal.notifications.backfill, {});
 crons.interval("Check Finance Gmail reply headers", { minutes: 5 }, internal.collectionMailbox.poll, {});
 crons.interval("Prepare collection drafts for review", { minutes: 5 }, internal.collections.refresh, {});
 // Recovers a dropped continuation; leases and freshness keep this from duplicating pulls.

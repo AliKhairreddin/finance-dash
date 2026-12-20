@@ -1,0 +1,153 @@
+import { useEffect, useRef, useState } from "react";
+import { ArrowUpRight, Bell, CheckCheck, CircleCheck, Clock3, Inbox, RefreshCw } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { activePreview, dashboardApiBase } from "@/lib/dashboard-preview";
+import type { DashboardSession } from "../../../shared/types";
+import { permittedDestination, type InboxPage, type Notice } from "../../../shared/notifications";
+import "./actionCenter.css";
+
+const endpoint = dashboardApiBase + "/notifications";
+const refreshEvents = ["finance:top-ups-changed", "finance:documents-changed", "finance:actions-changed", "focus", "pageshow"];
+
+function useInbox(history: boolean, cursor: string, refresh: number) {
+  const key = JSON.stringify([history, cursor]);
+  const [result, setResult] = useState<{ key: string; data: InboxPage }>();
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    let busy = false;
+    const controller = new AbortController();
+    const load = async () => {
+      if (document.hidden || busy) return;
+      busy = true;
+      try {
+        const params = new URLSearchParams({ view: history ? "history" : "pending", cursor });
+        const response = await fetch(endpoint + "?" + params, { cache: "no-store", signal: controller.signal });
+        if (!response.ok) throw new Error();
+        const data: InboxPage = await response.json();
+        if (!controller.signal.aborted) { setResult({ key, data }); setError(false); }
+      } catch {
+        if (!controller.signal.aborted) setError(true);
+      } finally { busy = false; }
+    };
+    void load();
+    const timer = window.setInterval(load, 10000);
+    document.addEventListener("visibilitychange", load);
+    for (const event of refreshEvents) window.addEventListener(event, load);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", load);
+      for (const event of refreshEvents) window.removeEventListener(event, load);
+    };
+  }, [key, history, cursor, refresh]);
+  return { data: result?.key === key ? result.data : undefined, error };
+}
+
+function duration(start: number) {
+  const minutes = Math.max(0, Math.floor((Date.now() - start) / 60000));
+  if (minutes < 1) return "Just now";
+  if (minutes < 60) return minutes + "m";
+  if (minutes < 1440) return Math.floor(minutes / 60) + "h " + minutes % 60 + "m";
+  return Math.floor(minutes / 1440) + "d " + Math.floor(minutes / 60 % 24) + "h";
+}
+
+function Entry({ item, mark, busy, history }: {
+  item: Notice; mark: (item: Notice, open: boolean) => void; busy: boolean; history: boolean;
+}) {
+  const pending = item.kind === "action" && !item.closedAt;
+  const overdue = pending && item.dueAt <= Date.now();
+  return <article className="notice-entry" data-overdue={overdue} data-unread={!item.read}>
+    <div className="notice-body">
+      <div className="notice-heading">
+        {!item.read && <span className="notice-dot" aria-label="Unread" role="img" />}
+        {history && <span className="notice-kind">{pending ? "Action required" : item.kind === "info" ? "Information" : "Completed"}</span>}
+        <strong>{item.title}</strong>
+        <span className="notice-state">{item.status}</span>
+      </div>
+      <p>{[item.company, item.department, item.period].filter(Boolean).join(" · ")}</p>
+      <p>{item.description}</p>
+      <div className="notice-meta">
+        <span>Submitted by {item.submittedBy || "Unknown"} · <time dateTime={new Date(item.submittedAt).toISOString()}
+          title={new Date(item.submittedAt).toLocaleString()}>{new Date(item.submittedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</time></span>
+        {pending && <span className="notice-age" title={"Due " + new Date(item.dueAt).toLocaleString()}>
+          <Clock3 size={13} />{overdue && "Overdue · "}Pending {duration(item.startedAt)}</span>}
+        {item.closedAt && <span>Closed {new Date(item.closedAt).toLocaleDateString()}</span>}
+      </div>
+    </div>
+    <div className="notice-actions">
+      {!item.read && <Button disabled={busy} variant="ghost" size="sm" onClick={() => mark(item, false)}><CheckCheck />Mark read</Button>}
+      <Button disabled={busy} variant={pending ? "default" : "outline"} onClick={() => mark(item, true)}>
+        {pending ? "Review Now" : "Open"}<ArrowUpRight /></Button>
+    </div>
+  </article>;
+}
+
+export function ActionCenter({ session, compact = false }: { session: DashboardSession; compact?: boolean }) {
+  if (activePreview) return null;
+  return <InboxView key={session.role + ":" + session.username} session={session} compact={compact} />;
+}
+
+function InboxView({ session, compact }: { session: DashboardSession; compact: boolean }) {
+  const [view, setView] = useState<"pending" | "history" | null>(null);
+  const [pages, setPages] = useState<string[]>([]);
+  const [refresh, setRefresh] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState(false);
+  const history = view === "history";
+  const { data, error } = useInbox(history, pages.at(-1) ?? "", refresh);
+  const list = useRef<HTMLDivElement>(null);
+  function show(next: typeof view) { setView(next); setPages([]); setFailure(false); }
+  async function mark(item: Notice, open: boolean) {
+    if (busy || !permittedDestination(session, item.href)) return;
+    setFailure(false);
+    if (!item.read) {
+      setBusy(true);
+      try {
+        const result = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: item.id }) });
+        if (!result.ok) throw new Error();
+        setRefresh(n => n + 1);
+      } catch { setFailure(true); }
+      finally { setBusy(false); }
+    }
+    if (open) window.location.assign(item.href);
+  }
+  const items = (data?.items ?? []).filter(item => permittedDestination(session, item.href));
+  const entries = (modal: boolean) => <>
+    {(failure || error) && <div className="notice-feedback" role="alert">{failure ? "Couldn’t mark as read." : "Couldn’t refresh notifications."}
+      <Button size="sm" variant="ghost" onClick={() => { setFailure(false); setRefresh(n => n + 1); }}><RefreshCw />Refresh</Button></div>}
+    {!data && !error && <div className="notice-feedback" role="status">Loading…</div>}
+    {data && data.indexing && <div className="notice-feedback" role="status">Indexing existing items…</div>}
+    {data && !error && !data.indexing && !items.length && <div className="notice-feedback" role="status">
+      <CircleCheck size={16} />{pages.length ? "End of list" : history ? "No notifications yet" : "No pending actions"}</div>}
+    {items.slice(0, modal ? items.length : 3).map(item => <Entry key={item.id} item={item} mark={mark} history={history} busy={busy} />)}
+  </>;
+  return <section className={"action-center" + (compact ? " compact" : " panel")} aria-label="Action Required">
+    <header className="notice-toolbar">
+      <Button variant="ghost" onClick={() => show("pending")}><Inbox />Action Required
+        <span className="notice-count">{data?.pending ?? "…"}</span></Button>
+      <Button variant="ghost" onClick={() => show("history")} aria-label={"Notifications" + (data ? ", " + data.unread + " unread" : "")}>
+        <Bell /><span className="notice-label">Notifications</span>
+        {!!data?.unread && <span className="notice-count unread">{data.unread}</span>}
+      </Button>
+    </header>
+    {!compact && !view && <>{entries(false)}
+      {(data?.pending ?? 0) > 3 && <Button variant="ghost" className="notice-more" onClick={() => show("pending")}>View all {data?.pending} actions</Button>}</>}
+    <Dialog open={!!view} onOpenChange={open => { if (!open) show(null); }}>
+      <DialogContent className="notice-dialog">
+        <DialogTitle>Notifications</DialogTitle>
+        <div className="segmented-control">
+          <button type="button" className={history ? "" : "active"} aria-pressed={!history} onClick={() => show("pending")}>Action Required {data?.pending}</button>
+          <button type="button" className={history ? "active" : ""} aria-pressed={history} onClick={() => show("history")}>History</button>
+        </div>
+        <div className="notice-list" ref={list} key={view}>{entries(true)}</div>
+        {(!!pages.length || data?.next) && <div className="notice-footer">
+          <Button variant="outline" disabled={!pages.length} onClick={() => { setPages(p => p.slice(0, -1)); list.current?.scrollTo(0, 0); }}>Previous</Button>
+          <span>Page {pages.length + 1}</span>
+          <Button variant="outline" disabled={!data?.next} onClick={() => { if (data?.next) setPages(p => [...p, data.next!]); list.current?.scrollTo(0, 0); }}>Next</Button>
+        </div>}
+      </DialogContent>
+    </Dialog>
+  </section>;
+}

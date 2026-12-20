@@ -1,7 +1,8 @@
 import { ConvexError, v } from "convex/values";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Transaction } from "../shared/types";
-import { mutation, query, internalMutation } from "./_generated/server";
+import { query } from "./_generated/server";
+import { mutation, internalMutation } from "./workflowMutations";
 import { internal } from "./_generated/api";
 import { statementMember, requireScope } from "./statementAccess";
 import { revolutOwnerCompany } from "../shared/statementRevolut";

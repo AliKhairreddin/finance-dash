@@ -51,13 +51,14 @@ function memory() {
         const conditions: Array<(row: Record<string, any>) => boolean> = [];
         const range = { eq(key: string, value: unknown) { conditions.push(row => row[key] === value); return range; }, gte(key: string, value: any) { conditions.push(row => row[key] >= value); return range; }, lte(key: string, value: any) { conditions.push(row => row[key] <= value); return range; } };
         const selected = () => table(name).filter(row => conditions.every(condition => condition(row)));
-        const query = { withIndex(_name: string, fn?: (q: typeof range) => unknown) { fn?.(range); return query; }, order() { return query; }, unique: async () => { const rows = selected(); assert.ok(rows.length <= 1); return rows[0] ?? null; }, first: async () => selected()[0] ?? null, take: async (limit: number) => selected().slice(0, limit), paginate: async ({ cursor, numItems }: { cursor?: string | null; numItems: number }) => { const start = Number(cursor ?? 0), rows = selected(); return { page: rows.slice(start, start + numItems), continueCursor: String(start + numItems), isDone: start + numItems >= rows.length }; } };
+        const query = { withIndex(_name: string, fn?: (q: typeof range) => unknown) { fn?.(range); return query; }, order() { return query; }, collect: async () => selected(), unique: async () => { const rows = selected(); assert.ok(rows.length <= 1); return rows[0] ?? null; }, first: async () => selected()[0] ?? null, take: async (limit: number) => selected().slice(0, limit), paginate: async ({ cursor, numItems }: { cursor?: string | null; numItems: number }) => { const start = Number(cursor ?? 0), rows = selected(); return { page: rows.slice(start, start + numItems), continueCursor: String(start + numItems), isDone: start + numItems >= rows.length }; } };
         return query;
       },
-      get: async (id: string) => [...tables.values()].flat().find(row => row._id === id) ?? null,
+      normalizeId: (name: string, id: string) => table(name).some(row => row._id === id) ? id : null,
+      get: async (id: string, key?: string) => [...tables.values()].flat().find(row => row._id === (key ?? id)) ?? null,
       insert: async (name: string, value: Record<string, unknown>) => { const id = `${name}:${table(name).length}`; table(name).push({ ...value, _id: id, _creationTime: Date.now() }); return id; },
-      patch: async (id: string, value: Record<string, unknown>) => { const row = [...tables.values()].flat().find(row => row._id === id); assert.ok(row); Object.assign(row, value); },
-      delete: async (id: string) => { for (const rows of tables.values()) { const index = rows.findIndex(row => row._id === id); if (index >= 0) rows.splice(index, 1); } }
+      patch: async (id: string, value: Record<string, unknown> | string, fields?: Record<string, unknown>) => { if (typeof value === "string") { id = value; value = fields!; } const row = [...tables.values()].flat().find(row => row._id === id); assert.ok(row); Object.assign(row, value); },
+      delete: async (id: string, key?: string) => { id = key ?? id; for (const rows of tables.values()) { const index = rows.findIndex(row => row._id === id); if (index >= 0) rows.splice(index, 1); } }
     },
     storage: { delete: async (id: string) => { deletedFiles.push(id); }, getUrl: async (id: string) => `https://storage.example/${id}`, generateUploadUrl: async () => "https://storage.example/upload" },
     scheduler: { runAfter: async () => {}, runAt: async () => {} }

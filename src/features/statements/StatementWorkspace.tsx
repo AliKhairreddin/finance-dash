@@ -49,6 +49,12 @@ export function MerchantIntelligence({
     [editing, setEditing] = useState<Merchant | null>(null),
     [profile, setProfile] = useState<MerchantSuggestion | null>(null),
     [aliases, setAliases] = useState("");
+  const [requested, setRequested] = useState(() => new URLSearchParams(location.search).get("item"));
+  function reviewMerchant(r: Merchant) {
+    setEditing(r);
+    setProfile(JSON.parse(r.suggestionJson || r.approvedJson!));
+    setAliases(r.aliases.join("\n"));
+  }
   const sort = useStatementSort(
     "research",
     ["name", "companyId", "status", "researchedAt"] as const,
@@ -57,8 +63,17 @@ export function MerchantIntelligence({
   );
   useEffect(() => {
     const abort = new AbortController();
-    void statementRequest<Merchant[]>("/merchants", { signal: abort.signal })
-      .then(setRows)
+    void statementRequest<Merchant[]>(requested ? "/merchants?include=" + encodeURIComponent(requested) : "/merchants", { signal: abort.signal })
+      .then(data => {
+        if (abort.signal.aborted) return;
+        setRows(data);
+        if (requested) {
+          const row = data.find(r => r._id === requested);
+          if (row?.suggestionJson || row?.approvedJson) reviewMerchant(row);
+          else setError("Merchant suggestion unavailable.");
+          setRequested(null);
+        }
+      })
       .catch((e) => {
         if (!abort.signal.aborted) setError(e.message);
       });
@@ -135,13 +150,7 @@ export function MerchantIntelligence({
                     {(r.suggestionJson || r.approvedJson) && (
                       <Button
                         variant="outline"
-                        onClick={() => {
-                          setEditing(r);
-                          setProfile(
-                            JSON.parse(r.suggestionJson || r.approvedJson!),
-                          );
-                          setAliases(r.aliases.join("\n"));
-                        }}
+                        onClick={() => reviewMerchant(r)}
                       >
                         Review sources
                       </Button>

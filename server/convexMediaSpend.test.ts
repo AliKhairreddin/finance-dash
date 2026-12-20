@@ -100,7 +100,7 @@ test("reconciliation preserves unchanged document IDs and imports new platforms 
   const inserted: unknown[] = [];
   const ctx = { db: {
     query: (table: string) => ({ withIndex: () => ({
-      unique: async () => ({ status: "running", attemptId: "attempt", leaseExpiresAt: Date.now() + 120_000 }),
+      unique: async () => table === "financeNotificationBackfill" ? null : ({ status: "running", attemptId: "attempt", leaseExpiresAt: Date.now() + 120_000 }),
       take: async () => { assert.equal(table, "mediaSpendDaily"); return [stored]; }
     }) }),
     replace: async () => { assert.fail("Unchanged financial rows should retain their ID and values"); },

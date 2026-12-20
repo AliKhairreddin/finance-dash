@@ -1,3 +1,4 @@
+import { handleNotifications } from "../worker/notifications";
 import { isRevolutEntityView } from "../shared/revolutBalances";
 import { handleOwnerReview } from "../worker/ownerReview";
 import { storeManagementWorkbook } from "../shared/managementReportImport";
@@ -324,6 +325,17 @@ app.use("/api/monthly-review", async (request, response, next) => {
     const result = await handleOwnerReview(new Request(new URL(request.originalUrl, "http://localhost"), {
       method: request.method, ...(request.method === "POST" ? { body: JSON.stringify(request.body) } : {})
     }), { CONVEX_URL: process.env.CONVEX_URL!, CONVEX_SERVICE_TOKEN: localConvexServiceToken() }, { username: "Local developer", role: "administrator" });
+    response.status(result.status).set("Cache-Control", "private, no-store").json(await result.json());
+  } catch (error) { next(error); }
+});
+
+app.all("/api/notifications", async (request, response, next) => {
+  try {
+    const origin = request.protocol + "://" + request.get("host");
+    const result = await handleNotifications(new Request(new URL(request.originalUrl, origin), {
+      method: request.method, ...(request.method === "POST" ? { body: JSON.stringify(request.body), headers: { Origin: origin } } : {})
+    }), { CONVEX_URL: process.env.CONVEX_URL!, CONVEX_SERVICE_TOKEN: localConvexServiceToken() },
+    { username: "Local developer", role: "administrator" });
     response.status(result.status).set("Cache-Control", "private, no-store").json(await result.json());
   } catch (error) { next(error); }
 });

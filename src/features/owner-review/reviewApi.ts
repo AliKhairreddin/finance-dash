@@ -7,6 +7,7 @@ export async function reviewApi<T>(base: string, path: string, body?: unknown, s
     const error = await response.json().catch(() => null);
     throw new Error(error?.message || "Could not load monthly review.");
   }
+  if (body !== undefined) window.dispatchEvent(new Event("finance:actions-changed"));
   return response.json();
 }
 

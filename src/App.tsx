@@ -11,6 +11,7 @@ import { canSharePartnerUpdates } from "../shared/partnerUpdates";
 import { mercuryEntities, mercuryEntityLabel, mercuryEntityViews, type MercuryEntityView } from "../shared/mercuryEntities";
 import { slashEntities, slashEntityLabel, slashEntityViews, type SlashEntityView } from "../shared/slashEntities";
 import type { SlashEntity } from "../shared/types";
+import { ActionCenter } from "@/features/notifications/ActionCenter";
 import { TopUpsView, useTopUpSummary } from "@/features/top-ups/TopUpsView";
 import { ManualBankTransactions } from "@/features/banking/ManualBankTransactions";
 import { isManualOnlyBankSource, manualBankSources, type ManualBankSource } from "../shared/manualBankTransactions";
@@ -2219,6 +2220,7 @@ function App() {
   );
   if (session && (activeTab === "preview" || activeTab === "activity-log" || activeTab === "cash-flow-received")) {
     return <main className="app-shell">{sidebar}<div className="main-column" id="dashboard-content" tabIndex={-1}><div className="route-stage" key={activeTab}>
+      <ActionCenter session={session} compact />
       {activeTab === "preview" && <PreviewPage />}
       {activeTab === "activity-log" && <ActivityLog apiBase={apiBase} />}
       {activeTab === "cash-flow-received" && <ReceivedCashFlow apiBase={apiBase} />}
@@ -2289,6 +2291,7 @@ function App() {
 
   if (session?.role === "top-up-reviewer") {
     return <main className="app-shell"><Sidebar activeTab={activeTab} role={session.role} username={session.username} incomeAutomationUnreadCount={0} topUpPendingCount={topUpPendingCount} themeMode={themeMode} onToggleTheme={toggleThemeMode} onSync={async () => {}} isSyncing={false} /><div className="main-column" id="dashboard-content" tabIndex={-1}><div className="route-stage" key={activeTab}>
+      <ActionCenter session={session} compact={activeTab !== "top-ups"} />
       {activeTab === "documents" ? <DocumentsView apiBase={apiBase} /> : <TopUpsView apiBase={apiBase} />}
     </div></div></main>;
   }
@@ -2309,6 +2312,7 @@ function App() {
           </div>
         </header>
         <div className="transaction-reviewer-content">
+          <ActionCenter session={session} compact={activeTab !== "media-spend"} />
           {activeTab === "media-funding"
             ? <MediaFundingView apiBase={apiBase} restricted showCognitiveFunds={canRequestCognitiveFunds(session.role, session.username)} readOnlyPreview={!!activePreview} onOpenMediaSpend={() => setActiveTab("media-spend")} />
             : <MediaSpendView apiBase={apiBase} onOpenProviderBalances={() => setActiveTab("media-funding")} />}
@@ -2379,6 +2383,7 @@ function App() {
         )}
 
         <div className="route-stage" key={activeTab}>
+      <ActionCenter session={session} compact={activeTab !== dashboardHomePage(session.role)} />
       {activeTab === "overview" && (
         <>
           <section className="liquidity-hero" aria-label="Available liquidity in US dollars">
@@ -2465,7 +2470,7 @@ function App() {
       )}
 
       {activeTab === "top-ups" && <TopUpsView apiBase={apiBase} administrator={session.role === "administrator"} />}
-      {activeTab === "documents" && <DocumentsView apiBase={apiBase} />}
+      {activeTab === "documents" && <DocumentsView apiBase={apiBase} purchases={session.role === "administrator"} />}
       {activeTab === "contracts" && <ContractsView apiBase={apiBase} providers={dashboard.providers} />}
 
       {activeTab === "management" && <ManagementReportView apiBase={apiBase} />}
@@ -2939,6 +2944,7 @@ function TransactionReviewerWorkspace({
             <Button aria-label="Dismiss" onClick={onDismissMessage}><X size={14} /></Button>
           </div>
         )}
+        <ActionCenter session={session} />
         <nav className="segmented-control transaction-reviewer-bank-tabs" aria-label="Banks">
           <Button type="button" className={source === "all" ? "active" : ""} aria-current={source === "all" ? "page" : undefined} onClick={() => selectBank("all")}>
             All banks

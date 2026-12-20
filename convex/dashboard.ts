@@ -109,7 +109,9 @@ export async function bumpBankLedgerRevision(ctx: MutationCtx, dates: Iterable<s
   else await ctx.db.insert("bankLedgerRevision", next);
 
   const months = new Set<string>();
+  const changedDates = new Set<string>();
   for (const date of dates) {
+    changedDates.add(date);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       throw new ConvexError({ code: "INVALID_TRANSACTION_DATE" });
     }
@@ -124,6 +126,7 @@ export async function bumpBankLedgerRevision(ctx: MutationCtx, dates: Iterable<s
     const revision = {
       key,
       revision: (stored?.revision ?? 0) + 1,
+      actionDates: [...new Set([...(stored?.actionDates ?? []), ...[...changedDates].filter(d => d.startsWith(month))])],
       updatedAt
     };
     if (stored) await ctx.db.patch(stored._id, revision);

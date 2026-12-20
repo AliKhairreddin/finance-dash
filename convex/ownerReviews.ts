@@ -1,6 +1,8 @@
+import { latestWorkbook, latestBalanceSnapshot, statementReference, balancesChanged, sameDistribution } from "./monthlyActions";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
-import { internalMutation, mutation, query } from "./_generated/server";
+import { internalMutation, mutation } from "./workflowMutations";
+import { query } from "./_generated/server";
 import { addresses, decisionState, distributionReference, mailReceipt, owner } from "./ownerReviewSchema";
 import { canPublishPeriod, ownerReport, owners, ownerTransaction, type Owner, type ReviewBalance } from "../shared/ownerReview";
 import { recordReviewedBalance } from "./partnerBalances";
@@ -105,11 +107,6 @@ function recipientEmail(contacts: Doc<"ownerReviewContacts"> | null, owner: Owne
   return email;
 }
 
-function latestWorkbook(ctx: QueryCtx) {
-  return ctx.db.query("managementReportImports").withIndex("by_status_reporting_through_imported_at",
-    q => q.eq("status", "complete")).order("desc").first();
-}
-
 export const imported = query({
   args: service, returns: v.object({ importId: v.string(), periods: v.array(v.string()) }),
   handler: async (ctx, args) => {
@@ -199,25 +196,6 @@ export const publish = mutation({
     return id;
   }
 });
-
-function sameDistribution(a: ReviewBalance | undefined, b: ReviewBalance) {
-  return !!a && a.asOf === b.asOf && a.revision === b.revision && a.owed === b.owed;
-}
-
-function latestBalanceSnapshot(ctx: QueryCtx) {
-  return ctx.db.query("partnerBalanceSnapshots").withIndex("by_asOf").order("desc").first();
-}
-
-function statementReference(snapshot: Doc<"partnerBalanceSnapshots"> | null, owner: Owner): ReviewBalance | undefined {
-  const statement = snapshot?.partners.find(p => p.name === owner);
-  if (snapshot && statement && Number.isFinite(statement.owed)) {
-    return { asOf: snapshot.asOf, revision: snapshot.revisions?.[owner] ?? 1, owed: statement.owed };
-  }
-}
-
-function balancesChanged(review: Doc<"ownerReviews">, snapshot: Doc<"partnerBalanceSnapshots"> | null) {
-  return review.mail.some(m => m.distribution && !sameDistribution(statementReference(snapshot, m.owner), m.distribution));
-}
 
 export const reopenLatestForAmin = internalMutation({
   args: { previousId: reviewId, distribution: distributionReference }, returns: reviewId,

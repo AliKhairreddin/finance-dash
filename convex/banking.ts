@@ -1,3 +1,4 @@
+import { bumpBankLedgerRevision as bumpLedgerRevision } from "./dashboard";
 import {
   accountBalance as account,
   bankSource,
@@ -535,43 +536,6 @@ function analyticsMonths(fromDate: string, toDate: string): string[] {
     if (month === finalMonth) return months;
     cursor = new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 1));
     if (months.length > 24) throw new ConvexError({ code: "ANALYTICS_PERIOD_TOO_LONG" });
-  }
-}
-
-async function bumpLedgerRevision(ctx: MutationCtx, dates: Iterable<string>): Promise<void> {
-  const existing = await ctx.db
-    .query("bankLedgerRevision")
-    .withIndex("by_key", (q) => q.eq("key", bankLedgerRevisionKey))
-    .unique();
-  const updatedAt = new Date().toISOString();
-  const next = {
-    key: bankLedgerRevisionKey,
-    revision: (existing?.revision ?? 0) + 1,
-    updatedAt
-  };
-  if (existing) await ctx.db.patch(existing._id, next);
-  else await ctx.db.insert("bankLedgerRevision", next);
-
-  const months = new Set<string>();
-  for (const date of dates) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      throw new ConvexError({ code: "INVALID_TRANSACTION_DATE" });
-    }
-    months.add(date.slice(0, 7));
-  }
-  for (const month of [...months].sort()) {
-    const key = analyticsMonthRevisionKey(month);
-    const stored = await ctx.db
-      .query("bankLedgerRevision")
-      .withIndex("by_key", (q) => q.eq("key", key))
-      .unique();
-    const revision = {
-      key,
-      revision: (stored?.revision ?? 0) + 1,
-      updatedAt
-    };
-    if (stored) await ctx.db.patch(stored._id, revision);
-    else await ctx.db.insert("bankLedgerRevision", revision);
   }
 }
 

@@ -1,5 +1,6 @@
 import { convexToJson, ConvexError, v } from "convex/values";
-import { internalMutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalMutation } from "./workflowMutations";
+import { query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { balanceSnapshot, balanceView, balancePartner, type BalancePartner } from "../shared/partnerBalances";
 import type { Id } from "./_generated/dataModel";
 import { requireSyncLease } from "./integrationSync";

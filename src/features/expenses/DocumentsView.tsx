@@ -137,7 +137,7 @@ function ReviewDocument({ document, apiBase, onClose, onSaved }: { document: Fin
 type RecheckStatus = { status: "running" | "completed"; checked: number; skipped: number; failed: number; updatedAt: string };
 
 type SortKey = "file" | "date" | "kind" | "amount" | "source" | "status" | "match";
-export function DocumentsView({ apiBase }: { apiBase: string }) {
+export function DocumentsView({ apiBase, purchases = true }: { apiBase: string; purchases?: boolean }) {
   const [entity, setEntity] = useUrlState<DocumentCompany>("documentCompany", "all", { allowedValues: ["all", "dn", "lmd", "unassigned"] });
   const [month, setMonth] = useUrlState("documentMonth", "all");
   const [kind, setKind] = useUrlState<FinancialDocument["kind"]>("documentKind", "expense", { allowedValues: ["expense", "invoice", "unknown"] });
@@ -146,6 +146,7 @@ export function DocumentsView({ apiBase }: { apiBase: string }) {
   const [search, setSearch] = useUrlState("documentSearch", "");
   const [sort, setSort] = useUrlState<SortKey>("documentSort", "date", { allowedValues: ["file", "date", "kind", "amount", "source", "status", "match"] });
   const [order, setOrder] = useUrlState<TableSortDirection>("documentOrder", "desc", { allowedValues: ["asc", "desc"] });
+  const [requested, setRequested] = useUrlState("reviewDocument", "");
   const [documents, setDocuments] = useState<FinancialDocument[]>([]);
   const [loading, setLoading] = useState(true), [error, setError] = useState("");
   const [matchDocument, setMatchDocument] = useState<FinancialDocument | null>(null);
@@ -172,11 +173,11 @@ export function DocumentsView({ apiBase }: { apiBase: string }) {
         const page = await request<{ page: FinancialDocument[]; isDone: boolean; continueCursor: string }>(`${apiBase}/documents?${params}`, { signal: controller.signal });
         all.push(...page.page); cursor = page.isDone ? "" : page.continueCursor;
       } while (cursor);
-      const recheckState = await request<RecheckStatus | null>(`${apiBase}/documents/recheck`, { signal: controller.signal });
+      const recheckState = !purchases ? null : await request<RecheckStatus | null>(`${apiBase}/documents/recheck`, { signal: controller.signal });
       if (!controller.signal.aborted) { setDocuments(all); setRecheck(recheckState); setError(""); }
     } catch (err) { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Documents could not be loaded"); }
     finally { if (!controller.signal.aborted) { setLoading(false); refreshing.current = null; } }
-  }, [apiBase]);
+  }, [apiBase, purchases]);
   useEffect(() => {
     setLoading(true); void refresh();
     const onChanged = () => void refresh();
@@ -186,6 +187,16 @@ export function DocumentsView({ apiBase }: { apiBase: string }) {
   }, [refresh]);
   useEffect(() => () => downloading.current?.abort(), []);
   const view = documentLibraryView(documents, kind, entity, fileView);
+  useEffect(() => {
+    if (!requested || loading || error) return;
+    const doc = documentLibraryView(documents, kind, "all", "all").documents.find(row => row._id === requested);
+    if (purchases && doc?.referenceError) setReferenceReview(doc);
+    else if (doc?.status === "unmatched") setMatchDocument(doc);
+    else if (purchases && doc?.purchaseReviewIds?.length && doc.possibleRelatedIds.length) setPurchaseReview(doc);
+    else if (doc && ["needs_review", "failed"].includes(doc.status)) setReview(doc);
+    else if (!doc) setError("The requested document is no longer available.");
+    setRequested("");
+  }, [documents, requested, setRequested, loading, error, kind, purchases]);
   const value = (doc: DocumentGroup) => sort === "file" ? `${doc.extraction?.counterparty ?? ""} ${doc.entity ? wiseEntityLabel(doc.entity) : "Unassigned"} ${doc.files.map(file => file.fileName).join(" ")}` : sort === "date" ? doc.extraction?.issueDate : sort === "amount" ? doc.extraction?.amount : sort === "match" ? doc.transactionId : sort === "source" ? [...new Set(doc.files.map(file => file.source))].sort().join(", ") : doc[sort];
   const rows = filterLibraryDocuments(view.documents, month, status, search).sort((a, b) => compareTableValues(value(a), value(b), order) || a._id.localeCompare(b._id));
   const scope = JSON.stringify([kind, entity, month, status, search, fileView]);
@@ -262,7 +273,7 @@ export function DocumentsView({ apiBase }: { apiBase: string }) {
               : <Button variant="outline" disabled={busy} onClick={() => { setDeleteRequest([...selected]); setBulkError(""); }}><Trash2 size={15} />Delete selected</Button>)}
             {download && <Button variant="ghost" size="icon" aria-label="Cancel download" onClick={() => downloading.current?.abort()}><X size={15} /></Button>}
             <InfoPopover label="Download selected documents"><p>A grouped row includes all its original files. Choose All files to select an individual copy. Select all includes every file matching the current view, company, month, search, and status. The ZIP contains the original PDFs and images, organized by company and month. Changing filters clears the selection.</p></InfoPopover>
-            <Button variant="outline" disabled={recheckBusy || recheck?.status === "running"} onClick={async () => { setRecheckBusy(true); try { await request(`${apiBase}/documents/recheck`, { method: "POST" }); await refresh(); } catch (error) { setError(error instanceof Error ? error.message : "Could not start recheck"); } finally { setRecheckBusy(false); } }}>{recheck?.status === "running" ? <Loader2 size={15} className="spin" /> : <RefreshCw size={15} />}{recheck?.status === "running" ? `Checking files · ${recheck.checked}` : recheck?.failed ? `Retry ${recheck.failed} file checks` : "Check saved files"}</Button><InfoPopover label="Check saved files"><p>Reads purchase references from existing expense files and connects confirmed invoice/receipt pairs. Successful checks are saved and reused. Original files, amounts and payment status are preserved. Uncertain relationships need review.</p>{recheck && <p>{recheck.checked} checked, {recheck.skipped} already checked or ineligible, {recheck.failed} need attention.</p>}</InfoPopover><InfoPopover label="Document intake"><p>Forward to <strong>{documentInbox}</strong> from any email, upload here, or send files to the Telegram bot as Ali or Ali M. Originals are saved before AI processing. Unclassified files remain available while processing or awaiting review. A match does not mark an invoice paid.</p></InfoPopover>
+            {purchases && <><Button variant="outline" disabled={recheckBusy || recheck?.status === "running"} onClick={async () => { setRecheckBusy(true); try { await request(`${apiBase}/documents/recheck`, { method: "POST" }); await refresh(); } catch (error) { setError(error instanceof Error ? error.message : "Could not start recheck"); } finally { setRecheckBusy(false); } }}>{recheck?.status === "running" ? <Loader2 size={15} className="spin" /> : <RefreshCw size={15} />}{recheck?.status === "running" ? `Checking files · ${recheck.checked}` : recheck?.failed ? `Retry ${recheck.failed} file checks` : "Check saved files"}</Button><InfoPopover label="Check saved files"><p>Reads purchase references from existing expense files and connects confirmed invoice/receipt pairs. Successful checks are saved and reused. Original files, amounts and payment status are preserved. Uncertain relationships need review.</p>{recheck && <p>{recheck.checked} checked, {recheck.skipped} already checked or ineligible, {recheck.failed} need attention.</p>}</InfoPopover></>}<InfoPopover label="Document intake"><p>Forward to <strong>{documentInbox}</strong> from any email, upload here, or send files to the Telegram bot as Ali or Ali M. Originals are saved before AI processing. Unclassified files remain available while processing or awaiting review. A match does not mark an invoice paid.</p></InfoPopover>
             <Button variant="ghost" size="icon" aria-label="Refresh documents" onClick={() => void refresh()}><RefreshCw size={16} /></Button>
           </ResponsiveToolbarGroup>
           <DocumentUploadButton apiBase={apiBase} defaultEntity={entity === "dn" || entity === "lmd" ? entity : undefined} />
@@ -276,7 +287,7 @@ export function DocumentsView({ apiBase }: { apiBase: string }) {
       <div className="table-wrap"><table className="data-table document-table"><thead><tr><th className="document-select-cell"><Checkbox aria-label="Select all documents in this view" checked={allSelected} indeterminate={selected.length > 0 && !allSelected} disabled={!rows.length || loading || busy} onCheckedChange={selectAll} /></th>{head("file", "Document / company")}{head("date", "Date")}{head("kind", "Type")}{head("amount", "Amount")}{head("source", "Received via")}{head("status", "Status")}{head("match", "Bank match")}<th>Actions</th></tr></thead><tbody>
         {rows.map(doc => <tr key={doc._id} data-selected={selectedIds.has(doc._id) || undefined}>
           <td className="document-select-cell"><Checkbox aria-label={`Select ${doc.fileName}${doc.files.length > 1 ? ` and ${doc.files.length - 1} related ${doc.files.length === 2 ? "file" : "files"}` : ""}`} checked={selectedIds.has(doc._id)} disabled={busy} onCheckedChange={checked => setSelection(current => { const ids = new Set(current.scope === scope ? current.ids : []); if (checked) ids.add(doc._id); else ids.delete(doc._id); return { scope, ids }; })} /></td>
-          <td className="document-name-cell"><strong>{doc.extraction?.counterparty || doc.fileName}</strong><small>{doc.entity ? wiseEntityLabel(doc.entity) : "Company needs review"}</small><DocumentFiles document={doc} apiBase={apiBase} onReview={() => setPurchaseReview(doc)} onReferenceReview={setReferenceReview} /></td><td>{doc.extraction?.issueDate ?? "—"}</td><td>{doc.kind === "unknown" ? "Unclassified" : doc.kind === "invoice" ? "Sales invoice" : "Expense"}</td><td className="amount">{doc.extraction?.amount !== null && doc.extraction?.amount !== undefined ? `${doc.extraction.amount.toLocaleString(undefined, { minimumFractionDigits: 2 })} ${doc.extraction.currency ?? ""}` : "—"}</td><td>{[...new Set(doc.files.map(file => file.source))].sort().join(", ")}</td><td><span className={`status-pill ${doc.status === "matched" ? "good" : doc.status === "failed" ? "danger" : "warning"}`}>{labels[doc.status]}</span>{(doc.referenceError || doc.error || doc.extraction?.reviewReasons.length || doc.matchReason) && <InfoPopover label={`Details for ${doc.fileName}`}><p>{doc.referenceError || doc.error || doc.matchReason || doc.extraction?.reviewReasons.join(". ")}</p>{doc.processedAt && <p>Processed in {Math.max(0, Math.round((Date.parse(doc.processedAt) - Date.parse(doc.createdAt)) / 1000))} seconds.</p>}</InfoPopover>}</td><td>{doc.transactionId ? <a href={documentTransactionLink(doc.transactionId)}>View transaction</a> : "—"}</td><td><div className="row-actions"><DocumentPdfPreviewButton file={doc} apiBase={apiBase} /><a aria-label={`Download ${doc.fileName}`} href={`${apiBase}/documents/${doc._id}/file`}><Download size={15} /></a>{!doc.deletedAt && ["needs_review", "failed"].includes(doc.status) && <Button className="icon-text-button" onClick={() => setReview(doc)}>Review</Button>}{!doc.deletedAt && doc.status === "failed" && <Button className="icon-text-button" onClick={async () => { try { await request(`${apiBase}/documents/${doc._id}/retry`, { method: "POST" }); void refresh(); } catch (err) { setError(String(err)); } }}>Retry</Button>}{!doc.deletedAt && doc.status === "unmatched" && <Button className="icon-text-button" onClick={() => setMatchDocument(doc)}>Review match</Button>}</div></td></tr>)}
+          <td className="document-name-cell"><strong>{doc.extraction?.counterparty || doc.fileName}</strong><small>{doc.entity ? wiseEntityLabel(doc.entity) : "Company needs review"}</small><DocumentFiles purchases={purchases} document={doc} apiBase={apiBase} onReview={() => setPurchaseReview(doc)} onReferenceReview={setReferenceReview} /></td><td>{doc.extraction?.issueDate ?? "—"}</td><td>{doc.kind === "unknown" ? "Unclassified" : doc.kind === "invoice" ? "Sales invoice" : "Expense"}</td><td className="amount">{doc.extraction?.amount !== null && doc.extraction?.amount !== undefined ? `${doc.extraction.amount.toLocaleString(undefined, { minimumFractionDigits: 2 })} ${doc.extraction.currency ?? ""}` : "—"}</td><td>{[...new Set(doc.files.map(file => file.source))].sort().join(", ")}</td><td><span className={`status-pill ${doc.status === "matched" ? "good" : doc.status === "failed" ? "danger" : "warning"}`}>{labels[doc.status]}</span>{(doc.referenceError || doc.error || doc.extraction?.reviewReasons.length || doc.matchReason) && <InfoPopover label={`Details for ${doc.fileName}`}><p>{doc.referenceError || doc.error || doc.matchReason || doc.extraction?.reviewReasons.join(". ")}</p>{doc.processedAt && <p>Processed in {Math.max(0, Math.round((Date.parse(doc.processedAt) - Date.parse(doc.createdAt)) / 1000))} seconds.</p>}</InfoPopover>}</td><td>{doc.transactionId ? <a href={documentTransactionLink(doc.transactionId)}>View transaction</a> : "—"}</td><td><div className="row-actions"><DocumentPdfPreviewButton file={doc} apiBase={apiBase} /><a aria-label={`Download ${doc.fileName}`} href={`${apiBase}/documents/${doc._id}/file`}><Download size={15} /></a>{!doc.deletedAt && ["needs_review", "failed"].includes(doc.status) && <Button className="icon-text-button" onClick={() => setReview(doc)}>Review</Button>}{!doc.deletedAt && doc.status === "failed" && <Button className="icon-text-button" onClick={async () => { try { await request(`${apiBase}/documents/${doc._id}/retry`, { method: "POST" }); void refresh(); } catch (err) { setError(String(err)); } }}>Retry</Button>}{!doc.deletedAt && doc.status === "unmatched" && <Button className="icon-text-button" onClick={() => setMatchDocument(doc)}>Review match</Button>}</div></td></tr>)}
         {!rows.length && <tr><td colSpan={9}>{loading ? <span role="status"><Loader2 size={16} className="spin" /> Loading documents…</span> : "No documents in this view"}</td></tr>}
       </tbody></table></div>
     </section>
@@ -301,7 +312,7 @@ function DocumentPdfPreviewButton({ file, apiBase }: { file: FinancialDocument; 
     : null;
 }
 
-function DocumentFiles({ document: doc, apiBase, onReview, onReferenceReview }: { document: DocumentGroup; apiBase: string; onReview: () => void; onReferenceReview: (file: FinancialDocument) => void }) {
+function DocumentFiles({ purchases, document: doc, apiBase, onReview, onReferenceReview }: { purchases: boolean; document: DocumentGroup; apiBase: string; onReview: () => void; onReferenceReview: (file: FinancialDocument) => void }) {
   const roles = new Set(doc.files.map(documentFileRole));
   const title = roles.has("invoice") && roles.has("receipt") ? "Invoice + receipt" : `${doc.files.length} files`;
   const links = doc.files.map(file => <div className="document-original-file" key={file._id}>
@@ -310,8 +321,8 @@ function DocumentFiles({ document: doc, apiBase, onReview, onReferenceReview }: 
   </div>);
   return <>
     {doc.files.length > 1 ? <details className="document-purchase-files"><summary>{title}</summary>{links}</details> : links}
-    {doc.files.filter(file => !file.deletedAt && file.referenceError).map(file => <Button key={file._id} variant="ghost" className="document-purchase-review" aria-label={`Review references for ${file.fileName}`} title={file.fileName} onClick={() => onReferenceReview(file)}>Review references</Button>)}
-    {!doc.deletedAt && doc.possibleRelatedIds.length > 0 && <Button variant="ghost" className="document-purchase-review" onClick={onReview}>Review related files</Button>}
+    {purchases && doc.files.filter(file => !file.deletedAt && file.referenceError).map(file => <Button key={file._id} variant="ghost" className="document-purchase-review" aria-label={`Review references for ${file.fileName}`} title={file.fileName} onClick={() => onReferenceReview(file)}>Review references</Button>)}
+    {purchases && !doc.deletedAt && doc.possibleRelatedIds.length > 0 && <Button variant="ghost" className="document-purchase-review" onClick={onReview}>Review related files</Button>}
   </>;
 }
 

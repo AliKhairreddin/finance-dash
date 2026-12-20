@@ -2,7 +2,8 @@ import { datedTrackerItems } from "./collectionDates";
 import { bankSources } from "../shared/banks";
 import { bumpBankLedgerRevision } from "./dashboard";
 import { ConvexError, v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { mutation } from "./workflowMutations";
+import { query } from "./_generated/server";
 import { trackerDelivery, trackerItem, trackerReceipt, trackerReport, trackerReportRow, trackerRule } from "./receivablesSchema";
 import { defaultTrackerRules, resolveTrackerDate, sameTrackerReceipt, trackerAmounts, trackerBankEligible, trackerCents, trackerClock, trackerGroupKey, trackerMatchReason, trackerMoney, trackerPayer, trackerProvider, trackerSourceKey, trackerWeek, validTrackerDate, type TrackerItem, type TrackerReportRow } from "../shared/receivablesTracker";
 import { applyPaymentState, invoiceOutstanding } from "../shared/income";
@@ -45,8 +46,12 @@ async function reportRows(ctx: QueryCtx | MutationCtx, rows: TrackerReportRow[])
     return r;
   });
 }
-export const list = query({ args: auth, returns: v.object({ items: v.array(trackerItem), receipts: v.array(trackerReceipt), rules: v.array(trackerRule), recipients: v.array(v.string()), enabledAt: v.optional(v.string()), reminderTime: v.string(), deliveries: v.array(trackerDelivery) }), handler: async (ctx, args) => {
+export const list = query({ args: { ...auth, delivery: v.optional(v.string()) }, returns: v.object({ items: v.array(trackerItem), receipts: v.array(trackerReceipt), rules: v.array(trackerRule), recipients: v.array(v.string()), enabledAt: v.optional(v.string()), reminderTime: v.string(), deliveries: v.array(trackerDelivery) }), handler: async (ctx, args) => {
   trackerAuth(args.serviceToken); const [items, receipts, settings, deliveries] = await Promise.all([trackerItems(ctx), trackerReceipts(ctx), trackerSettings(ctx), ctx.db.query("receivableDeliveries").order("desc").take(100)]);
+  if (args.delivery && !deliveries.some(d => d.key === args.delivery)) {
+    const delivery = await ctx.db.query("receivableDeliveries").withIndex("by_key", q => q.eq("key", args.delivery!)).unique();
+    if (delivery) deliveries.push(delivery);
+  }
   return { items: (await datedTrackerItems(ctx, await trackerState(ctx), items)).map(plain), receipts: receipts.map(plain), rules: settings?.rules ?? defaultTrackerRules, recipients: settings?.recipients ?? [], enabledAt: settings?.enabledAt, reminderTime: settings?.reminderTime ?? "09:00", deliveries: deliveries.map(plain) };
 } });
 export const detail = query({ args: { ...auth, key: v.string() }, returns: v.object({ sources: v.array(trackerReportRow), receipts: v.array(trackerReceipt), audit: v.array(v.object({ actor: v.string(), action: v.string(), detail: v.string(), createdAt: v.string() })) }), handler: async (ctx, args) => {
@@ -137,7 +142,18 @@ export const previewReport = mutation({ args: { ...actor, key: v.string(), week:
   const report = { key: args.key, actor: args.actor, week: args.week, origin: args.origin, rows, accepted: existing?.accepted ?? [], summary: args.summary, detail, gap, issues: [...(gap ? [`Source summary differs from detailed open rows by ${gap.toFixed(2)}; missing detail is not a receivable`] : []), ...(duplicate.length ? ["Duplicate source lines need distinct line IDs"] : [])], files: args.files, createdAt: existing?.createdAt ?? trackerNow(), updatedAt: trackerNow() };
   if (existing) await ctx.db.patch(existing._id, report); else await ctx.db.insert("receivableReports", report); return report;
 } });
-export const reports = query({ args: actor, returns: v.array(trackerReport), handler: async (ctx, args) => { trackerAuth(args.serviceToken); return (await ctx.db.query("receivableReports").withIndex("by_actor", q => q.eq("actor", args.actor)).order("desc").take(30)).map(plain); } });
+export const reports = query({
+  args: { ...actor, includeKey: v.optional(v.string()) }, returns: v.array(trackerReport),
+  handler: async (ctx, args) => {
+    trackerAuth(args.serviceToken);
+    const recent = await ctx.db.query("receivableReports").withIndex("by_actor", q => q.eq("actor", args.actor)).order("desc").take(30);
+    if (args.includeKey && !recent.some(r => r.key === args.includeKey)) {
+      const draft = await ctx.db.query("receivableReports").withIndex("by_key", q => q.eq("key", args.includeKey!)).unique();
+      if (draft?.actor === args.actor) recent.push(draft);
+    }
+    return recent.map(plain);
+  }
+});
 export const saveReport = mutation({ args: { ...actor, key: v.string(), rowKeys: v.array(v.string()) }, returns: v.object({ accepted: v.number(), pending: v.number() }), handler: async (ctx, args) => {
   trackerAuth(args.serviceToken); const report = await ctx.db.query("receivableReports").withIndex("by_key", q => q.eq("key", args.key)).unique(); if (!report || report.actor !== args.actor) trackerReject("Draft not found for this user");
   if (report.issues.some(i => i.startsWith("Duplicate"))) trackerReject("Resolve duplicate source keys first");

@@ -1,3 +1,4 @@
+import { handleNotifications } from "./notifications";
 import { collectionLanding, handleCollectionGmail } from "./collectionGmail";
 import { handleCollections } from "./collections";
 import { dashboardActionLabel, handleDashboardActivity, recordServerActivity } from "./dashboardActivity";
@@ -2484,6 +2485,7 @@ function filterAndSortActivity(
       : undefined;
     const team = transaction.teamId ? teamsById.get(transaction.teamId) : undefined;
     return normalizedActivityText([
+      transaction.id,
       transactionSourceLabel(transaction),
       transaction.merchantName,
       transaction.counterparty,
@@ -7787,7 +7789,7 @@ async function handleApi(
       return json(await getManagementReportDashboard(env));
     }
     if (url.pathname === "/api/management-report/upload" && request.method === "POST") {
-      return handleManagementReportUpload(request, env);
+      return handleManagementReportUpload(request, env, session.username);
     }
 
     if (url.pathname === "/api/expense-documents/upload" && request.method === "POST") {
@@ -9241,6 +9243,7 @@ export async function handleTelegramCommand(
 
 async function handleDashboardRequest(request: Request, env: Env, session: DashboardSession, executionContext?: ExecutionContext) {
   const url = new URL(request.url);
+  if (url.pathname === "/api/notifications") return handleNotifications(request, env, session);
   if (url.pathname.startsWith("/api/collections/gmail/")) return handleCollectionGmail(request, env, session);
   if (url.pathname === "/api/collections") return handleCollections(request, env, session);
   if (session.role === "owner" && !ownerReviewAccess(request)) return json({ message: "Owner dashboard access only" }, { status: 403 });
@@ -9282,6 +9285,7 @@ async function handleDashboardPreview(request: Request, env: Env, url: URL, cont
 
   let response: Response;
   if (apiRoute) {
+    if (apiRoute[2] === "notifications") return json({ message: "Preview access denied" }, { status: 403 });
     url.pathname = "/api/" + apiRoute[2];
     // Only the effective role is forwarded to the normal dashboard handler.
     response = await handleDashboardRequest(new Request(url), env, session, context);

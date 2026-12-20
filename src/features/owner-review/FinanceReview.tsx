@@ -7,8 +7,8 @@ import { reviewApi, useReviewData } from "./reviewApi";
 import "./ownerReview.css";
 
 export function FinanceReview({ apiBase, dashboard, selectedPeriod }: { apiBase: string; dashboard: ManagementReportDashboard; selectedPeriod: string }) {
-  const [open, setOpen] = useState(false);
-  return <details className="panel owner-publish" onToggle={e => setOpen(e.currentTarget.open)}>
+  const [open, setOpen] = useState(() => new URLSearchParams(window.location.search).get("financeReview") === "open");
+  return <details open={open} className="panel owner-publish" onToggle={e => setOpen(e.currentTarget.open)}>
     <summary>Publish month for owner review</summary>
     {open && <PublishForm key={selectedPeriod} apiBase={apiBase} dashboard={dashboard} selectedPeriod={selectedPeriod} />}</details>;
 }

@@ -38,7 +38,25 @@ export function ReceivablesTracker({ viewPicker, dashboard, onChanged }: { viewP
   const [createMode, setCreateMode] = useUrlState("trackerCreate", "closed", { allowedValues: ["closed", "open"] });
   const [editing, setEditing] = useState<TrackerItem | null>(null), [detailItem, setDetailItem] = useState<TrackerItem | null>(null);
   const [showUpload, setShowUpload] = useState(false), [showSettings, setShowSettings] = useState(false), [reports, setReports] = useState<Report[]>([]), [report, setReport] = useState<Report | null>(null);
-  async function load() { const [next, drafts] = await Promise.all([request<Data>(""), request<Report[]>("/reports")]); setData(next); setReports(drafts); }
+  const [itemKey, clearItem] = useUrlState("trackerItem", "");
+  const [reportKey, clearReport] = useUrlState("trackerReport", "");
+  const [deliveryKey, clearDelivery] = useUrlState("trackerDelivery", "");
+  useEffect(() => {
+    if (!data || !data.canEdit) return;
+    if (itemKey) {
+      const item = data.items.find(i => i.key === itemKey);
+      if (!item) setError("This receivable is no longer available.");
+      else if (item.review || !item.expectedDate || item.kind === "monthly") setEditing(item);
+      else setDetailItem(item);
+      clearItem("");
+    } else if (reportKey) {
+      const draft = reports.find(r => r.key === reportKey);
+      if (draft) setReport(draft);
+      else setError("This report is no longer available.");
+      clearReport("");
+    } else if (deliveryKey) setShowSettings(true);
+  }, [data, reports, itemKey, reportKey, deliveryKey, clearItem, clearReport]);
+  async function load() { const [next, drafts] = await Promise.all([request<Data>(deliveryKey ? "?delivery=" + encodeURIComponent(deliveryKey) : ""), request<Report[]>(reportKey ? "/reports?key=" + encodeURIComponent(reportKey) : "/reports")]); setData(next); setReports(drafts); }
   useEffect(() => { void load().catch(e => setError(String(e.message))); }, []);
   useEffect(() => { if (createMode === "open" && data?.canEdit) { setCreateMode("closed"); create(); } }, [createMode, data?.canEdit]);
   async function act(work: () => Promise<unknown>, close?: () => void) { setBusy(true); setError(""); try { await work(); await Promise.all([load(), onChanged()]); close?.(); } catch (e) { setError(e instanceof Error ? e.message : "Action failed"); throw e; } finally { setBusy(false); } }
@@ -88,7 +106,7 @@ export function ReceivablesTracker({ viewPicker, dashboard, onChanged }: { viewP
     {showUpload && <UploadReport busy={busy} onClose={() => setShowUpload(false)} onUpload={form => act(async () => { const draft = await request<Report>("/upload", form); setReport(draft); }, () => setShowUpload(false))} />}
     {report && <ReviewReport report={report} dashboard={dashboard} busy={busy} canEdit={Boolean(data?.canEdit)} onClose={() => setReport(null)} onPreview={r => act(async () => { setReport(await request<Report>("/review", r)); })} onSave={keys => act(async () => { await request("/save-report", { key: report.key, rowKeys: keys }); setReport(null); })} />}
     {detailItem && data && <ItemDetail item={detailItem} dashboard={dashboard} data={data} busy={busy} onClose={() => setDetailItem(null)} onAction={(path, payload) => act(() => request(path, payload))} />}
-    {showSettings && data && <TrackerSettings data={data} busy={busy} onClose={() => setShowSettings(false)} onSave={payload => act(() => request("/settings", payload), () => setShowSettings(false))} onRetry={key => act(() => request("/retry", { key, confirmedNotDelivered: true }))} />}
+    {showSettings && data && <TrackerSettings data={data} busy={busy} onClose={() => { clearDelivery(""); setShowSettings(false); }} onSave={payload => act(() => request("/settings", payload), () => setShowSettings(false))} onRetry={key => act(() => request("/retry", { key, confirmedNotDelivered: true }))} />}
   </div>;
 }
 function ItemEditor({ item, dashboard, rules, busy, onClose, onSave }: { item: TrackerItem; dashboard: DashboardSnapshot; rules: Data["rules"]; busy: boolean; onClose: () => void; onSave: (i: TrackerItem) => Promise<unknown> }) {
@@ -167,11 +185,12 @@ function ItemDetail({ item, dashboard, data, busy, onClose, onAction }: { item: 
   </Modal>;
 }
 function TrackerSettings({ data, busy, onClose, onSave, onRetry }: { data: Data; busy: boolean; onClose: () => void; onSave: (payload: unknown) => Promise<unknown>; onRetry: (key: string) => Promise<unknown> }) {
+  const [target] = useUrlState("trackerDelivery", "");
   const [recipients, setRecipients] = useState(data.recipients), [time, setTime] = useState(data.reminderTime), [rules, setRules] = useState(data.rules), [confirmed, setConfirmed] = useState(false), [error, setError] = useState("");
   return <Modal title="Receivables settings" onClose={onClose}><form className="tracker-form" onSubmit={e => { e.preventDefault(); void onSave({ recipients: recipients.filter(Boolean), reminderTime: time, rules }).catch(e => setError(e.message)); }}>
     {error && <div className="inline-error" role="alert">{error}</div>}<h3>Private finance notifications</h3><div className="form-grid">{[0, 1, 2].map(index => <Field key={index} label={`Finance recipient ${index + 1}`}><select value={recipients[index] ?? ""} onChange={e => setRecipients(r => { const next = [...r]; next[index] = e.target.value; return next; })}><option value="">Choose authorized private chat</option>{data.eligibleUsers.map(u => <option value={u} key={u}>{u}</option>)}</select></Field>)}<Field label="Reminder time · Asia/Beirut"><Input required type="time" value={time} onChange={e => setTime(e.target.value)} /></Field></div><Button type="button" onClick={() => setRecipients([])}>Turn notifications off</Button>
     <details><summary>Editable operating calendar</summary>{rules.map((rule, index) => <fieldset className="tracker-rule" key={index}><legend>{rule.payer}</legend><div className="form-grid"><Field label="Timing label"><Input value={rule.label} onChange={e => setRules(r => r.map((v, i) => i === index ? { ...v, label: e.target.value } : v))} /></Field><Field label="Rule type"><select value={rule.kind} onChange={e => setRules(r => r.map((v, i) => i === index ? { ...v, kind: e.target.value as typeof v.kind, slots: [], approved: false } : v))}><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="hint">Historical hint / window</option></select></Field><Field label={rule.kind === "weekly" ? "Weekday slots (0=Mon … 6=Sun)" : "Month days (1–31)"}><Input disabled={rule.kind === "hint"} value={rule.slots.join(",")} onChange={e => setRules(r => r.map((v, i) => i === index ? { ...v, slots: e.target.value ? e.target.value.split(",").map(Number) : [] } : v))} /></Field><Field label="Stream override (optional)"><Input value={rule.stream ?? ""} onChange={e => setRules(r => r.map((v, i) => i === index ? { ...v, stream: e.target.value || undefined } : v))} /></Field></div><label className="tracker-check"><input type="checkbox" disabled={rule.kind === "hint"} checked={rule.approved} onChange={e => setRules(r => r.map((v, i) => i === index ? { ...v, approved: e.target.checked } : v))} />Approved schedule</label></fieldset>)}<Button type="button" onClick={() => setRules(defaultTrackerRules)}>Restore documented defaults</Button></details>
     <div className="modal-actions"><Button type="button" onClick={onClose}>Close</Button><Button type="submit" disabled={busy || (new Set(recipients.filter(Boolean)).size !== recipients.filter(Boolean).length)}>Save settings</Button></div>
-    </form><details><summary>Notification delivery history</summary><label className="tracker-check"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />I checked the private chat and the message was not delivered</label><Table id="trackerDeliveries" rows={data.deliveries} columns={[{ key: "date", label: "Created", value: d => d.createdAt }, { key: "recipient", label: "Recipient", value: d => d.recipient }, { key: "event", label: "Message", value: d => d.text, render: d => <InfoPopover label="Notification text">{d.text}</InfoPopover> }, { key: "state", label: "Delivery", value: d => d.state }, { key: "attempts", label: "Attempts", value: d => d.attempts }, { key: "error", label: "Issue", value: d => d.error }]} actions={d => ["uncertain", "disabled"].includes(d.state) ? <Button disabled={!confirmed || busy} onClick={() => void onRetry(d.key).catch(e => setError(e.message))}>Retry</Button> : null} /></details>
+    </form><details open={!!target}><summary>Notification delivery history</summary><label className="tracker-check"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />I checked the private chat and the message was not delivered</label><Table id="trackerDeliveries" rows={target ? data.deliveries.filter(d => d.key === target) : data.deliveries} columns={[{ key: "date", label: "Created", value: d => d.createdAt }, { key: "recipient", label: "Recipient", value: d => d.recipient }, { key: "event", label: "Message", value: d => d.text, render: d => <InfoPopover label="Notification text">{d.text}</InfoPopover> }, { key: "state", label: "Delivery", value: d => d.state }, { key: "attempts", label: "Attempts", value: d => d.attempts }, { key: "error", label: "Issue", value: d => d.error }]} actions={d => ["uncertain", "disabled"].includes(d.state) ? <Button disabled={!confirmed || busy} onClick={() => void onRetry(d.key).catch(e => setError(e.message))}>Retry</Button> : null} /></details>
   </Modal>;
 }

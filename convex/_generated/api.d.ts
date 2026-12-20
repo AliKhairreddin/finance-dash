@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as actionSources from "../actionSources.js";
 import type * as amexStatementProcessing from "../amexStatementProcessing.js";
 import type * as amexStatementSchema from "../amexStatementSchema.js";
 import type * as amexStatements from "../amexStatements.js";
@@ -51,12 +52,17 @@ import type * as meritHistory from "../meritHistory.js";
 import type * as meritInvoiceCopySchema from "../meritInvoiceCopySchema.js";
 import type * as meritReplacementSchema from "../meritReplacementSchema.js";
 import type * as meritReplacements from "../meritReplacements.js";
+import type * as monthlyActions from "../monthlyActions.js";
+import type * as notificationSchema from "../notificationSchema.js";
+import type * as notificationStore from "../notificationStore.js";
+import type * as notifications from "../notifications.js";
 import type * as ownerReviewMail from "../ownerReviewMail.js";
 import type * as ownerReviewSchema from "../ownerReviewSchema.js";
 import type * as ownerReviews from "../ownerReviews.js";
 import type * as partnerBalanceSync from "../partnerBalanceSync.js";
 import type * as partnerBalances from "../partnerBalances.js";
 import type * as paymentForecasts from "../paymentForecasts.js";
+import type * as queueActions from "../queueActions.js";
 import type * as receivables from "../receivables.js";
 import type * as receivablesCore from "../receivablesCore.js";
 import type * as receivablesSchema from "../receivablesSchema.js";
@@ -67,6 +73,7 @@ import type * as revenueInvoiceSchema from "../revenueInvoiceSchema.js";
 import type * as rompslomp from "../rompslomp.js";
 import type * as rompslompSync from "../rompslompSync.js";
 import type * as statementAccess from "../statementAccess.js";
+import type * as statementActions from "../statementActions.js";
 import type * as statementAutomation from "../statementAutomation.js";
 import type * as statementCapture from "../statementCapture.js";
 import type * as statementDesigns from "../statementDesigns.js";
@@ -88,6 +95,7 @@ import type * as topUpProcessing from "../topUpProcessing.js";
 import type * as topUpSchema from "../topUpSchema.js";
 import type * as topUps from "../topUps.js";
 import type * as wagnerSpendCache from "../wagnerSpendCache.js";
+import type * as workflowMutations from "../workflowMutations.js";
 
 import type {
   ApiFromModules,
@@ -96,6 +104,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  actionSources: typeof actionSources;
   amexStatementProcessing: typeof amexStatementProcessing;
   amexStatementSchema: typeof amexStatementSchema;
   amexStatements: typeof amexStatements;
@@ -139,12 +148,17 @@ declare const fullApi: ApiFromModules<{
   meritInvoiceCopySchema: typeof meritInvoiceCopySchema;
   meritReplacementSchema: typeof meritReplacementSchema;
   meritReplacements: typeof meritReplacements;
+  monthlyActions: typeof monthlyActions;
+  notificationSchema: typeof notificationSchema;
+  notificationStore: typeof notificationStore;
+  notifications: typeof notifications;
   ownerReviewMail: typeof ownerReviewMail;
   ownerReviewSchema: typeof ownerReviewSchema;
   ownerReviews: typeof ownerReviews;
   partnerBalanceSync: typeof partnerBalanceSync;
   partnerBalances: typeof partnerBalances;
   paymentForecasts: typeof paymentForecasts;
+  queueActions: typeof queueActions;
   receivables: typeof receivables;
   receivablesCore: typeof receivablesCore;
   receivablesSchema: typeof receivablesSchema;
@@ -155,6 +169,7 @@ declare const fullApi: ApiFromModules<{
   rompslomp: typeof rompslomp;
   rompslompSync: typeof rompslompSync;
   statementAccess: typeof statementAccess;
+  statementActions: typeof statementActions;
   statementAutomation: typeof statementAutomation;
   statementCapture: typeof statementCapture;
   statementDesigns: typeof statementDesigns;
@@ -176,6 +191,7 @@ declare const fullApi: ApiFromModules<{
   topUpSchema: typeof topUpSchema;
   topUps: typeof topUps;
   wagnerSpendCache: typeof wagnerSpendCache;
+  workflowMutations: typeof workflowMutations;
 }>;
 
 /**

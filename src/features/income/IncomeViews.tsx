@@ -783,6 +783,7 @@ export function InvoicesView({
         `${rowCurrency} ${groupedAmount}`
       ];
       const searchableValues = [
+        row.invoice.id,
         row.invoice.customerName,
         row.invoice.description,
         row.invoice.invoiceNumber,

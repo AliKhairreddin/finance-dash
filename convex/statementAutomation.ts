@@ -1,11 +1,6 @@
 import { ConvexError, v } from "convex/values";
-import {
-  internalAction,
-  internalMutation,
-  internalQuery,
-  query,
-  type MutationCtx,
-} from "./_generated/server";
+import { internalAction, internalQuery, query, type MutationCtx } from "./_generated/server";
+import { internalMutation } from "./workflowMutations";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { canReadScope } from "./statementAccess";

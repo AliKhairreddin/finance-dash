@@ -1,3 +1,4 @@
+import { reconcile, link, timestamp, type Task } from "./notificationStore";
 import { v, type Infer } from "convex/values";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
@@ -195,12 +196,35 @@ async function log(ctx: MutationCtx, invoiceId: string, actor: string, action: s
   return ctx.db.insert("collectionEvents", { invoiceId, actor, at: trackerNow(), action, note });
 }
 
+function reminderTime(date: string, time: string) {
+  const utc = Date.parse(date + "T" + time + ":00Z");
+  const local = trackerClock(new Date(utc));
+  return utc + (utc - Date.parse(local.date + "T" + local.time + ":00Z"));
+}
+
+async function updateCollectionAction(ctx: MutationCtx, view: Pick<Infer<typeof row>,
+  "invoiceId" | "status" | "number" | "name" | "escalated" | "issues" | "next" | "time" | "updatedAt">) {
+  const tasks: Task[] = [];
+  const held = ["Disputed", "Reply received"].includes(view.status);
+  if (held || ["Ready for review", "Escalated", "Needs review"].includes(view.status) && !view.issues.includes("Policy paused")) {
+    const submittedAt = timestamp(view.updatedAt, Date.now());
+    tasks.push({ audience: "collections", key: held ? view.status : "review",
+      title: "Invoice " + view.number, company: view.name, department: "Collections", priority: held || view.escalated ? 1 : 3,
+      description: held ? "Review the hold before resuming follow-ups." : view.issues.join(" · ") || "Review the payment reminder draft.",
+      submittedAt, submittedBy: "Collections", status: view.status,
+      ...(!held && view.next && { dueAt: reminderTime(view.next, view.time) }),
+      href: link("cash-flow-invoices", { receivablesView: "collections", collectionInvoice: view.invoiceId }) });
+  }
+  await reconcile(ctx, "collection:" + view.invoiceId, tasks, view.status);
+}
+
 export const refresh = internalMutation({
   args: {}, returns: v.null(),
   handler: async ctx => {
     if (!await ctx.db.query("dashboardState").withIndex("by_key", q => q.eq("key", key)).unique()) return null;
     const { results, active } = await workspace(ctx);
-    for (const { nextCase } of results) {
+    for (const { nextCase, view } of results) {
+      await updateCollectionAction(ctx, view);
       const existing = active.find(a => a.invoiceId === nextCase.invoiceId) ?? await caseRow(ctx, nextCase.invoiceId);
       if (existing?.basis === nextCase.basis && !existing.closed) continue;
       const data = { ...nextCase, updatedAt: trackerNow() };
@@ -212,6 +236,7 @@ export const refresh = internalMutation({
     for (const existing of active) {
       if (results.some(r => r.nextCase.invoiceId === existing.invoiceId)) continue;
       await ctx.db.patch(existing._id, { closed: true, reviewedBy: "", updatedAt: trackerNow(), revision: existing.revision + 1 });
+      await reconcile(ctx, "collection:" + existing.invoiceId, [], "Closed");
       await log(ctx, existing.invoiceId, "System", "Follow-up stopped", "Invoice is no longer outstanding.");
     }
     return null;
@@ -348,6 +373,8 @@ export const save = mutation({
     data.updatedAt = trackerNow();
     if (saved) await ctx.db.replace(saved._id, data);
     else await ctx.db.insert("collectionCases", data);
+    const updated = await evaluate(ctx, state, i, data, cfg, c, await trackerItems(ctx), await bankStatus(ctx));
+    await updateCollectionAction(ctx, updated.view);
     const eventId = await log(ctx, i.id, args.actor, labels[x.action], detail);
     const threshold = (c?.value.override ?? cfg.value).escalateAfter;
     if (x.action === "reply" || x.action === "dispute" || (x.action === "contact" && data.attempts === threshold)) {
@@ -384,6 +411,9 @@ export async function recordReply(ctx: MutationCtx, args: { messageId: string; s
     await ctx.db.patch(saved._id, {
       hold: saved.hold === "Disputed" ? "Disputed" : "Reply received", reviewedBy: "", revision: saved.revision + 1, updatedAt: trackerNow()
     });
+    await updateCollectionAction(ctx, { invoiceId: i.id, name: i.customerName, number: i.invoiceNumber,
+      next: "", time: "", escalated: false, issues: [], updatedAt: trackerNow(),
+      status: saved.hold === "Disputed" ? "Disputed" : "Reply received" });
     const id = await log(ctx, i.id, "Mailbox", "Reply received", [args.sender, args.subject].join("\n"));
     await alertAli(ctx, id, "Reply received · " + i.customerName + " · " + i.invoiceNumber + "\nFollow-ups paused. Review in Collections.");
     return true;

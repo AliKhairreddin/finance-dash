@@ -1,3 +1,4 @@
+import { invalidateMediaActions } from "./notificationStore";
 import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { mediaSpendContiguousCoverage, mediaSpendSyncLeaseMs } from "../shared/mediaSpend";
@@ -307,6 +308,7 @@ export const replaceDate = mutation({
         deleted += 1;
       }
     }
+    if (inserted || replaced || deleted) await invalidateMediaActions(ctx);
     return { inserted, replaced, deleted, unchanged, retainedZeroRows };
   }
 });

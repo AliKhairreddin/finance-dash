@@ -26,11 +26,22 @@ export function EvidenceTable({ evidence }: { evidence: StatementEvidence[] }) {
 
 export function DocumentsTable({ documents, companyId, pending, onSaved }: { documents: StatementDocument[]; companyId: string; pending?: boolean; onSaved: () => void }) {
   const [review, setReview] = useState<StatementDocument | null>(null);
+  const [loadError, setLoadError] = useState("");
+  useEffect(() => {
+    const id = new URLSearchParams(location.search).get("item");
+    if (!pending || !id || !/^[a-z0-9]+$/i.test(id)) return;
+    let active = true;
+    void statementRequest<StatementDocument>(`/documents/${id}`).then(doc => {
+      if (active) setReview(doc);
+    }).catch(() => { if (active) setLoadError("Document unavailable."); });
+    return () => { active = false; };
+  }, [pending]);
   const sort = useStatementSort("documents", ["fileName", "companyId", "sender", "subject", "documentType", "origin", "createdAt", "status", "transactionIds"] as const, "createdAt");
   const context = statementContext(companyId);
   const rows = documents.filter(row => (!context.companyId || row.companyId === context.companyId) && (!context.financialAccountId || row.financialAccountId === context.financialAccountId) && (!pending || row.status !== "ready")).sort((a, b) => sort.compare(sort.sort === "companyId" ? companyName(a.companyId) : sort.sort === "transactionIds" ? a.transactionIds.length : a[sort.sort], sort.sort === "companyId" ? companyName(b.companyId) : sort.sort === "transactionIds" ? b.transactionIds.length : b[sort.sort]));
   return <section className="statement-panel"><div className="statement-section-heading"><h2>{pending ? "Needs checking" : "Documents & invoices"}</h2><InfoPopover label="Documents and payment">Invoices and receipts help you check transactions. Adding a file or choosing its company does not mark it paid. Check and confirm bank statement rows before adding them.</InfoPopover></div>
     <div className="table-wrap"><table className="data-table"><thead><tr>{sort.head("fileName", "Document")}{sort.head("companyId", "Company / account")}{sort.head("sender", "Sender")}{sort.head("subject", "Subject")}{sort.head("documentType", "Type")}{sort.head("origin", "Added from")}{sort.head("createdAt", "Received")}{sort.head("status", "Status")}{sort.head("transactionIds", "Transactions")}<th>Actions</th></tr></thead><tbody>{rows.map(row => <tr key={row._id}><td><button className="statement-text-button statement-file-name" onClick={() => setReview(row)}><FileText size={15} />{row.fileName}</button>{row.error && <span className="statement-row-error">{simpleStatementText(row.error)}</span>}</td><td>{companyName(row.financialAccountId||row.companyId)}</td><td>{row.sender||"—"}</td><td>{row.subject||"—"}</td><td>{row.documentType.replaceAll("_", " ")}</td><td>{statementOrigin(row.origin)}</td><td>{new Date(row.createdAt).toLocaleString()}</td><td><StatusPill value={row.status} /></td><td>{row.transactionIds.length}</td><td><Button variant="ghost" size="sm" onClick={() => setReview(row)}>Check</Button></td></tr>)}{!rows.length && <tr><td colSpan={8} className="statement-empty">{pending ? "No documents awaiting review." : "No documents in this view."}</td></tr>}</tbody></table></div>
+    <ErrorMessage error={loadError} />
     {review && <DocumentReview document={review} onClose={() => setReview(null)} onSaved={onSaved} />}
   </section>;
 }
