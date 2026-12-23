@@ -4,13 +4,14 @@ import { statementAmountDecimal, statementAmountMinor } from "./statements";
 export type InvoicePresentation = { showBrandName: boolean; numberLabel: "Document number" | "Invoice number"; dateLabel: "Transaction date" | "Issue date" | "Invoice date" };
 export type InvoiceTemplateLayout = { presentation?: InvoicePresentation; headerPercent: number; footerPercent: number; sellerDetails: string; paymentDetails: string; design?: InvoiceDesign; copy?: InvoiceCopyLayout };
 export type InvoiceLine = { transactionId: string; description: string; amount: string; taxPercent: string };
-export type InvoiceGenerationOptions = { taxTreatment: "vat" | "reverse_charge" | "no_vat"; taxRate: string; taxNote: string; datePolicy: "transaction" | "generation" };
+export type InvoiceGenerationOptions = { taxTreatment: "vat" | "reverse_charge" | "no_vat"; taxRate: string; taxNote?: string; datePolicy: "transaction" | "generation" };
 export function validateInvoiceGenerationOptions(value: unknown): InvoiceGenerationOptions {
   const options = value as InvoiceGenerationOptions;
   if (!options || !["vat", "reverse_charge", "no_vat"].includes(options.taxTreatment)) throw new Error("Choose the tax treatment before generation");
   if (!["transaction", "generation"].includes(options.datePolicy)) throw new Error("Choose the invoice date before generation");
   if (options.taxTreatment === "vat" && (!/^\d{1,3}(?:\.\d{1,2})?$/.test(options.taxRate) || Number(options.taxRate) > 100)) throw new Error("Enter a VAT percentage from 0 to 100");
-  const taxNote = options.taxTreatment === "reverse_charge" ? "VAT reverse charged to the customer." : invoiceText(options.taxNote ?? "", "tax note", 500, options.taxTreatment === "no_vat");
+  if (options.taxTreatment === "no_vat") return { taxTreatment: "no_vat", taxRate: "0", datePolicy: options.datePolicy };
+  const taxNote = options.taxTreatment === "reverse_charge" ? "VAT reverse charged to the customer." : invoiceText(options.taxNote ?? "", "tax note", 500);
   return { taxTreatment: options.taxTreatment, taxRate: options.taxTreatment === "vat" ? options.taxRate : "0", taxNote, datePolicy: options.datePolicy };
 }
 export type InvoiceDraft = { generationOptions?: InvoiceGenerationOptions; documentType?: "internal_support" | "sales_invoice"; taxAssessment?: "unassessed" | "configured"; number: string; date: string; dueDate: string; customer: string; customerAddress: string; customerVat?: string; notes: string; currency: string; taxMode: "included" | "added"; lines: InvoiceLine[] };

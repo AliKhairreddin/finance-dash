@@ -49,12 +49,12 @@ export function useStatementSort<K extends string>(prefix: string, keys: readonl
   const toggle = (key: K) => { if (sort === key) setOrder(value => value === "asc" ? "desc" : "asc"); else { setSort(key); setOrder("asc"); } };
   const head = (key: K, label: string) => <SortableTableHead key={key} activeSortKey={sort} direction={order} onSort={toggle} sortKey={key}>{label}</SortableTableHead>;
   const compare = (a: string | number | undefined | null, b: string | number | undefined | null) => compareTableValues(a, b, order);
-  return { sort, order, head, compare };
+  return { sort, order, head, compare, toggle };
 }
 
 export function StatusPill({ value }: { value: string }) {
 
-  return <span className={`status-pill ${value === "ai_generated" ? "statement-ai-status" : ["completed", "reconciled", "imported"].includes(value) ? "good" : value === "failed" ? "danger" : "warning"}`}>{statementStatusLabels[value] || value.replaceAll("_", " ")}</span>;
+  return <span className={`status-pill ${value === "ai_generated" ? "statement-ai-status" : ["completed", "reconciled", "imported", "done", "available"].includes(value) ? "good" : value === "failed" ? "danger" : "warning"}`}>{statementStatusLabels[value] || value.replaceAll("_", " ")}</span>;
 }
 
 export function downloadText(name: string, contents: string, type = "text/csv;charset=utf-8") {

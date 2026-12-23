@@ -4,7 +4,7 @@ import PostalMime from "postal-mime";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import type { DashboardSession } from "../shared/types";
-import { isStatementCompany, statementContext, statementWorkspaces, normalizeStatementActor, parseStatementCsv, statementSortKeys, statementCurrencyScale, validateStatementInput,
+import { isStatementCompany, statementContext, statementWorkspaces, normalizeStatementActor, parseStatementCsv, statementSortKeys, compareStatementTransactions, validateStatementInput,
   type StatementActor, type StatementCompanyId, type StatementCsvMapping, type StatementTransactionInput } from "../shared/statements";
 import { readBoundedResponseJson } from "../shared/boundedHttp";
 import { boundedBytes, secureHeaderMatches } from "./documentIntake";
@@ -118,8 +118,9 @@ export async function handleStatementApi(request: Request, env: StatementEnv, se
         from: url.searchParams.get("from") || undefined, to: url.searchParams.get("to") || undefined, sort, order, offset, limit: Number(url.searchParams.get("limit") || 50), ...Object.fromEntries(["financialAccountId", "card", "pdf", "address", "visibility", "amountFrom", "amountTo"].map(key => [key, url.searchParams.get(key) || undefined])), trashed: url.searchParams.get("trash") === "1" };
       type Page=FunctionReturnType<typeof api.statements.listTransactions>;
       const limit=query.exporting?20000:([10,25,50,100].includes(query.limit)?query.limit:50), sums=new Map<string,{inMinor:bigint;outMinor:bigint}>();let cursor:string|undefined,total=0,selected:Page["transactions"]=[];
-      const started=Date.now(),key=sort as typeof statementSortKeys[number],factor=order==="asc"?1:-1;
-      const compare=(a:Page["transactions"][number],b:Page["transactions"][number])=>{const av=key==="status"&&a.generatedInvoiceId?"ai_generated":a[key]??"",bv=key==="status"&&b.generatedInvoiceId?"ai_generated":b[key]??"";if(key==="amountMinor"){const x=BigInt(av)*10n**BigInt(8-statementCurrencyScale(a.currency)),y=BigInt(bv)*10n**BigInt(8-statementCurrencyScale(b.currency));return factor*(x<y?-1:x>y?1:0)||a._id.localeCompare(b._id);}return factor*String(av).localeCompare(String(bv))||a._id.localeCompare(b._id);};
+      const started = Date.now(), key = sort as typeof statementSortKeys[number];
+      const compare = (a: Page["transactions"][number], b: Page["transactions"][number]) =>
+        compareStatementTransactions(a, b, key, order === "asc" ? "asc" : "desc");
       do {
         if(Date.now()-started>25000)throw new Error("The saved-data snapshot expired. Narrow the date range and retry; no incomplete totals are shown.");
         const page=await convex.consistentQuery(api.statements.listTransactions,{...query,scan:true,scanCursor:cursor});total+=page.total;

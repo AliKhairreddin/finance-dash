@@ -12,6 +12,21 @@ test("invoice HTML escapes document/user text and does not include source transa
   assert.ok(html.includes("&lt;script&gt;")); assert.ok(!html.includes("<img src=")); assert.ok(!html.includes("transactionId")); assert.ok(html.includes("121.00")); assert.ok(html.includes("DRAFT"));
   assert.ok(!invoiceHtml(draft, { headerPercent: 0, footerPercent: 0, sellerDetails: "Seller", paymentDetails: "" }, false).includes("DRAFT —"));
 });
+test("customer previews and PDFs omit no-VAT reasons but retain invoice notes and reverse charge", () => {
+  const layout = { headerPercent: 0, footerPercent: 0, sellerDetails: "Seller", paymentDetails: "" };
+  const invoice: InvoiceDraft = {
+    ...draft, notes: "Approved invoice note", lines: draft.lines.map(line => ({ ...line, taxPercent: "0" })),
+    generationOptions: { taxTreatment: "no_vat", taxRate: "0", datePolicy: "transaction", taxNote: "Old reason" }
+  };
+  for (const preview of [true, false]) {
+    const html = invoiceHtml(invoice, layout, preview);
+    assert.doesNotMatch(html, /Old reason|reverse charged/);
+    assert.match(html, /Approved invoice note/);
+    assert.match(html, />0%<\/td>/);
+    assert.match(html, /121\.00/);
+  }
+  assert.match(invoiceHtml({ ...invoice, generationOptions: { ...invoice.generationOptions!, taxTreatment: "reverse_charge" } }, layout, false), /VAT reverse charged to the customer/);
+});
 test("example branding is rasterized into bounded strips rather than embedding hidden old invoice text", () => {
   const html = invoiceTemplateHtml(new TextEncoder().encode("%PDF-test"), 10, 10);
   assert.ok(html.includes("paint.fillRect")); assert.ok(html.includes("cropped.toDataURL('image/png')")); assert.ok(html.includes("isEvalSupported:false")); assert.ok(html.includes("pdf.numPages>5"));

@@ -26,7 +26,7 @@ export interface StatementWorkflow {
 export type StatementActor = "Ali" | "Ali M" | "Alaa";
 export type StatementStatus = "pending" | "reconciled" | "completed";
 export type StatementOrigin = "manual" | "file" | "email" | "api";
-export const statementSortKeys = ["date", "companyId", "description", "counterparty", "reference", "source", "account", "cardLastFour", "amountMinor", "currency", "direction", "origin", "status", "generatedInvoiceNumber"] as const;
+export const statementSortKeys = ["date", "companyId", "description", "counterparty", "reference", "source", "account", "cardLastFour", "amountMinor", "currency", "direction", "origin", "status", "generatedInvoiceNumber", "documentState", "files", "completionReason", "completedBy", "completedAt"] as const;
 export type StatementSortKey = typeof statementSortKeys[number];
 export interface StatementTransactionInput {
   companyId?: StatementCompanyId; financialAccountId?: string; date: string; description: string; counterparty?: string; reference?: string;
@@ -43,6 +43,25 @@ export interface StatementTransaction extends StatementRow, StatementWorkflow {
   deletedAt?: string;
   merchantResearch?: string; generatedInvoiceId?: string; generatedInvoiceNumber?: string; generatedInvoiceState?: "draft" | "ready"; counterpartyAddressMissing?: boolean; counterpartyKind?: "ours" | "supplier" | "customer";
 }
+
+// Use the same ordering for each Convex page and the Worker's merged result.
+type SortableTransaction = Pick<StatementTransaction, Exclude<StatementSortKey, "files"> | "_id" | "documentIds" | "financialAccountId" | "doneAt">;
+
+export function compareStatementTransactions(a: SortableTransaction, b: SortableTransaction, key: StatementSortKey, order: "asc" | "desc") {
+  function value(row: SortableTransaction) {
+    if (key === "companyId") return row.financialAccountId || row.companyId || "";
+    if (key === "status") return row.doneAt ? "done" : row.status;
+    if (key === "files") return row.documentIds.length;
+    if (key === "amountMinor") return BigInt(row.amountMinor) * 10n ** BigInt(8 - statementCurrencyScale(row.currency));
+    return row[key] ?? "";
+  }
+  const left = value(a), right = value(b);
+  const result = typeof left === "string" && typeof right === "string"
+    ? left.localeCompare(right)
+    : left < right ? -1 : left > right ? 1 : 0;
+  return (order === "asc" ? result : -result) || a._id.localeCompare(b._id);
+}
+
 export interface StatementCard { _id: string; companyId: StatementCompanyId; financialAccountId?: string; lastFour: string; label: string; source?: string; account?: string; active: boolean }
 export interface StatementEvidence { field: string; value: string; quote: string; page?: number }
 export interface StatementDocument {

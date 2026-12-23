@@ -34,7 +34,12 @@ async function accessToken(ctx: ActionCtx, c: Doc<"exactConnections">, token: st
     try {
       saved = await exchange({ grant_type: "refresh_token", refresh_token: saved.refresh_token });
       await ctx.runMutation(internal.exact.saveConnection, { token, encryptedTokens: await exactEncrypt(JSON.stringify(saved), encryptionKey()), expiresAt: Date.now() + saved.expires_in * 1000 });
-    } catch { throw new ExactHttpError("Exact credentials could not be refreshed safely; reconnect Exact", 401); }
+    } catch (error) {
+      // A rate-limited exchange was refused. Preserve its cooldown in the existing lease.
+      // An unknown outcome may have rotated the refresh token and must not be replayed.
+      if (error instanceof ExactHttpError && error.status === 429) throw error;
+      throw new ExactHttpError("Exact credentials could not be refreshed safely; reconnect Exact", 401);
+    }
   }
   return saved.access_token;
 }

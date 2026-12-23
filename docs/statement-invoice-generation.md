@@ -8,7 +8,7 @@ Company settings hold the verified legal name, registered address, registration 
 
 Before creating customer invoices, the operator chooses:
 
-- Charge VAT and an explicit percentage, reverse charge, or no VAT with a reason.
+- Charge VAT and an explicit percentage, reverse charge, or no VAT. No VAT sets a zero rate without collecting or printing a reason.
 - Transaction date or generation date for the issue date.
 
 There is no default tax treatment or date policy. A bulk run explicitly applies its choices to its selected customer invoices. Regeneration also requires new choices. A company without a saved current VAT number cannot select VAT or reverse charge. The recorded transaction amount remains the invoice total; VAT is included in it. The selected treatment is saved in the draft and rendered on the PDF. Changing choices on an already-created document requires regeneration, preserving the original.

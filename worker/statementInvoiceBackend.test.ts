@@ -259,7 +259,7 @@ test("generation choices cannot inherit company tax defaults and VAT requires a 
     await ctx.db.patch(policy!._id, { settingsJson: JSON.stringify({ salesInvoiceApproved: true, legalName: "AMG Holding", legalAddress: "Verified street" }) });
   });
   await assert.rejects(t.mutation(api.statementInvoices.begin, input), /verified VAT number/);
-  const generationOptions = { taxTreatment: "no_vat", taxRate: "0", taxNote: "Synthetic non-taxable service", datePolicy: "generation" };
+  const generationOptions = { taxTreatment: "no_vat", taxRate: "0", datePolicy: "generation" };
   const id = await t.mutation(api.statementInvoices.begin, { ...input, generationOptionsJson: JSON.stringify(generationOptions) });
   const saved = JSON.parse(await t.query(api.statementInvoices.get, { ...auth, id }));
   assert.equal(saved.draft.date, new Date().toISOString().slice(0, 10));

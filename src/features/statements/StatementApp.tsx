@@ -5,26 +5,28 @@ import "@fontsource-variable/inter";
 import "@fontsource/ibm-plex-mono/400.css";
 import { TransactionReminder, MerchantIntelligence, WorkspaceSettings, DocumentDesigns, StatementNotifications } from "./StatementWorkspace";
 import { StatementLibrary } from "./StatementLibrary";
-import { simpleStatementText, statementOrigin } from "./statementWords";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDownLeft, ArrowUpRight, BookOpen, Check, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, FileClock, FileText, Inbox, LayoutList, Loader2, Mail, Plus, RefreshCw, RotateCcw, Search, Settings, Trash2, Upload } from "lucide-react";
+import { TransactionList, TransactionMenu, TransactionSort, transactionSortKeys, actionNames, useCompactTransactions, type Action } from "./TransactionList";
+import { CalendarPeriodPicker, calendarDateRangeLabel, type CalendarDateRange } from "@/components/ui/calendar-period-picker";
+import { bankPeriodPresetLabel, bankPeriodPresetRange, bankPeriodPresets, type BankPeriodPreset } from "../../../shared/bankPeriods";
+import { financeOperatingDate } from "../../../shared/operatingDate";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDownLeft, ArrowUpRight, BookOpen, Check, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, FileClock, FileText, Inbox, LayoutList, Loader2, Mail, Plus, RefreshCw, RotateCcw, Search, Settings, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
 import { Menu } from "@base-ui/react/menu";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { InfoPopover } from "@/components/ui/finance-visuals";
-import { useUrlState } from "@/lib/url-state";
-import { statementActionPermissions, statementCompanies, statementWorkspaces, statementAccounts, statementContext, statementSortKeys, type StatementAddress, type StatementBootstrap, type StatementDocument, type StatementImportSummary, type StatementList } from "../../../shared/statements";
+import { isIsoDate, useUrlState } from "@/lib/url-state";
+import { statementActionPermissions, statementCompanies, statementWorkspaces, statementContext, statementSortKeys, type StatementAddress, type StatementBootstrap, type StatementDocument, type StatementImportSummary, type StatementList } from "../../../shared/statements";
 import { DocumentsTable, TransactionReview } from "./StatementDocuments";
 import { ImportHistory, StatementUpload } from "./StatementImports";
 import { AddressBook, CardSettings, SenderSettings } from "./StatementSettings";
 import { ReceiptCameraSettings } from "./ReceiptCameraSettings";
 import { StatementMailboxes } from "./StatementMailboxes";
 import { ManualTransactions, companyName, decimalAmount, displayAmount, type StatementTransaction } from "./StatementTransactions";
-import { ErrorMessage, StatementModal, StatusPill, csvCell, downloadText, jsonRequest, statementRequest, useStatementSort } from "./StatementUi";
+import { ErrorMessage, StatementModal, csvCell, downloadText, jsonRequest, statementRequest, useStatementSort } from "./StatementUi";
 import "./statements.css";
-import { applySelectedBatches, changeSelectedPage, collectSelectedRows } from "../../../shared/statementSelection";
+import { changeSelectedPage, collectSelectedRows } from "../../../shared/statementSelection";
 import { CreateAiInvoice, CreatedInvoices, InvoiceExamples } from "./StatementInvoices";
 import { StatementExact } from "./StatementExact";
 
@@ -35,11 +37,9 @@ const views = [
   { id: "invoices", label: "Created invoices", icon: FileText }, { id: "settings", label: "Settings", icon: Settings }
 ] as const;
 type View = typeof views[number]["id"];
-type Action = "reconcile" | "complete" | "done" | "undo_done" | "reopen" | "trash" | "restore" | "forget" | "undo_forget" | "hide" | "unhide" | "request";
 type TransactionCount = { company: string; completed: boolean; revision: number } & (
   { status: "loading" | "error" } | { status: "ready"; total: number; truncated: boolean }
 );
-const actionNames: Record<Action, string> = { reconcile: "Mark checked", complete: "Complete", done: "Mark Done", undo_done: "Undo Done", forget: "Forget", undo_forget: "Undo Forget", hide: "Hide", unhide: "Unhide", request: "Request document", reopen: "Check again", trash: "Move to Trash", restore: "Restore" };
 const emptyList: StatementList = { transactions: [], total: 0, hasMore: false, offset: 0, truncated: false, totals: [] };
 
 
@@ -55,7 +55,7 @@ export default function StatementApp() {
   const [moreBusy, setMoreBusy] = useState(false);
   const [loading, setLoading] = useState(true), [error, setError] = useState(""), [message, setMessage] = useState("");
   const [revision, setRevision] = useState(0), [upload, setUpload] = useState(false), [manual, setManual] = useState(false);
-  const [copy, setCopy] = useState<StatementTransaction | null>(null), [review, setReview] = useState<StatementTransaction | null>(null);
+  const [copy, setCopy] = useState<StatementTransaction | null>(null), [review, setReview] = useState<{row: StatementTransaction; files?: boolean} | null>(null);
   const refresh = useCallback(() => setRevision(value => value + 1), []);
   useEffect(() => {
     const abort = new AbortController(); setLoading(true); setError("");
@@ -99,7 +99,7 @@ export default function StatementApp() {
           {view === "transactions" && company !== "all" && <div className="row-actions statement-source-tabs" role="group" aria-label="Company transaction sources"><Button variant={accounting === "transactions" ? "default" : "outline"} onClick={() => setAccounting("transactions")}>Transactions</Button><Button variant={accounting === "exact" ? "default" : "outline"} onClick={() => setAccounting("exact")}>Exact</Button>{company === "mzs-bouw" && <Button variant={accounting === "rompslomp" ? "default" : "outline"} onClick={() => setAccounting("rompslomp")}>Rompslomp</Button>}</div>}
           {view === "transactions" && company === "mzs-bouw" && accounting === "rompslomp" && <StatementRompslomp canManage={bootstrap.canManage} revision={revision} />}
           {view === "transactions" && company !== "all" && accounting === "exact" && <StatementExact key={company} companyId={statementContext(company).companyId!} revision={revision} />}
-          {((view === "transactions" && (accounting === "transactions" || company === "all")) || view === "completed") && <Transactions permissions={bootstrap.permissions} company={company} completed={view === "completed"} revision={revision} onCountChange={setTransactionCount} onSaved={save} onReview={setReview} onCopy={setCopy} />}
+          {((view === "transactions" && (accounting === "transactions" || company === "all")) || view === "completed") && <Transactions permissions={bootstrap.permissions} company={company} completed={view === "completed"} revision={revision} onCountChange={setTransactionCount} onSaved={save} onReview={(row, files) => setReview({ row, files })} onCopy={setCopy} />}
           {view === "documents" && <StatementLibrary company={company} revision={revision} />}
           {view === "pending" && <><DocumentsTable documents={documents} companyId={company} pending={view === "pending"} onSaved={save} /><div className="statement-list-coverage"><span>{documents.length} documents loaded{!documentPage.isDone && " · more records available"}</span>{!documentPage.isDone && <Button variant="outline" disabled={moreBusy} onClick={() => void loadMore("documents")}>{moreBusy && <Loader2 className="spin" size={14} />}Load more documents</Button>}</div></>}
           {view === "contacts" && <><AddressBook entries={contacts} companyId={company} onSaved={save} /><MerchantIntelligence company={company} revision={revision} onSaved={save} /></>}
@@ -112,20 +112,26 @@ export default function StatementApp() {
     </div>
     {(manual || copy) && <ManualTransactions companyId={company === "all" ? undefined : company} copy={copy || undefined} onClose={() => { setManual(false); setCopy(null); }} onSaved={save} />}
     {upload && bootstrap && <StatementUpload companyId={company === "all" ? undefined : company} cards={bootstrap.cards} onClose={() => setUpload(false)} onSaved={save} />}
-    {review && <TransactionReview key={`${review._id}-${review.revision}`} transaction={review} documents={documents} onClose={() => setReview(null)} onSaved={save} />}
+    {review && <TransactionReview key={`${review.row._id}-${review.row.revision}`} transaction={review.row} focusFiles={review.files} documents={documents} onClose={() => setReview(null)} onSaved={save} />}
   </main></StatementAccountsProvider>;
 }
 
-function Transactions({ permissions, company, completed, revision, onCountChange, onSaved, onReview, onCopy }: { permissions:string[]; company: string; completed: boolean; revision: number; onCountChange: (count: TransactionCount | null) => void; onSaved: () => void; onReview: (row: StatementTransaction) => void; onCopy: (row: StatementTransaction) => void }) {
-  const accounts=useStatementAccounts();
+function Transactions({ permissions, company, completed, revision, onCountChange, onSaved, onReview, onCopy }: { permissions:string[]; company: string; completed: boolean; revision: number; onCountChange: (count: TransactionCount | null) => void; onSaved: () => void; onReview: (row: StatementTransaction, files?: boolean) => void; onCopy: (row: StatementTransaction) => void }) {
+  const accounts = useStatementAccounts();
+  const compact = useCompactTransactions();
+  const [showFilters, setShowFilters] = useState(false);
+  const panel = useRef<HTMLElement>(null);
   const [reminder,setReminder]=useState<string|null>(null);
   const [search, setSearch] = useUrlState("search", ""), [status, setStatus] = useUrlState<string>("status", "all", { allowedValues: ["all", "pending", "requested", "forgotten", "completed", "done", "unresolved", "reconciled", "ai_generated"] });
   const [direction, setDirection] = useUrlState<string>("direction", "all", { allowedValues: ["all", "in", "out"] });
   const [currency, setCurrency] = useUrlState("currency", ""), [source, setSource] = useUrlState("source", "");
   const [companyFilter, setCompanyFilter] = useUrlState<string>("companyFilter", "all", { allowedValues: ["all", "unassigned", ...statementCompanies.map(row => row.id)] });
-  const [from, setFrom] = useUrlState("from", ""), [to, setTo] = useUrlState("to", "");
+  const [from, setFrom] = useUrlState("from", "", { isValid: isIsoDate }), [to, setTo] = useUrlState("to", "", { isValid: isIsoDate });
+  const today = financeOperatingDate();
+  const dateRange = { fromDate: from || to || today, toDate: to || from || today };
+  const applyRange = (range: CalendarDateRange) => { setFrom(range.fromDate); setTo(range.toDate); };
   const [trash, setTrash] = useUrlState("trash", "no", { allowedValues: ["no", "yes"] });
-  const sort = useStatementSort("transactions", statementSortKeys, "date");
+  const sort = useStatementSort("transactions", completed ? statementSortKeys : transactionSortKeys, "date");
   const [size, setSize] = useUrlState<string>("rows", "50", { allowedValues: ["10", "25", "50", "100"] }), pageSize = Number(size);
   const [financialAccountId, setAccount] = useUrlState("financialAccountId", ""), [card, setCard] = useUrlState("card", "");
   const [pdf, setPdf] = useUrlState("pdf", "all"), [address, setAddress] = useUrlState("address", "all"), [visibility, setVisibility] = useUrlState("visibility", "visible");
@@ -155,7 +161,32 @@ function Transactions({ permissions, company, completed, revision, onCountChange
     }).finally(() => { if (!abort.signal.aborted) setLoading(false); });
     return () => { abort.abort(); onCountChange(null); };
   }, [params, revision, company, completed, onCountChange]);
-  const chosen = selectedRows;
+  const tools = <>
+      {compact && <Menu.Item className="searchable-select-option" disabled={exportBusy || loading || !permissions.includes("export")} onClick={() => void download()}>
+        <Download size={15} />{selected.length ? "Export selected" : "Download CSV"}
+      </Menu.Item>}
+      <Menu.Item className="searchable-select-option" onClick={() => setColumns(columns === "all" ? "primary" : "all")}>
+        <LayoutList size={15} />{columns === "all" ? "Show fewer" : "Show all"} {compact ? "details" : "columns"}
+      </Menu.Item>
+      <Menu.Item className="searchable-select-option" onClick={() => setTrash(trash === "yes" ? "no" : "yes")}>
+        <Trash2 size={15} />{trash === "yes" ? "Show active transactions" : "Show Trash"}
+      </Menu.Item>
+  </>;
+  const inlineFilters = !compact && !selected.length;
+  const quickFilters = <>
+      {company === "all" && <NativeSelect aria-label="Filter company" value={companyFilter} onValueChange={setCompanyFilter}><NativeSelectOption value="all">All companies</NativeSelectOption><NativeSelectOption value="unassigned">No company</NativeSelectOption>{statementCompanies.map(row => <NativeSelectOption key={row.id} value={row.id}>{row.name}</NativeSelectOption>)}</NativeSelect>}
+      {!completed && <NativeSelect aria-label="Filter status" value={status} onValueChange={setStatus}><NativeSelectOption value="all">Any status</NativeSelectOption><NativeSelectOption value="pending">Needs checking</NativeSelectOption><NativeSelectOption value="ai_generated">AI generated</NativeSelectOption><NativeSelectOption value="reconciled">Checked</NativeSelectOption><NativeSelectOption value="completed">Completed</NativeSelectOption>{["requested", "forgotten", "done", "unresolved"].map(s => <NativeSelectOption key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</NativeSelectOption>)}</NativeSelect>}
+      <NativeSelect aria-label="Filter direction" value={direction} onValueChange={setDirection}><NativeSelectOption value="all">In & out</NativeSelectOption><NativeSelectOption value="in">Money in</NativeSelectOption><NativeSelectOption value="out">Money out</NativeSelectOption></NativeSelect>
+  </>;
+  const activeFilters = [company === "all" && companyFilter !== "all", !completed && status !== "all", direction !== "all",
+    financialAccountId, pdf !== "all", address !== "all", visibility !== "visible", card, amountFrom, amountTo, from || to, currency, source].filter(Boolean).length;
+  const bulkAction: Action = trash === "yes" ? "restore" : completed ? "done" : "complete";
+  const moreActions: Action[] = completed ? ["reopen", "undo_done", "forget", "hide", "request"] : ["reconcile", "reopen", "done", "forget", "hide", "request", "trash"];
+  const changePage = (by: number) => {
+    setPage(value => value + by);
+    if (compact) panel.current?.scrollIntoView({ block: "start" });
+    else panel.current?.querySelector(".statement-transactions-table")?.scrollTo({ top: 0 });
+  };
   const allSelected = list.transactions.length > 0 && list.transactions.every(row => selected.includes(row._id));
   const selectAll = async () => {
     selectionAbort.current?.abort(); const abort = new AbortController(); selectionAbort.current = abort;
@@ -179,9 +210,11 @@ function Transactions({ permissions, company, completed, revision, onCountChange
   return <>
     {list.totals.length > 0 && <div className="statement-totals" aria-label={list.truncated ? "Incomplete totals" : "Transaction totals"} aria-busy={loading}>{list.totals.map(total => <div key={total.currency}><strong>{total.currency}</strong><span><ArrowDownLeft size={14} aria-hidden="true" /><span className="sr-only">Money in: </span>{displayAmount(total.inMinor, total.currency)}</span><span><ArrowUpRight size={14} aria-hidden="true" /><span className="sr-only">Money out: </span>{displayAmount(total.outMinor, total.currency)}</span></div>)}</div>}
     {list.truncated && <p className="statement-warning">Only 2,000 saved records can be checked at once. Choose a smaller date range to see complete totals.</p>}
-    <section className="statement-panel"><div className="statement-filterbar"><div className="statement-search-selection"><div className="statement-search"><Search size={16} /><Input aria-label="Search transactions" placeholder="Search transactions" value={search} onChange={event => setSearch(event.target.value)} /></div>
+    <section ref={panel} className="statement-panel transaction-panel">
+    <div className="statement-filterbar transaction-filterbar" data-selecting={selected.length > 0 || undefined}>
+    <div className="statement-search-selection"><div className="statement-search"><Search size={16} /><Input aria-label="Search transactions" placeholder={compact && selected.length ? "Search" : "Search transactions"} value={search} onChange={event => setSearch(event.target.value)} /></div>
       <Menu.Root>
-        <Menu.Trigger render={<Button variant="outline" />} className="statement-selection-trigger" aria-label={selectionBusy ? "Selecting transactions" : "Select transactions"} disabled={loading || selectionBusy || (!list.total && !selected.length)}>Select{selectionBusy ? <Loader2 size={14} className="spin" /> : <ChevronDown size={14} />}</Menu.Trigger>
+        <Menu.Trigger render={<Button variant="outline" />} className="statement-selection-trigger" aria-label={selectionBusy ? "Selecting transactions" : "Select transactions"} disabled={loading || selectionBusy || (!list.total && !selected.length)}>{selected.length ? <span role="status">{selected.length} selected</span> : "Select"}{selectionBusy ? <Loader2 size={14} className="spin" /> : <ChevronDown size={14} />}</Menu.Trigger>
         <Menu.Portal><Menu.Positioner className="searchable-select-positioner" align="end" sideOffset={6} collisionPadding={12}><Menu.Popup className="searchable-select-popup statement-selection-menu" aria-label="Select transactions">
           <Menu.Item className="searchable-select-option statement-selection-item" disabled={loading || selectionBusy || !list.transactions.length} onClick={() => setSelectedRows(current => changeSelectedPage(current, list.transactions, !allSelected))}><Check size={14} aria-hidden="true" /><span>{allSelected ? "Clear this page" : "Select this page"} ({list.transactions.length})</span></Menu.Item>
           <Menu.Item className="searchable-select-option statement-selection-item" disabled={loading || selectionBusy || list.truncated || !list.total} onClick={() => void selectAll()}><CheckCheck size={14} aria-hidden="true" /><span>Select all {list.total.toLocaleString()} matching transactions</span></Menu.Item>
@@ -189,23 +222,64 @@ function Transactions({ permissions, company, completed, revision, onCountChange
         </Menu.Popup></Menu.Positioner></Menu.Portal>
       </Menu.Root>
     </div>
-      {company === "all" && <NativeSelect aria-label="Filter company" value={companyFilter} onValueChange={setCompanyFilter}><NativeSelectOption value="all">All companies</NativeSelectOption><NativeSelectOption value="unassigned">No company</NativeSelectOption>{statementCompanies.map(row => <NativeSelectOption key={row.id} value={row.id}>{row.name}</NativeSelectOption>)}</NativeSelect>}
-      {!completed && <NativeSelect aria-label="Filter status" value={status} onValueChange={setStatus}><NativeSelectOption value="all">Any status</NativeSelectOption><NativeSelectOption value="pending">Needs checking</NativeSelectOption><NativeSelectOption value="ai_generated">AI generated</NativeSelectOption><NativeSelectOption value="reconciled">Checked</NativeSelectOption><NativeSelectOption value="completed">Completed</NativeSelectOption>{["requested", "forgotten", "done", "unresolved"].map(s => <NativeSelectOption key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</NativeSelectOption>)}</NativeSelect>}
-      <NativeSelect aria-label="Filter direction" value={direction} onValueChange={setDirection}><NativeSelectOption value="all">In & out</NativeSelectOption><NativeSelectOption value="in">Money in</NativeSelectOption><NativeSelectOption value="out">Money out</NativeSelectOption></NativeSelect>
-      <details className="statement-more-filters"><summary>More filters{[financialAccountId, pdf !== "all", address !== "all", visibility !== "visible", card, amountFrom, amountTo, from, to, currency, source].filter(Boolean).length > 0 && <span className="statement-filter-count">{[financialAccountId, pdf !== "all", address !== "all", visibility !== "visible", card, amountFrom, amountTo, from, to, currency, source].filter(Boolean).length}</span>}</summary><div>      <NativeSelect disabled={Boolean(statementContext(company).financialAccountId)} aria-label="Financial account" value={statementContext(company).financialAccountId||financialAccountId} onValueChange={setAccount}><NativeSelectOption value="">All accounts</NativeSelectOption><NativeSelectOption value="unassigned">Unresolved account</NativeSelectOption>{accounts.map(a => <NativeSelectOption key={a.id} value={a.id}>{a.name}</NativeSelectOption>)}</NativeSelect>
+    {inlineFilters && quickFilters}
+    <div className="transaction-sort"><TransactionSort sort={sort} completed={completed} compact={compact} /></div>
+    <Button variant="outline" className="transaction-filter-trigger" aria-expanded={showFilters} aria-label={`Filters${activeFilters ? " (" + activeFilters + ")" : ""}`} onClick={() => setShowFilters(!showFilters)}>
+      <SlidersHorizontal /><span>Filters</span>{activeFilters > 0 && <b className="statement-filter-count">{activeFilters}</b>}
+    </Button>
+    {!compact && <Button variant="outline" disabled={exportBusy || loading || !permissions.includes("export")} onClick={() => void download()}>
+      {exportBusy ? <Loader2 size={14} className="spin" /> : <Download size={14} />}{selected.length ? "Export selected" : "Download CSV"}
+    </Button>}
+    {!selected.length && <TransactionMenu label="Transaction tools">{tools}</TransactionMenu>}
+    {trash === "yes" && <Button variant="outline" size="sm" className="transaction-exit-trash" aria-label="Exit trash" onClick={() => setTrash("no")}><Trash2 />Trash<X /></Button>}
+    {selected.length > 0 && <div className="statement-bulk transaction-bulk">
+      <Button variant="outline" size="sm" disabled={selectionBusy || !permissions.includes(statementActionPermissions[bulkAction])}
+        aria-label={bulkAction === "complete" ? "Complete selected" : actionNames[bulkAction]} onClick={() => setAction({ ids: selected, action: bulkAction })}>
+        <CheckCheck />{actionNames[bulkAction]}
+      </Button>
+      {trash !== "yes" && <Button variant="outline" size="sm" className="transaction-create" disabled={selectionBusy || !permissions.includes("generate")} aria-label="Create invoice / document" onClick={() => setInvoiceRows([...selectedRows])}>
+        <FileText />{compact ? "Create" : "Create invoice / document"}
+      </Button>}
+      <TransactionMenu label="More selected actions" disabled={selectionBusy}>
+        {tools}
+        {trash !== "yes" && moreActions.map(action =>
+          <Menu.Item key={action} className="searchable-select-option" disabled={!permissions.includes(statementActionPermissions[action])}
+            onClick={() => setAction({ ids: selected, action })}>{actionNames[action]}</Menu.Item>)}
+        <Menu.Item className="searchable-select-option" disabled={!permissions.includes("export")} onClick={() => void navigator.clipboard.writeText(selectedRows.map(r => [r.date, r.counterparty, r.description, decimalAmount(r.amountMinor,r.currency), r.currency].join("\t")).join("\n")).catch(() => setError("Clipboard access unavailable"))}>Copy selected</Menu.Item>
+        <Menu.Item className="searchable-select-option" onClick={() => setSelectedRows([])}>Clear selection</Menu.Item>
+      </TransactionMenu>
+    </div>}
+    </div>
+    {showFilters && <div className="statement-more-filters transaction-filters"><div>
+      {!inlineFilters && quickFilters}
+      <NativeSelect disabled={Boolean(statementContext(company).financialAccountId)} aria-label="Financial account" value={statementContext(company).financialAccountId||financialAccountId} onValueChange={setAccount}><NativeSelectOption value="">All accounts</NativeSelectOption><NativeSelectOption value="unassigned">Unresolved account</NativeSelectOption>{accounts.map(a => <NativeSelectOption key={a.id} value={a.id}>{a.name}</NativeSelectOption>)}</NativeSelect>
       <NativeSelect aria-label="PDF filter" value={pdf} onValueChange={setPdf}>{[["all", "All PDFs"], ["yes", "Has PDF"], ["no", "No PDF"]].map(([v,l]) => <NativeSelectOption key={v} value={v}>{l}</NativeSelectOption>)}</NativeSelect>
       <NativeSelect aria-label="Address filter" value={address} onValueChange={setAddress}>{[["all", "All addresses"], ["yes", "Has address"], ["no", "Missing address"]].map(([v,l]) => <NativeSelectOption key={v} value={v}>{l}</NativeSelectOption>)}</NativeSelect>
       <NativeSelect aria-label="Visibility" value={visibility} onValueChange={setVisibility}>{["visible", "hidden", "all"].map(v => <NativeSelectOption key={v} value={v}>{v[0].toUpperCase()+v.slice(1)}</NativeSelectOption>)}</NativeSelect>
-<label>Card<Input placeholder="Last four or unassigned" value={card} onChange={e => setCard(e.target.value)} /></label><label>Minimum amount<Input inputMode="decimal" value={amountFrom} onChange={e => setAmountFrom(e.target.value)} /></label><label>Maximum amount<Input inputMode="decimal" value={amountTo} onChange={e => setAmountTo(e.target.value)} /></label><label>From<Input type="date" value={from} onChange={event => setFrom(event.target.value)} /></label><label>To<Input type="date" value={to} onChange={event => setTo(event.target.value)} /></label><label>Currency<Input value={currency} placeholder="Any currency" maxLength={4} onChange={event => setCurrency(event.target.value.toUpperCase())} /></label><label>Bank / service<Input value={source} placeholder="Any source" onChange={event => setSource(event.target.value)} /></label></div></details>
-      <Button variant="ghost" size="icon" aria-label={trash === "yes" ? "Show active transactions" : "Show Trash"} className={trash === "yes" ? "statement-active-button" : ""} onClick={() => setTrash(trash === "yes" ? "no" : "yes")}><Trash2 size={16} /></Button><Button variant="outline" disabled={exportBusy || loading || !permissions.includes("export")} title={!permissions.includes("export")?"Export permission required":undefined} onClick={() => void download()}>{exportBusy ? <Loader2 size={14} className="spin" /> : <Download size={14} />}{selected.length ? "Export selected" : "Download CSV"}</Button><Button variant="outline" aria-pressed={columns === "all"} onClick={() => setColumns(columns === "all" ? "primary" : "all")}>Columns</Button>
-    </div>
-    {selected.length > 0 && <div className="statement-bulk"><strong role="status">{selected.length} selected across all pages</strong>{trash === "yes" ? <Button variant="outline" size="sm" disabled={selectionBusy || !permissions.includes("undo")} title={!permissions.includes("undo")?"Undo permission required":undefined} onClick={() => setAction({ ids: selected, action: "restore" })}><RotateCcw size={14} />Restore</Button> : <><Button variant="outline" size="sm" disabled={selectionBusy || !permissions.includes("complete")} title={!permissions.includes("complete")?"Completion permission required":undefined} onClick={() => setAction({ ids: selected, action: "reconcile" })}><Check size={14} />Mark checked</Button><Button variant="outline" size="sm" disabled={selectionBusy || !permissions.includes("complete")} title={!permissions.includes("complete")?"Complete permission required":undefined} onClick={() => setAction({ ids: selected, action: "complete" })}><CheckCheck size={14} />Complete selected</Button><Button variant="outline" size="sm" disabled={selectionBusy || !permissions.includes("undo")} title={!permissions.includes("undo")?"Undo permission required":undefined} onClick={() => setAction({ ids: selected, action: "reopen" })}><RotateCcw size={14} />Check again</Button><Button variant="outline" size="sm" disabled={selectionBusy || !permissions.includes("generate")} title={!permissions.includes("generate")?"Generation permission required":undefined} onClick={() => setInvoiceRows([...chosen])}><FileText size={14} />Create invoice / document</Button><Button variant="ghost" size="sm" disabled={selectionBusy || !permissions.includes("delete")} title={!permissions.includes("delete")?"Delete permission required":undefined} onClick={() => setAction({ ids: selected, action: "trash" })}><Trash2 size={14} />Trash</Button></>}{(["done", "forget", "hide", "request"] as Action[]).map(action => <Button key={action} variant="outline" size="sm" disabled={selectionBusy || !permissions.includes(statementActionPermissions[action])} title={!permissions.includes(statementActionPermissions[action])?`${statementActionPermissions[action]} permission required`:undefined} onClick={() => setAction({ ids: selected, action })}>{actionNames[action]}</Button>)}<Button variant="outline" size="sm" disabled={!permissions.includes("export")} title={!permissions.includes("export")?"Export permission required":undefined} onClick={() => void navigator.clipboard.writeText(chosen.map(r => [r.date, r.counterparty, r.description, decimalAmount(r.amountMinor,r.currency), r.currency].join("\t")).join("\n")).catch(() => setError("Clipboard access unavailable"))}>Copy selected</Button><Button variant="ghost" size="sm" disabled={selectionBusy} onClick={() => setSelectedRows([])}>Clear selection</Button></div>}
+      <label>Card<Input placeholder={compact ? "Last four" : "Last four or unassigned"} title="Last four digits or unassigned" value={card} onChange={e => setCard(e.target.value)} /></label>
+      <label>Minimum amount<Input inputMode="decimal" value={amountFrom} onChange={e => setAmountFrom(e.target.value)} /></label>
+      <label>Maximum amount<Input inputMode="decimal" value={amountTo} onChange={e => setAmountTo(e.target.value)} /></label>
+      <label>Currency<Input value={currency} placeholder="Any currency" maxLength={4} onChange={event => setCurrency(event.target.value.toUpperCase())} /></label>
+      <label>Bank / service<Input value={source} placeholder="Any source" onChange={event => setSource(event.target.value)} /></label>
+      <div className="transaction-period">
+        <CalendarPeriodPicker ariaLabel="Transaction dates" dateRange={dateRange}
+          triggerLabel={from && to ? calendarDateRangeLabel(dateRange) : from ? `From ${from}` : to ? `Through ${to}` : "All dates"}
+          onApply={applyRange} presetAriaLabel="Transaction date preset"
+          presetOptions={[{ value: "all", label: "All dates" }, ...bankPeriodPresets.map(value => ({ value, label: bankPeriodPresetLabel(value) }))]}
+          onSelectPreset={value => value === "all" ? applyRange({ fromDate: "", toDate: "" }) : applyRange(bankPeriodPresetRange(value as BankPeriodPreset, today))} />
+        {(from || to) && <Button size="icon" variant="ghost" aria-label="Clear dates" onClick={() => applyRange({ fromDate: "", toDate: "" })}><X /></Button>}
+      </div>
+    </div></div>}
     <ErrorMessage error={error} />
-    <div className={`table-wrap statement-transactions-table ${columns === "all" ? "all-columns" : "primary-columns"}`} aria-busy={loading}><table className="data-table"><thead><tr><th><Checkbox aria-label="Select all transactions on this page" disabled={loading || selectionBusy} checked={allSelected} indeterminate={list.transactions.some(row => selected.includes(row._id)) && !allSelected} onCheckedChange={value => setSelectedRows(current => changeSelectedPage(current, list.transactions, Boolean(value)))} /></th>{sort.head("date", "Date")}{sort.head("companyId", "Company / account")}{sort.head("counterparty", "Merchant")}{sort.head("description", "Description")}{sort.head("amountMinor", "Amount")}{sort.head("currency", "Currency")}{sort.head("status", "Invoice / status")}{sort.head("reference", "Reference")}{sort.head("direction", "Direction")}{sort.head("source", "Bank / service")}{sort.head("account", "Account")}{sort.head("cardLastFour", "Card")}{sort.head("origin", "Added from")}<th>Actions</th></tr></thead><tbody>
-      {list.transactions.map((row,index) => <Fragment key={row._id}>{completed&&(index===0||row.date.slice(0,7)!==list.transactions[index-1].date.slice(0,7))&&<tr><th colSpan={15}>{row.date.slice(0,7)}</th></tr>}<tr data-selected={selected.includes(row._id) || undefined}><td><Checkbox aria-label={`Select ${row.description}`} checked={selected.includes(row._id)} disabled={loading || selectionBusy} onCheckedChange={checked => setSelectedRows(current => changeSelectedPage(current, [row], Boolean(checked)))} /></td><td>{row.date}</td><td><span className="statement-company-chip ours">{companyName(row.financialAccountId || row.companyId,accounts)}</span></td><td><div className="statement-merchant-inline"><span className={`statement-company-chip ${row.counterpartyKind === "ours" ? "ours" : "other"}`}>{row.counterparty || "—"}</span>{row.merchantResearch && <InfoPopover label={`Company research for ${row.counterparty}`}><MerchantResearch value={row.merchantResearch} /></InfoPopover>}{row.counterpartyAddressMissing && <small className="statement-missing-address">Address missing</small>}</div></td><td><button className="statement-text-button" onClick={() => onReview(row)}>{row.description}</button>{completed&&<small className="statement-row-note">{row.completionReason?.replaceAll("_"," ")||"Historical reason unverified"} · {row.completedBy||"Actor unverified"}{row.completedAt&&` · ${new Date(row.completedAt).toLocaleString()}`}</small>}{row.reviewReasons.length > 0 && <InfoPopover label={`Review issues for ${row.description}`}>{row.reviewReasons.map(simpleStatementText).join(" · ")}</InfoPopover>}</td><td className="amount"><span className={`statement-direction ${row.direction}`}>{row.direction === "in" ? "+" : "−"}{decimalAmount(row.amountMinor, row.currency)} {row.currency}</span></td><td>{row.currency}</td><td><div className="statement-inline-items"><StatusPill value={row.status} />{row.doneAt && <StatusPill value="done" />}{row.forgottenAt && <StatusPill value="forgotten" />}{row.hiddenAt && <StatusPill value="hidden" />}{row.documentState && <StatusPill value={row.documentState} />}{row.generatedInvoiceState === "draft" && <small className="statement-row-note">Draft</small>}{row.generatedInvoiceId && <a className="statement-row-pdf" aria-label={`Open invoice PDF ${row.generatedInvoiceNumber}`} title={row.generatedInvoiceNumber} href={`/api/statements/created-invoices/${row.generatedInvoiceId}/${["ready","stale","superseded","cancelled"].includes(row.generatedInvoiceState??"") ? "file" : "preview"}`} target="_blank" rel="noreferrer"><FileText size={13} />PDF</a>}</div></td><td>{row.reference || "—"}</td><td><span className={`statement-direction ${row.direction}`}>{row.direction === "in" ? <ArrowDownLeft size={13} /> : <ArrowUpRight size={13} />}{row.direction === "in" ? "In" : "Out"}</span></td><td>{row.source}</td><td>{row.account || "—"}</td><td>{row.cardLastFour ? `•••• ${row.cardLastFour}` : "—"}</td><td>{statementOrigin(row.origin)}</td><td><div className="row-actions"><Button variant="outline" size="sm" aria-label="Create invoice / document" disabled={!permissions.includes("generate")} title={!permissions.includes("generate")?"Generation permission required":undefined} onClick={() => setInvoiceRows([row])}><FileText size={14} />Create</Button><Menu.Root><Menu.Trigger render={<Button variant="ghost" size="icon-sm" />} aria-label={`Actions for ${row.description}`}><ChevronDown size={14}/></Menu.Trigger><Menu.Portal><Menu.Positioner className="searchable-select-positioner" align="end" sideOffset={5}><Menu.Popup className="searchable-select-popup"><Menu.Item className="searchable-select-option" onClick={()=>onReview(row)}>Review / edit / attach / history</Menu.Item><Menu.Item className="searchable-select-option" disabled={!permissions.includes("entry")} title={!permissions.includes("entry")?"Manual entry permission required":undefined} onClick={()=>onCopy(row)}>Duplicate entry</Menu.Item><Menu.Item className="searchable-select-option" disabled={!permissions.includes("reminders")} title={!permissions.includes("reminders")?"Reminder permission required":undefined} onClick={()=>setReminder(row._id)}>Set reminder</Menu.Item>{(["complete", row.doneAt?"undo_done":"done", row.forgottenAt?"undo_forget":"forget", row.hiddenAt?"unhide":"hide", "reopen", trash==="yes"?"restore":"trash"] as Action[]).map(action=><Menu.Item className="searchable-select-option" key={action} disabled={!permissions.includes(statementActionPermissions[action])} title={!permissions.includes(statementActionPermissions[action])?`${statementActionPermissions[action]} permission required`:undefined} onClick={()=>setAction({ids:[row._id],action})}>{actionNames[action]}</Menu.Item>)}</Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root></div></td></tr></Fragment>)}
-      {!list.transactions.length && <tr><td colSpan={15} className="statement-empty">{loading ? "Loading saved transactions…" : trash === "yes" ? "Trash is empty." : "No transactions match this view."}</td></tr>}
-    </tbody></table></div>
-    <div className="statement-pagination"><NativeSelect aria-label="Rows per page" value={size} onValueChange={setSize}>{[10,25,50,100].map(n => <NativeSelectOption key={n} value={String(n)}>{n} rows</NativeSelectOption>)}</NativeSelect><span>{list.total ? `${page * pageSize + 1}–${page * pageSize + list.transactions.length} of ${list.total.toLocaleString()}` : "0 transactions"}{loading && <Loader2 size={13} className="spin" />}</span><div className="row-actions"><Button variant="outline" size="sm" disabled={page === 0 || loading} onClick={() => setPage(value => value - 1)}><ChevronLeft size={14} />Previous</Button><Button variant="outline" size="sm" disabled={!list.hasMore || loading} onClick={() => setPage(value => value + 1)}>Next<ChevronRight size={14} /></Button></div></div>
+    <TransactionList rows={list.transactions} selected={selected} busy={loading || selectionBusy} completed={completed}
+      compact={compact} expanded={columns === "all"} sort={sort}
+      controls={{ permissions, onReview, onCopy, onRemind: setReminder, onCreate: row => setInvoiceRows([row]), onAction: (id, action) => setAction({ ids: [id], action }) }}
+      empty={loading ? "Loading saved transactions…" : error ? "Transactions unavailable" : trash === "yes" ? "Trash is empty." : "No transactions match this view."}
+      selectPage={<Checkbox aria-label="Select all transactions on this page" disabled={loading || selectionBusy} checked={allSelected}
+        indeterminate={list.transactions.some(row => selected.includes(row._id)) && !allSelected}
+        onCheckedChange={value => setSelectedRows(current => changeSelectedPage(current, list.transactions, Boolean(value)))} />}
+      onSelect={(row, value) => setSelectedRows(current => changeSelectedPage(current, [row], value))} />
+    <div className="statement-pagination"><NativeSelect aria-label="Rows per page" value={size} onValueChange={setSize}>{[10,25,50,100].map(n => <NativeSelectOption key={n} value={String(n)}>{n} rows</NativeSelectOption>)}</NativeSelect><span>{list.total ? `${page * pageSize + 1}–${page * pageSize + list.transactions.length} of ${list.total.toLocaleString()}` : loading || error ? "—" : "0 transactions"}{loading && <Loader2 size={13} className="spin" />}</span><div className="row-actions"><Button variant="outline" size="sm" disabled={page === 0 || loading} aria-label="Previous" onClick={() => changePage(-1)}><ChevronLeft size={14} />{!compact && "Previous"}</Button><Button variant="outline" size="sm" disabled={!list.hasMore || loading} aria-label="Next" onClick={() => changePage(1)}>{!compact && "Next"}<ChevronRight size={14} /></Button></div></div>
     </section>
     {reminder&&<TransactionReminder transactionId={reminder} onClose={()=>setReminder(null)} onSaved={onSaved}/>}
     {invoiceRows && <CreateAiInvoice rows={invoiceRows} onClose={() => setInvoiceRows(null)} onSaved={onSaved} />}
@@ -220,5 +294,3 @@ function ActionDialog({ action, ids, onClose, onSaved }: { action: Action; ids: 
   const descriptions: Record<Action, string> = { reconcile: "Confirm that you checked the linked receipts or invoices for the full amount. This does not mark an invoice paid.", complete: "Resolve the document obligation with evidence or a manual review reason.", done: "Administratively close completed records.", undo_done: "Reopen administrative work while preserving completion evidence.", forget: "Suspend follow-up without claiming completion or payment.", undo_forget: "Resume follow-up.", hide: "Hide from the default view.", unhide: "Return to the visible view.", request: "Mark documentation as requested.", reopen: "Move these transactions back to Needs checking. Linked documents stay attached.", trash: "Move these transactions to Trash. You can restore them later.", restore: "Move these transactions out of Trash." };
   return <StatementModal title={`${actionNames[action]} ${ids.length === 1 ? "transaction" : `${ids.length} transactions`}?`} onClose={onClose} busy={busy}><form onSubmit={async event => { event.preventDefault(); setBusy(true); setError(""); try { const report: string[] = []; for (let offset=0;offset<ids.length;offset+=50) { const results = await statementRequest<Array<{id: string; outcome: string; message: string}>>("/transactions/actions", jsonRequest("POST", { ids: ids.slice(offset,offset+50), action, reason: reason || undefined })); const successful = results.filter(r=>r.outcome==="success").map(r=>r.id); setDone(count=>count+successful.length); onSaved(successful); report.push(...results.map(r=>`${r.id}: ${r.outcome} — ${r.message}`)); } setReport(report.join("\n")); setStopped(true); } catch (err) { setStopped(true); setError(`${err instanceof Error ? err.message : "Action failed"}. Stopped here. Close this window and check the list before trying again; the last group may already have changed.`); onSaved([]); } finally { setBusy(false); } }}><p>{descriptions[action]}</p>{(busy || stopped) && <p role="status">{done} of {ids.length} changes confirmed.</p>}<label>Review note{(action === "reopen" || action === "forget") && " (required)"}<Input value={reason} required={action === "reopen" || action === "forget"} onChange={event => setReason(event.target.value)} /></label><ErrorMessage error={error} />{report&&<details><summary>Individual results</summary><pre>{report}</pre></details>}<div className="statement-dialog-footer"><Button type="button" variant="outline" disabled={busy} onClick={onClose}>Close</Button><Button type="submit" variant={action === "trash" ? "destructive" : "default"} className={action === "trash" ? undefined : "primary-button"} disabled={busy || stopped}>{busy && <Loader2 size={15} className="spin" />}{actionNames[action]}</Button></div></form></StatementModal>;
 }
-
-function MerchantResearch({value}:{value:string}) { const data=JSON.parse(value); return <div><strong>{data.status}</strong>{data.error&&<p>{data.error}</p>}{data.profile&&<><p>{data.profile.category}</p><p>{data.profile.address}</p><p>{data.profile.description}</p>{data.profile.sources?.map((url:string)=><a key={url} href={url} target="_blank" rel="noreferrer">{url}</a>)}</>}</div>; }

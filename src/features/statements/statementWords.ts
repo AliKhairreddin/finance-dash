@@ -1,4 +1,5 @@
 export const statementStatusLabels: Record<string, string> = {
+  done: "Done", forgotten: "Forgotten", hidden: "Hidden", missing: "Missing", requested: "Requested", available: "Available", stale: "Out of date", cancelled: "Cancelled",
   ai_generated: "AI generated", pending: "Needs checking", reconciled: "Checked", completed: "Completed", queued: "Waiting", processing: "Reading file", needs_review: "Needs checking", ready: "Ready", imported: "Added", importing: "Adding", failed: "Failed", duplicate: "Already saved", review: "Needs checking",
   syncing: "Updating", access_denied: "No access", access_removed: "Access removed", not_connected: "Not connected", connected: "Connected", reconnect_required: "Connect again", running: "Sending", succeeded: "Saved", uncertain: "Check result"
 };

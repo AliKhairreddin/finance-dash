@@ -36,16 +36,23 @@ export function StatementRevolut({ companyId, revision }: { companyId: string; r
   const sort = useStatementSort("revolutAccounts", ["name", "owner", "balance", "currency", "syncedAt"] as const, "name", "asc");
   useEffect(() => {
     const abort = new AbortController();
-    setData(null);
     setError("");
     void statementRequest<State>(`/revolut?companyId=${companyId}`, { signal: abort.signal })
       .then(setData).catch(e => { if (!abort.signal.aborted) setError(e.message); });
     return () => abort.abort();
   }, [companyId, revision]);
 
+  const imported = data?.importedThrough;
+  const delayed = imported && (Date.parse(imported) < Date.now() - 30 * 60_000 ||
+    data.accounts.some(account => !account.syncedAt || Date.parse(account.syncedAt) < Date.now() - 30 * 60_000));
+  const feedStatus = error || data?.error ? "Sync failed" : data?.historyPending ? "History pending"
+    : !data?.accounts.length ? "" : !imported ? "Import pending" : delayed ? "Out of date"
+    : `Imported through ${new Date(imported).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
+
   return <details className="statement-panel">
     <summary style={{ padding: "12px 18px", cursor: "pointer" }}>
-      {revolutLabel(companyId === "lovemedo" ? "lmd" : "dn")} · {balanceSummary(data)}
+      {revolutLabel(companyId === "lovemedo" ? "lmd" : "dn")} · {error && !data ? "Unavailable" : balanceSummary(data)}
+      {feedStatus && <span className={delayed || !imported || data?.historyPending || error || data?.error ? "statement-warning" : "statement-muted"}> · {feedStatus}</span>}
       <InfoPopover label="Revolut synchronization">
         Company ownership comes from Revolut bank details. Only completed payments are imported. {data?.mode === "direct"
           ? `LMD uses its own read-only connection. Recent activity refreshes every 15 minutes. Full history is reconciled monthly. ${data.coverageFrom ? `Saved coverage runs from ${data.coverageFrom} through ${data.coverageThrough ? new Date(data.coverageThrough).toLocaleString() : "pending"}.` : "Initial history synchronization is pending."}`

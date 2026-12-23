@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { statementCompanies, statementAmountMinor, statementAmountDecimal, validateStatementInput, matchStatementCompany, parseStatementCsv, statementIdentity, type StatementTransactionInput, type StatementCard } from "./statements";
+import { compareStatementTransactions, statementCompanies, statementAmountMinor, statementAmountDecimal, validateStatementInput, matchStatementCompany, parseStatementCsv, statementIdentity, type StatementTransactionInput, type StatementCard } from "./statements";
 import * as backend from "../convex/statements";
 
 const input = (overrides: Partial<StatementTransactionInput> = {}): StatementTransactionInput => ({ companyId: "artec", date: "2026-10-01", description: "Office supplies", source: "Test bank", account: "Account one", amount: "12.34", currency: "EUR", direction: "out", ...overrides });
@@ -14,6 +14,22 @@ test("statement companies and exact money keep currencies and precision separate
   assert.throws(() => statementAmountMinor("1e3", "EUR"), /exact amount/);
   assert.throws(() => validateStatementInput(input({ date: "2026-02-30" })), /date/);
   assert.throws(() => validateStatementInput(input({ amount: "0" })), /greater than zero/);
+});
+test("statement sorting handles completion details and file counts in both directions, with stable ties", () => {
+  const a = {
+    ...validateStatementInput(input()), _id: "a", status: "completed" as const, origin: "manual" as const,
+    completedBy: "Ali", completedAt: "2026-10-02T11:15:00Z", completionReason: "generated_document",
+    documentIds: ["a", "b"], documentState: "available" as const,
+  };
+  const b = {
+    ...a, _id: "b", completedBy: "Beth", completedAt: "2026-10-03T11:15:00Z", completionReason: "manual_review: Confirmed",
+    documentIds: Array(10).fill("id"), documentState: "requested" as const, amountMinor: "13000", currency: "KWD",
+  };
+  for (const key of ["completedAt", "completedBy", "completionReason", "documentState", "files", "amountMinor"] as const) {
+    assert.ok(compareStatementTransactions(a, b, key, "asc") < 0, key);
+    assert.ok(compareStatementTransactions(a, b, key, "desc") > 0, key);
+  }
+  for (const order of ["asc", "desc"] as const) assert.ok(compareStatementTransactions(a, b, "date", order) < 0);
 });
 test("card company evidence is scoped, conflicting and never a reconciliation", () => {
   const cards: StatementCard[] = [{ _id: "one", companyId: "artec", lastFour: "0440", label: "Artec", active: true }, { _id: "two", companyId: "amg-holding", lastFour: "0440", label: "Other", active: true }];

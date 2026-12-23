@@ -16,10 +16,13 @@ test("invoice drafts reject invalid dates, duplicate selections, negative money 
 });
 test("generation requires explicit tax/date choices and preserves the selected tax treatment", () => {
   const options = { taxTreatment: "vat", taxRate: "21", taxNote: "", datePolicy: "transaction" };
-  for (const input of [undefined, {}, { ...options, datePolicy: "" }, { ...options, taxTreatment: "" }, { ...options, taxRate: "101" }, { ...options, taxTreatment: "no_vat" }]) assert.throws(() => validateInvoiceGenerationOptions(input));
+  for (const input of [undefined, {}, { ...options, datePolicy: "" }, { ...options, taxTreatment: "" }, { ...options, taxRate: "101" }]) assert.throws(() => validateInvoiceGenerationOptions(input));
+  const noVat = { taxTreatment: "no_vat", taxRate: "0", datePolicy: "transaction" };
+  assert.deepEqual(validateInvoiceGenerationOptions({ taxTreatment: "no_vat", datePolicy: "transaction" }), noVat);
+  assert.deepEqual(validateInvoiceGenerationOptions({ ...noVat, taxRate: "21", taxNote: "Old reason" }), noVat);
   const reverse = validateInvoiceGenerationOptions({ ...options, taxTreatment: "reverse_charge" });
   assert.equal(reverse.taxRate, "0");
-  assert.match(reverse.taxNote, /reverse charged/);
+  assert.match(reverse.taxNote ?? "", /reverse charged/);
   assert.throws(() => validateInvoiceDraft({ ...draft, generationOptions: reverse }), /Line tax/);
   const checked = validateInvoiceDraft({ ...draft, generationOptions: reverse, lines: [{ ...draft.lines[0], taxPercent: "0" }] });
   assert.deepEqual(checked.generationOptions, reverse);

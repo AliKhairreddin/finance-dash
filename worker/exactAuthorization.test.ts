@@ -3,10 +3,10 @@ import test from "node:test";
 import { convexTest } from "convex-test";
 import { v } from "convex/values";
 import schema from "../convex/schema";
-import { api } from "../convex/_generated/api";
+import { api, internal } from "../convex/_generated/api";
 import { internalAction } from "../convex/_generated/server";
 import { statementCompanies } from "../shared/statements";
-import { exactDecrypt } from "../shared/exactHttp";
+import { exactDecrypt, exactEncrypt } from "../shared/exactHttp";
 
 process.env.CONVEX_SERVICE_TOKEN = "test-service";
 process.env.EXACT_CLIENT_ID = "test-client";
@@ -96,5 +96,42 @@ for (const failure of [
     assert.match(JSON.stringify(logs), /token_exchange/);
     assert.equal(JSON.stringify({ logs, status }).includes("private-"), false);
     assert.equal(await t.run(async ctx => Boolean((await ctx.db.query("exactConnections").first())?.encryptedTokens)), false);
+  } finally { globalThis.fetch = original; console.error = originalError; }
+});
+
+for (const status of [429, 400]) test(`Exact refresh HTTP ${status} preserves credentials and enforces the appropriate hold`, async context => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const t = convexTest(schema, { ...modules, "../convex/exactSync.ts": () => import("../convex/exactSync") });
+  const encryptedTokens = await exactEncrypt(JSON.stringify({
+    access_token: "expired", refresh_token: "private-token", expires_in: 600
+  }), process.env.EXACT_ENCRYPTION_KEY!);
+  const id = await t.run(ctx => ctx.db.insert("exactConnections", {
+    key: "primary", state: "connected", encryptedTokens, expiresAt: 1, leaseUntil: 0, nextAllowedAt: 0
+  }));
+  const original = globalThis.fetch, originalError = console.error;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    return Response.json({ message: "private-provider-data" }, { status, headers: { "Retry-After": "7200" } });
+  };
+  console.error = () => undefined;
+  try {
+    const start = Date.now();
+    await t.action(internal.exactSync.pump, {});
+    await t.action(internal.exactSync.pump, {});
+    assert.equal(calls, 1);
+    await t.run(async ctx => {
+      const connection = await ctx.db.get(id);
+      assert.equal(connection?.encryptedTokens, encryptedTokens);
+      assert.doesNotMatch(connection?.error ?? "", /private/);
+      assert.equal(connection?.state, status === 429 ? "connected" : "reconnect_required");
+      const jobs = await ctx.db.system.query("_scheduled_functions").take(2);
+      if (status === 429) {
+        assert.ok(connection!.nextAllowedAt >= start + 7_200_000);
+        assert.equal(jobs.length, 1);
+        assert.ok(jobs[0].scheduledTime >= start + 7_200_000);
+        await ctx.scheduler.cancel(jobs[0]._id);
+      } else assert.equal(jobs.length, 0);
+    });
   } finally { globalThis.fetch = original; console.error = originalError; }
 });
