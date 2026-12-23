@@ -270,6 +270,24 @@ after company moves or extended inactivity. A global lease serializes API calls,
 rotating refresh tokens are encrypted and saved before reuse, and rate-limit
 headers control retries. Ambiguous financial writes are marked uncertain and
 never automatically repeated. Completed snapshots survive failed/partial updates.
+
+The five-minute cron resumes due work. An idle run leaves the connection
+available for downloads. A resource rejecting the access token defers renewal
+until expiry. A second rejection within an hour pauses the connection for review.
+Renewal respects provider cooldowns and backs off for 1, 5, 15 and 60 minutes,
+then checks at six-hour intervals within the [30-day grant lifetime](https://support.exactonline.com/community/s/article/All-All-DNO-Content-oauth-eol-oauth-devstep4?language=en_GB).
+The worker records the renewal start before contacting Exact and clears it when
+the new encrypted pair is stored. A missing response, invalid grant, interrupted
+exchange or unconfirmed save stops automatic renewal. Only the timestamp,
+failure category and HTTP status are retained for diagnosis.
+
+An operator can run the internal `exact:resumeRefresh` mutation with the saved
+`expectedExpiry` for an unclassified stop. It requires the current unexpired
+grant, an expired access token, a verified owner, no recorded rejection or
+interrupted renewal, and no queued or running writes. The worker renews once
+under the shared lease and rechecks authorized companies before reading records.
+If Exact rejects the grant, use Reconnect Exact with the original owner.
+
 The Exact view is capped at 2,000 source rows including detail rows and tombstones;
 partial coverage is shown and CSV export is disabled for incomplete/failed data.
 File transfers are limited to 3 MB. Original statement data is not replaced by

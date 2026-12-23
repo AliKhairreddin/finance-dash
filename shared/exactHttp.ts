@@ -2,7 +2,14 @@ import { readBoundedResponseJson } from "./boundedHttp";
 import { exactOrigin } from "./exact";
 
 export class ExactHttpError extends Error {
-  constructor(message: string, public status: number, public delay = 60_000) { super(message); }
+  constructor(message: string, public status: number, public delay = 60_000, public oauthError?: string) { super(message); }
+}
+// Keep only allowlisted OAuth codes. The description and body can contain secrets.
+async function oauthErrorCode(response: Response) {
+  try {
+    const { error } = await readBoundedResponseJson<{ error?: unknown }>(response, "Exact", 8192);
+    if (error === "invalid_grant" || error === "invalid_client" || error === "temporarily_unavailable" || error === "server_error") return error;
+  } catch { /* Empty and non-JSON errors are classified by HTTP status. */ }
 }
 export function exactRateDelay(headers: Headers, now = Date.now()): number {
   const retry = headers.get("Retry-After");
@@ -24,9 +31,11 @@ export async function exactHttp(url: string, accessToken: string | null, init: R
   const delay = exactRateDelay(response.headers);
   if (!response.ok) {
     // Provider response bodies can contain credentials and accounting data. Never log or expose them.
-    await response.body?.cancel();
+    const oauth = parsed.pathname === "/api/oauth2/token";
+    const code = oauth ? await oauthErrorCode(response) : undefined;
+    if (!oauth) await response.body?.cancel();
     const message = response.status === 401 ? "Exact authorization expired; reconnect Exact" : response.status === 403 ? "Exact denied access to this company or operation" : response.status === 429 ? "Exact rate limit reached; synchronization will resume after its reset" : response.status >= 500 ? "Exact is temporarily unavailable" : `Exact rejected the request (${response.status}). Check the selected company, fields and permissions.`;
-    throw new ExactHttpError(message, response.status, response.status === 429 ? Math.max(60_000, delay) : delay);
+    throw new ExactHttpError(message, response.status, response.status === 429 ? Math.max(60_000, delay) : delay, code);
   }
   return { value: response.status === 204 ? null : await readBoundedResponseJson<unknown>(response, "Exact", 4 * 1024 * 1024 + 65536), delay };
 }

@@ -27,21 +27,81 @@ async function exchange(params: Record<string, string>) {
   if (!clientId || !clientSecret) throw new Error("Exact app credentials have not been configured");
   return tokens((await exactHttp(`${exactOrigin}/api/oauth2/token`, null, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, ...params }) })).value);
 }
-async function accessToken(ctx: ActionCtx, c: Doc<"exactConnections">, token: string): Promise<string> {
-  if (!c.encryptedTokens) throw new Error("Connect Exact first");
-  let saved = tokens(JSON.parse(await exactDecrypt(c.encryptedTokens, encryptionKey())));
-  if (!c.expiresAt || c.expiresAt <= Date.now() + 30_000) {
-    try {
-      saved = await exchange({ grant_type: "refresh_token", refresh_token: saved.refresh_token });
-      await ctx.runMutation(internal.exact.saveConnection, { token, encryptedTokens: await exactEncrypt(JSON.stringify(saved), encryptionKey()), expiresAt: Date.now() + saved.expires_in * 1000 });
-    } catch (error) {
-      // A rate-limited exchange was refused. Preserve its cooldown in the existing lease.
-      // An unknown outcome may have rotated the refresh token and must not be replayed.
-      if (error instanceof ExactHttpError && error.status === 429) throw error;
-      throw new ExactHttpError("Exact credentials could not be refreshed safely; reconnect Exact", 401);
-    }
+type RefreshIssue = NonNullable<Doc<"exactConnections">["lastRefreshIssue"]>;
+type RefreshStage = "load" | "exchange" | "store";
+
+function classifyRefreshFailure(error: unknown, stage: RefreshStage): RefreshIssue["reason"] {
+  if (stage === "load") return "configuration";
+  if (stage === "store") return "storage";
+  if (error instanceof ExactHttpError) {
+    if (error.status === 429) return "rate_limit";
+    if (error.status >= 500 || error.oauthError === "temporarily_unavailable" || error.oauthError === "server_error") return "unavailable";
+    if (error.oauthError === "invalid_client") return "configuration";
+    if (error.oauthError === "invalid_grant") return "invalid_grant";
+    return "rejected";
   }
-  return saved.access_token;
+  const code = error instanceof Error ? (error.cause as { code?: string } | undefined)?.code : undefined;
+  if (["EAI_AGAIN", "ENOTFOUND", "ECONNREFUSED", "UND_ERR_CONNECT_TIMEOUT"].includes(code ?? "")) return "unavailable";
+  if (error instanceof Error && /^Exact (returned invalid authorization credentials|API returned|API response exceeded)/.test(error.message)) return "invalid_response";
+  return "uncertain";
+}
+
+const refreshMessages: Record<RefreshIssue["reason"], string> = {
+  rate_limit: "Exact limited renewal requests. Sync will resume automatically after the cooldown.",
+  unavailable: "Exact renewal is temporarily unavailable. Statements will retry automatically.",
+  configuration: "Check the Exact app credentials and encryption settings. Renewal will retry automatically.",
+  invalid_grant: "Exact no longer accepts the saved authorization.",
+  rejected: "Exact rejected the renewal request.",
+  uncertain: "The connection ended before Exact confirmed the renewal.",
+  invalid_response: "Exact returned an incomplete renewal response.",
+  storage: "Statements could not confirm storage of the renewed authorization.",
+  interrupted: "Exact renewal was interrupted before it was confirmed."
+};
+
+class RenewalFailure extends Error {
+  constructor(readonly issue: RefreshIssue, readonly delay: number, readonly reconnect: boolean) {
+    super(refreshMessages[issue.reason]);
+  }
+  async release(ctx: ActionCtx, token: string) {
+    console.error("exact_refresh_failed", this.issue);
+    await ctx.runMutation(internal.exact.release, {
+      token, delay: this.delay, refreshIssue: this.issue, reconnect: this.reconnect, error: this.message
+    });
+  }
+}
+
+async function accessToken(ctx: ActionCtx, c: Doc<"exactConnections">, token: string): Promise<string> {
+  let stage: RefreshStage = "load";
+  try {
+    const key = encryptionKey();
+    if (!c.encryptedTokens || !process.env.EXACT_CLIENT_ID || !process.env.EXACT_CLIENT_SECRET) throw new Error("Exact is not configured");
+    const saved = tokens(JSON.parse(await exactDecrypt(c.encryptedTokens, key)));
+    if (c.expiresAt && c.expiresAt > Date.now() + 30_000) return saved.access_token;
+
+    // Persist intent first. A worker that disappears after sending the request
+    // must not leave a rotating grant available to a second worker.
+    await ctx.runMutation(internal.exact.beginRefresh, { token });
+    stage = "exchange";
+    const fresh = await exchange({ grant_type: "refresh_token", refresh_token: saved.refresh_token });
+    stage = "store";
+    const update = { token, encryptedTokens: await exactEncrypt(JSON.stringify(fresh), key), expiresAt: Date.now() + fresh.expires_in * 1000 };
+    try {
+      await ctx.runMutation(internal.exact.saveConnection, update);
+    } catch {
+      // Only the idempotent local save may be repeated after a successful rotation.
+      await ctx.runMutation(internal.exact.saveConnection, update);
+    }
+    return fresh.access_token;
+  } catch (error) {
+    const reason = classifyRefreshFailure(error, stage);
+    const issue: RefreshIssue = { at: Date.now(), reason, ...(error instanceof ExactHttpError ? { httpStatus: error.status } : {}) };
+    const backoff = [1, 5, 15, 60, 360][Math.min(c.refreshFailures ?? 0, 4)] * 60_000;
+    const transient = ["rate_limit", "unavailable", "configuration"].includes(reason);
+    const delay = Math.max(error instanceof ExactHttpError ? error.delay : 0, reason === "configuration" ? 6 * 3600_000 : backoff);
+    const remaining = (c.lastRefreshAt ?? ((c.expiresAt ?? 0) - 600_000)) + 30 * 86400_000 - Date.now();
+    const retry = transient && delay < remaining;
+    throw new RenewalFailure(issue, retry ? delay : 60_000, !retry);
+  }
 }
 export const finishAuthorization = action({ args: { serviceToken: v.string(), actor: v.string(), hash: v.string(), code: v.string() }, returns: v.null(), handler: async (ctx, args) => {
   await ctx.runMutation(internal.exact.consumeOAuthState, { serviceToken: args.serviceToken, actor: args.actor, hash: args.hash });
@@ -74,7 +134,10 @@ export const finishAuthorization = action({ args: { serviceToken: v.string(), ac
       : stage === "user_verification"
         ? "Exact approved the connection, but its user and company could not be verified. Start Connect Exact again."
         : "Exact approved the connection, but Statements could not save it. Contact the dashboard administrator before trying again.";
-    await ctx.runMutation(internal.exact.release, { token, delay: Math.max(60_000, error instanceof ExactHttpError ? error.delay : 0), reconnect: true, error: message });
+    const previous = JSON.parse(claimed) as Doc<"exactConnections">;
+    const refused = stage === "token_exchange" && httpStatus !== null && httpStatus >= 400 && httpStatus < 500;
+    await ctx.runMutation(internal.exact.release, { token, delay: Math.max(60_000, error instanceof ExactHttpError ? error.delay : 0),
+      reconnect: !(previous.state === "connected" && refused), error: message });
     throw new Error(message);
   }
   return null;
@@ -86,7 +149,12 @@ export const pump = internalAction({ args: {}, returns: v.null(), handler: async
   try {
     const c: Doc<"exactConnections"> = JSON.parse(claimed);
     work = JSON.parse(await ctx.runQuery(internal.exact.work, {})) as Work;
-    if (work.type === "none") { await ctx.runMutation(internal.exact.release, { token, delay: 5 * 60_000 }); return null; }
+    if (work.type === "none") {
+      if (c.refreshFailures || (c.accessRejectedAt ?? 0) > (c.lastRefreshAt ?? 0)) await accessToken(ctx, c, token);
+      // The five-minute cron wakes idle syncs. Leave the lease free for downloads and explicit requests.
+      await ctx.runMutation(internal.exact.release, { token, delay: 0, idle: true });
+      return null;
+    }
     const bearer = await accessToken(ctx, c, token);
     if (work.type === "discover") {
       const co = work.connection;
@@ -139,15 +207,21 @@ export const pump = internalAction({ args: {}, returns: v.null(), handler: async
     }
     await ctx.runMutation(internal.exact.release, { token, delay });
   } catch (error) {
+    if (error instanceof RenewalFailure) {
+      // No dataset request or financial write has been sent yet.
+      await error.release(ctx, token);
+      return null;
+    }
     const http = error instanceof ExactHttpError ? error : null;
     const validationErrors = ["Exact response is incomplete", "Exact returned an invalid page", "Invalid Exact page cursor", "Exact returned an invalid or imprecise timestamp", "Exact record has no reliable identifier", "Exact field exceeds supported size", "Exact returned a repeating page cursor", "Exact returned an unsafe continuation URL", "Exact API returned invalid JSON", "Exact API returned an empty response"];
     const validation = error instanceof Error && (validationErrors.includes(error.message) || /^Exact API response exceeded \d+ bytes$/.test(error.message)) ? error.message : null;
     console.error("exact_sync_failed", { work: work.type, kind: work.type === "dataset" ? work.dataset.kind : null, httpStatus: http?.status ?? null, validation });
-    const message = http?.message ?? "Exact synchronization could not be completed. Saved records have been preserved.";
+    const message = http?.status === 401 ? "Exact rejected access to this request." :
+      http?.message ?? "Exact synchronization could not be completed. Saved records have been preserved.";
     delay = Math.max(http?.delay ?? 60_000, 60_000);
     if (work.type === "dataset") await ctx.runMutation(internal.exact.datasetFailed, { token, id: work.dataset._id, message, delay, denied: http?.status === 403 });
     if (work.type === "operation") await ctx.runMutation(internal.exact.operationState, { token, id: work.operation._id, state: startedWrite && (!http || http.status >= 500 || http.status === 408) ? "uncertain" : "failed", message: startedWrite && !http ? "Exact may have saved this change. Check the synchronized records before creating another request." : message });
-    await ctx.runMutation(internal.exact.release, { token, delay, error: message, reconnect: http?.status === 401 });
+    await ctx.runMutation(internal.exact.release, { token, delay, error: message, accessRejected: http?.status === 401 });
   }
   return null;
 } });
@@ -162,5 +236,15 @@ export const download = action({ args: { serviceToken: v.string(), actor: v.stri
     if (!row?.Attachment || typeof row.Attachment !== "string" || row.Attachment.length > 4 * 1024 * 1024 || !/^[A-Za-z0-9+/]*={0,2}$/.test(row.Attachment)) throw new Error("Exact returned an invalid or oversized attachment");
     await ctx.runMutation(internal.exact.release, { token, delay: response.delay });
     return { fileName, base64: row.Attachment };
-  } catch (error) { await ctx.runMutation(internal.exact.release, { token, delay: error instanceof ExactHttpError ? error.delay : 60_000, reconnect: error instanceof ExactHttpError && error.status === 401 }); throw new Error(error instanceof ExactHttpError ? error.message : "The Exact attachment could not be downloaded"); }
+  } catch (error) {
+    if (error instanceof RenewalFailure) {
+      await error.release(ctx, token);
+      throw new Error(error.message);
+    }
+    const accessRejected = error instanceof ExactHttpError && error.status === 401;
+    const message = accessRejected ? "Exact rejected the file request. Check the connection before trying again."
+      : error instanceof ExactHttpError ? error.message : "The Exact attachment could not be downloaded";
+    await ctx.runMutation(internal.exact.release, { token, delay: error instanceof ExactHttpError ? error.delay : 60_000, accessRejected, error: message });
+    throw new Error(message);
+  }
 } });

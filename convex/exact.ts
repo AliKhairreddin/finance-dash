@@ -4,7 +4,7 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { query, mutation, internalQuery, internalMutation, type QueryCtx, type MutationCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
-import { exactData, exactKind, exactCompanyFields, exactDatasetFields, exactRecordFields } from "./exactSchema";
+import { exactData, exactKind, exactCompanyFields, exactDatasetFields, exactRecordFields, exactRefreshIssue } from "./exactSchema";
 import { statementActor, statementCompany } from "./statementSchema";
 import { exactKinds, exactResources, exactDeleteKinds, exactWritePayload, exactGuid, type ExactWriteKind, type ExactKind } from "../shared/exact";
 import { normalizeStatementActor, statementCompanies } from "../shared/statements";
@@ -161,29 +161,80 @@ export const fileAccess = internalQuery({ args: { ...auth, division: v.number(),
   return String(row.data.FileName ?? "attachment");
 } });
 
+// Operator-initiated recovery of an unclassified stop. Never override a known
+// rejection or allow a stale request to change a newer grant.
+export const resumeRefresh = internalMutation({ args: { expectedExpiry: v.number() }, returns: v.null(), handler: async (ctx, args) => {
+  const c = await connection(ctx), now = Date.now();
+  if (!c || c.state !== "reconnect_required" || c.expiresAt !== args.expectedExpiry || !c.userId || !c.encryptedTokens ||
+      c.lastRefreshIssue || c.refreshStartedAt || c.accessRejectedAt || c.leaseUntil > now || c.nextAllowedAt > now || !configured() ||
+      now < c.expiresAt + 600_000 || now >= c.expiresAt - 600_000 + 30 * 86400_000) {
+    throw new ConvexError("This Exact connection cannot be resumed with the saved authorization");
+  }
+  for (const state of ["queued", "running"] as const) {
+    if (await ctx.db.query("exactOperations").withIndex("by_state", q => q.eq("state", state)).first()) {
+      throw new ConvexError("Review pending Exact changes before resuming synchronization");
+    }
+  }
+  await ctx.db.patch(c._id, { state: "refresh_pending", error: undefined,
+    discoveryPage: undefined, discoveryRun: undefined, discoveryFinalizing: undefined });
+  await ctx.scheduler.runAfter(0, internal.exactSync.pump, {});
+  return null;
+} });
 export const claim = internalMutation({ args: { token: v.string(), connecting: v.optional(v.boolean()) }, returns: v.union(v.null(), v.string()), handler: async (ctx, args) => {
   let c = await connection(ctx); const now = Date.now();
   if (!c && args.connecting) { const id = await ctx.db.insert("exactConnections", { key: "primary", state: "not_connected", leaseUntil: 0, nextAllowedAt: 0 }); c = await ctx.db.get(id); }
-  if (!c || c.leaseUntil > now || c.nextAllowedAt > now || (!args.connecting && c.state !== "connected")) return null;
+  if (!c || c.leaseUntil > now || c.nextAllowedAt > now || (!args.connecting && !["connected", "refresh_pending"].includes(c.state))) return null;
+  if (c.refreshStartedAt && !args.connecting) {
+    await ctx.db.patch(c._id, { state: "reconnect_required", lastRefreshIssue: { at: now, reason: "interrupted" },
+      error: "Exact renewal was interrupted before the new credentials were confirmed.", leaseToken: undefined, leaseUntil: 0 });
+    return null;
+  }
   const abandoned = await ctx.db.query("exactOperations").withIndex("by_state", q => q.eq("state", "running")).take(10);
   for (const op of abandoned) await ctx.db.patch(op._id, { state: "uncertain", message: "The result could not be confirmed. Check Exact before submitting this change again.", updatedAt: now });
   await ctx.db.patch(c._id, { leaseToken: args.token, leaseUntil: now + 90_000 });
   return JSON.stringify(c);
 } });
+export const beginRefresh = internalMutation({ args: { token: v.string() }, returns: v.null(), handler: async (ctx, args) => {
+  const c = await lease(ctx, args.token);
+  if (c.refreshStartedAt) throw new ConvexError("Exact renewal is already in progress");
+  await ctx.db.patch(c._id, { refreshStartedAt: Date.now() });
+  return null;
+} });
 export const saveConnection = internalMutation({ args: { token: v.string(), encryptedTokens: v.string(), expiresAt: v.number(), userId: v.optional(v.string()), user: v.optional(v.string()), currentDivision: v.optional(v.number()) }, returns: v.null(), handler: async (ctx, args) => {
   const c = await lease(ctx, args.token);
   if (args.userId && c.userId && args.userId !== c.userId) throw new ConvexError("Reconnect the same Exact user; changing owners requires a separate data review");
-  await ctx.db.patch(c._id, { encryptedTokens: args.encryptedTokens, expiresAt: args.expiresAt, state: "connected", error: undefined, ...(args.userId ? { userId: args.userId, user: args.user, currentDivision: args.currentDivision, lastDiscoveryAt: undefined, discoveryRun: undefined, discoveryPage: undefined, discoveryFinalizing: undefined } : {}) }); return null;
+  await ctx.db.patch(c._id, { encryptedTokens: args.encryptedTokens, expiresAt: args.expiresAt, state: "connected", error: undefined,
+    refreshStartedAt: undefined, refreshFailures: undefined, lastRefreshAt: Date.now(),
+    ...(c.state === "refresh_pending" ? { lastDiscoveryAt: undefined } : {}),
+    ...(args.userId ? { userId: args.userId, user: args.user, currentDivision: args.currentDivision, lastDiscoveryAt: undefined,
+      discoveryRun: undefined, discoveryPage: undefined, discoveryFinalizing: undefined, lastRefreshIssue: undefined, accessRejectedAt: undefined } : {}) });
+  return null;
 } });
-export const release = internalMutation({ args: { token: v.string(), delay: v.number(), error: v.optional(v.string()), reconnect: v.optional(v.boolean()) }, returns: v.null(), handler: async (ctx, args) => {
+export const release = internalMutation({ args: {
+  token: v.string(), delay: v.number(), error: v.optional(v.string()), reconnect: v.optional(v.boolean()),
+  refreshIssue: v.optional(exactRefreshIssue), accessRejected: v.optional(v.boolean()), idle: v.optional(v.boolean())
+}, returns: v.null(), handler: async (ctx, args) => {
   const c = await connection(ctx); if (!c || c.leaseToken !== args.token) return null;
-  await ctx.db.patch(c._id, { leaseUntil: 0, leaseToken: undefined, nextAllowedAt: Date.now() + args.delay, error: args.error, ...(args.reconnect ? { state: "reconnect_required" } : {}) });
-  if (!args.reconnect) await ctx.scheduler.runAfter(Math.max(1300, args.delay), internal.exactSync.pump, {}); return null;
+  const now = Date.now();
+  // A resource 401 can be an expired access token. Wait until Exact allows
+  // renewal. A second rejection after rotation must not create a refresh loop.
+  const repeated = args.accessRejected && c.accessRejectedAt && c.accessRejectedAt > now - 3600_000;
+  const reconnect = args.reconnect || repeated;
+  const delay = args.accessRejected && !reconnect ? Math.max(args.delay, (c.expiresAt ?? now) - now + 1000) : args.delay;
+  await ctx.db.patch(c._id, {
+    leaseUntil: 0, leaseToken: undefined, nextAllowedAt: now + delay,
+    error: args.accessRejected && !reconnect ? "Exact rejected the access token. Automatic renewal is scheduled." : args.error,
+    ...(args.accessRejected ? { accessRejectedAt: now } : {}),
+    ...(args.refreshIssue ? { lastRefreshIssue: args.refreshIssue, refreshFailures: (c.refreshFailures ?? 0) + 1, refreshStartedAt: undefined } : {}),
+    ...(reconnect ? { state: "reconnect_required" } : {})
+  });
+  if (!reconnect && !args.idle) await ctx.scheduler.runAfter(Math.max(1300, delay), internal.exactSync.pump, {});
+  return null;
 } });
 export const work = internalQuery({ args: {}, returns: v.string(), handler: async ctx => {
   const c = await connection(ctx); if (!c) return JSON.stringify({ type: "none" });
   if (c.discoveryFinalizing || c.resyncRun) return JSON.stringify({ type: "none" });
-  if (!c.lastDiscoveryAt || c.lastDiscoveryAt < Date.now() - 24 * 3600_000) return JSON.stringify({ type: "discover", connection: c });
+  if (c.state === "refresh_pending" || !c.lastDiscoveryAt || c.lastDiscoveryAt < Date.now() - 24 * 3600_000) return JSON.stringify({ type: "discover", connection: c });
   const op = await ctx.db.query("exactOperations").withIndex("by_state", q => q.eq("state", "queued")).first();
   if (op) return JSON.stringify({ type: "operation", operation: op });
   const ds = await ctx.db.query("exactDatasets").withIndex("by_nextRunAt", q => q.lte("nextRunAt", Date.now())).first();
