@@ -17,6 +17,7 @@ import { createPortal } from "react-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FlexCognitiveCard } from "./FlexCognitiveCard";
+import { CognitiveOpenBalances } from "./CognitiveOpenBalances";
 import { CalendarDatePicker } from "@/components/ui/calendar-period-picker";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -40,14 +41,14 @@ import {
 } from "../../../shared/mediaFunding";
 import { financeOperatingDate, shiftFinanceOperatingDate } from "../../../shared/operatingDate";
 
-type ProviderSortKey = "assignments" | "balance" | "fee" | "funded" | "opening" | "provider" | "creditLineSpend";
+type ProviderSortKey = "assignments" | "balance" | "fee" | "funded" | "opening" | "provider" | "creditLineSpend" | "cognitive";
 type ActivitySortKey = "date" | "fee" | "net" | "note" | "payment" | "type";
 type AssignmentSortKey = "from" | "scope" | "target" | "to";
 type FundingActivity =
   | { kind: "bank"; item: MediaFundingBankFunding }
   | { kind: "adjustment"; item: MediaFundingEntry };
 
-const providerSortKeys: readonly ProviderSortKey[] = ["assignments", "balance", "fee", "funded", "opening", "provider", "creditLineSpend"];
+const providerSortKeys: readonly ProviderSortKey[] = ["assignments", "balance", "fee", "funded", "opening", "provider", "creditLineSpend", "cognitive"];
 const activitySortKeys: readonly ActivitySortKey[] = ["date", "fee", "net", "note", "payment", "type"];
 const assignmentSortKeys: readonly AssignmentSortKey[] = ["from", "scope", "target", "to"];
 
@@ -75,7 +76,8 @@ function providerAccent(providerId: string): number {
   return hash % 6;
 }
 
-function providerSortValue(provider: MediaFundingProvider, key: ProviderSortKey): number | string | undefined {
+function providerSortValue(provider: MediaFundingProvider, key: ProviderSortKey, reported: Map<string, number>): number | string | undefined {
+  if (key === "cognitive") return reported.get(provider.id);
   if (key === "assignments") return provider.assignmentCount;
   if (key === "balance") return provider.estimatedBalance ?? undefined;
   if (key === "fee") return provider.balanceVerified ? provider.defaultFeePercent : undefined;
@@ -180,10 +182,20 @@ export function MediaFundingView({
     return () => controller.abort();
   }, []);
 
+  const [balanceSearch, setBalanceSearch] = useState("");
+  const [balanceProvider, setBalanceProvider] = useState("");
+  const report = !restricted ? data?.cognitive : undefined;
+  const reported = useMemo(() => {
+    const amounts = new Map<string, number>();
+    for (const row of report?.rows ?? []) {
+      if (row.providerId) amounts.set(row.providerId, (amounts.get(row.providerId) ?? 0) + row.balance);
+    }
+    return amounts;
+  }, [report]);
   const providers = useMemo(() => [...(data?.providers ?? [])].sort((left, right) =>
-    compareTableValues(providerSortValue(left, sortKey), providerSortValue(right, sortKey), sortDirection)
+    compareTableValues(providerSortValue(left, sortKey, reported), providerSortValue(right, sortKey, reported), sortDirection)
     || left.name.localeCompare(right.name)
-  ), [data?.providers, sortDirection, sortKey]);
+  ), [data?.providers, sortDirection, sortKey, reported]);
   const selectedProvider = data?.providers.find((provider) => provider.id === selectedProviderId) ?? null;
   const selectedActivities = useMemo(() => {
     const bank = (data?.bankFunding ?? [])
@@ -270,6 +282,12 @@ export function MediaFundingView({
 
       {showCognitiveFunds && <FlexCognitiveCard apiBase={apiBase} readOnly={readOnlyPreview} />}
 
+      {report && data && <CognitiveOpenBalances report={report} providers={data.providers}
+        providerId={balanceProvider} search={balanceSearch} setSearch={value => {
+          setBalanceProvider("");
+          setBalanceSearch(value);
+        }} />}
+
       <div className="media-spend-summary" aria-label="Provider balance summary">
         <article className="media-spend-summary-card total"><span className="media-spend-summary-icon"><WalletCards size={17} /></span><div><span>Estimated balance</span><strong>{data ? money(data.summary.estimatedBalance, data.currency) : "—"}</strong></div></article>
         <article className="media-spend-summary-card"><span className="media-spend-summary-icon"><BanknoteArrowUp size={17} /></span><div><span>Net bank funding</span><strong>{data ? money(data.providers.every(provider => provider.balanceVerified) ? data.summary.netFunding : null, data.currency) : "—"}</strong></div></article>
@@ -294,6 +312,8 @@ export function MediaFundingView({
             <table className="data-table dense media-funding-table">
               <thead><tr>
                 <SortableTableHead activeSortKey={sortKey} direction={sortDirection} onSort={requestSort} sortKey="provider">Provider</SortableTableHead>
+                {report && <SortableTableHead activeSortKey={sortKey} className="amount" direction={sortDirection} onSort={requestSort} sortKey="cognitive"
+                  description="Reported open balance across linked Cognitive tabs. Select an amount to check account dates and notes.">Cognitive</SortableTableHead>}
                 <SortableTableHead activeSortKey={sortKey} className="amount" direction={sortDirection} onSort={requestSort} sortKey="fee">Fee</SortableTableHead>
                 <SortableTableHead activeSortKey={sortKey} className="amount" direction={sortDirection} onSort={requestSort} sortKey="opening">Opening</SortableTableHead>
                 <SortableTableHead activeSortKey={sortKey} className="amount" direction={sortDirection} onSort={requestSort} sortKey="funded">Net funded</SortableTableHead>
@@ -304,6 +324,14 @@ export function MediaFundingView({
               <tbody>{providers.map((provider) => (
                 <tr className={selectedProviderId === provider.id ? "selected" : ""} key={provider.id}>
                   <td><button className="bank-group-drilldown" onClick={() => setSelectedProviderId(provider.id)} type="button"><span><FundingProviderBadge provider={provider} /><small>{provider.bankFundingCount.toLocaleString()} bank payments{provider.balanceVerified ? ` · opening ${dateLabel(provider.openingBalanceDate)}` : " · balance unconfirmed"}</small></span></button></td>
+                  {report && <td className="amount">{reported.has(provider.id) ? <button type="button" className="text-button"
+                    aria-label={`Open balances for ${provider.name}, ${money(reported.get(provider.id)!)}`}
+                    onClick={() => {
+                      setBalanceProvider(provider.id);
+                      setBalanceSearch(provider.name);
+                      document.querySelector<HTMLElement>("#cognitive-balances .table-wrap")?.focus();
+                      document.getElementById("cognitive-balances")?.scrollIntoView({ block: "center" });
+                    }}>{money(reported.get(provider.id)!)}</button> : "—"}</td>}
                   <td className="amount">{provider.balanceVerified ? `${provider.defaultFeePercent.toLocaleString(undefined, { maximumFractionDigits: 4 })}%` : "Unconfirmed"}</td>
                   <td className="amount">{money(provider.balanceVerified ? provider.openingBalance : null, provider.currency)}</td>
                   <td className="amount">{money(provider.balanceVerified ? provider.netFunding : null, provider.currency)}</td>

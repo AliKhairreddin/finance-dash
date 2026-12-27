@@ -1121,10 +1121,10 @@ function mediaFundingStorageError(error: unknown): never {
   throw new ApiError(503, "Media funding storage is temporarily unavailable", { cause: error });
 }
 
-async function readMediaFunding(env: Env): Promise<MediaFundingApiResponse> {
+async function readMediaFunding(env: Env, includeOpenBalances = false): Promise<MediaFundingApiResponse> {
   try {
     return await getConvexClient(env).query(api.mediaFunding.listOverview, {
-      serviceToken: getConvexServiceToken(env)
+      serviceToken: getConvexServiceToken(env), includeOpenBalances
     }) as MediaFundingApiResponse;
   } catch (error) {
     return mediaFundingStorageError(error);
@@ -7503,7 +7503,7 @@ async function handleApi(
       return json(await getConvexClient(env).query(api.mediaFunding.listSupplierCompanies, { serviceToken: getConvexServiceToken(env) }));
     }
     if (url.pathname === "/api/media-funding" && request.method === "GET") {
-      return json(await readMediaFunding(env));
+      return json(await readMediaFunding(env, session.role === "administrator"));
     }
 
     if (url.pathname === "/api/media-funding/providers" && request.method === "POST") {

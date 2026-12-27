@@ -362,6 +362,14 @@ QuinStreet month-to-date reports are stored separately in `quinstreetMonthlyRepo
 
 Hetarth's existing media-spend role can create supplier/provider setups, edit commissions/opening balances, and manage account assignments in **Provider balances**. Its supplier directory exposes names and IDs only; other finance pages and bank-ledger editing remain restricted. Commissions are deducted from gross funding: a $100,000 payment at 2% adds $98,000 of spendable credit. Changing the rate recalculates included funding after the opening balance date. New live cash-flow snapshots include the saved provider balance after assigned credit-line spend; saved historical snapshots keep their recorded values. Pending reconciliation or unconverted funding must not be saved as a zero balance.
 
+### Cognitive open balances
+
+Finance administrators see **Open balances · Cognitive** in **Provider funds**. Each row links to one account tab. The Cognitive column groups only explicitly linked accounts. Dates are specific to each account. Bank entries, provider openings and cash-flow estimates remain independent of these reported USD amounts.
+
+This is a manual snapshot. To refresh it, read the individual provider tabs from one workbook revision, excluding Central and Crypto payment. Check each payment, fee and spend total against its rows and use the open balance as reported, including settlements. Keep card spend separate. Record missing funding or conflicting labels for review and leave uncertain provider IDs unset.
+
+Keep the reviewed JSON plan outside source control. Supply `report` in the shape of `cognitiveReport` in `convex/mediaFundingSourceSchema.ts`, the provider tab IDs from workbook metadata as `sourceTabIds`, and the prior source timestamp as `expectedModifiedAt` (null on first import). Use the Drive modification timestamp in UTC for `report.modifiedAt`. Check with `npx tsx scripts/import-provider-open-balances.ts <plan>`, then append `--apply` to save and verify. Convex keeps prior revisions and rejects incomplete replacements.
+
 ### Statement accounting connections
 
 Exact appears under Transactions for the selected company. Authorized Exact legal names are matched to AMG, AR-TEC and LoveMeDo, with an explicit administrator mapping for other names. Its existing saved-data sync and confirmed draft/document writes remain in use.

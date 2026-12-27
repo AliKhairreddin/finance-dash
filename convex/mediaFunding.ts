@@ -1,5 +1,5 @@
 import { invalidateMediaActions } from "./notificationStore";
-import { mediaFundingSourceReference } from "./mediaFundingSourceSchema";
+import { cognitiveReport, mediaFundingSourceReference } from "./mediaFundingSourceSchema";
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -492,9 +492,62 @@ export const listSpendAssignments = query({
   }
 });
 
+// Finance imports a reviewed workbook in one transaction. Keep prior snapshots for
+// corrections, independent of supplier opening dates, bank funding and live spend.
+export const importOpenBalances = mutation({
+  args: {
+    serviceToken: v.string(), report: cognitiveReport, sourceTabIds: v.array(v.number()),
+    expectedModifiedAt: v.union(v.null(), v.string())
+  },
+  returns: v.boolean(),
+  handler: async (ctx, args) => {
+    requireServiceToken(args.serviceToken);
+    const { report, sourceTabIds } = args;
+    const previous = (await ctx.db.query("mediaFundingOpenBalances").order("desc").first())?.report;
+    if (previous && JSON.stringify(previous) === JSON.stringify(report)) return false;
+    const modified = Date.parse(report.modifiedAt);
+    if (!/^[\w-]{20,128}$/.test(report.spreadsheetId) || !Number.isFinite(modified)
+      || new Date(modified).toISOString() !== report.modifiedAt || modified > Date.now() + 60000
+      || (previous?.modifiedAt ?? null) !== args.expectedModifiedAt
+      || (previous && (previous.spreadsheetId !== report.spreadsheetId || previous.modifiedAt >= report.modifiedAt))) {
+      throw fundingError("MEDIA_FUNDING_CONFLICT", "Check the workbook and the latest imported revision");
+    }
+    const ids = new Set(report.rows.map(row => row.sheetId));
+    if (!ids.size || ids.size > maximumProviders || ids.size !== report.rows.length
+      || new Set(sourceTabIds).size !== ids.size || sourceTabIds.length !== ids.size
+      || sourceTabIds.some(id => !ids.has(id)) || previous?.rows.some(row => !ids.has(row.sheetId))) {
+      throw fundingError("INVALID_MEDIA_FUNDING", "Missing or duplicate provider tabs");
+    }
+    for (const row of report.rows) {
+      if (!Number.isSafeInteger(row.sheetId) || row.sheetId < 0 || !cleanLabel(row.account)
+        || (row.providerId && !(await ctx.db.get(row.providerId)))) {
+        throw fundingError("INVALID_MEDIA_FUNDING", "Check the account and supplier mapping");
+      }
+      cleanNote(row.note);
+      for (const date of [row.spendThrough, row.lastPayment]) {
+        if (date !== undefined) requireIsoDate(date, "Source date");
+      }
+      for (const amount of [row.topUps, row.commission, row.paid, row.spend, row.cardSpend,
+        row.spendCommission, row.settlement, row.balance]) {
+        if (amount !== undefined) requireOpeningBalance(amount, "Workbook amount");
+      }
+      // With fees on both sides the workbook compares gross payments with gross spend.
+      const funding = row.spendCommission === undefined ? row.topUps : row.paid;
+      const expected = funding - row.spend - (row.spendCommission ?? 0) - (row.settlement ?? 0);
+      if (Math.abs(expected - row.balance) > 0.005001
+        || (!row.note && Math.abs(row.topUps + row.commission - row.paid) > 0.011)) {
+        throw fundingError("INVALID_MEDIA_FUNDING", "Review the workbook totals for " + row.account);
+      }
+    }
+    await ctx.db.insert("mediaFundingOpenBalances", { report });
+    return true;
+  }
+});
+
 export const listOverview = query({
-  args: { serviceToken: v.string() },
+  args: { serviceToken: v.string(), includeOpenBalances: v.optional(v.boolean()) },
   returns: v.object({
+    cognitive: v.optional(cognitiveReport),
     version: v.literal(1),
     currency: v.string(),
     coveredThrough: v.optional(v.string()),
@@ -654,7 +707,10 @@ export const listOverview = query({
         updatedAt: provider.updatedAt
       };
     }));
+    const cognitive = args.includeOpenBalances
+      ? (await ctx.db.query("mediaFundingOpenBalances").order("desc").first())?.report : undefined;
     return {
+      ...(cognitive ? { cognitive } : {}),
       version: 1 as const,
       currency: mediaFundingCurrency,
       ...(sync?.coveredThrough ? { coveredThrough: sync.coveredThrough } : {}),

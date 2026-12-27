@@ -12,7 +12,7 @@ import {
 import { activityTables } from "./dashboardActivitySchema";
 import { flexTables } from "./flexSchema";
 import { receivablesTables } from "./receivablesSchema";
-import { mediaFundingSourceReference } from "./mediaFundingSourceSchema";
+import { cognitiveReport, mediaFundingSourceReference } from "./mediaFundingSourceSchema";
 import { intelligenceTables } from "./statementIntelligenceSchema";
 import { topUpFields, topUpRecord } from "./topUpSchema";
 import { replacementFields } from "./meritReplacementSchema";
@@ -500,6 +500,7 @@ export default defineSchema({
     consecutiveFailures: v.optional(v.number()),
     updatedAt: v.string()
   }).index("by_key", ["key"]),
+  mediaFundingOpenBalances: defineTable({ report: cognitiveReport }),
   mediaFundingProviders: defineTable({
     balanceVerifiedAt: v.optional(v.string()),
     sourceReference: v.optional(mediaFundingSourceReference),
