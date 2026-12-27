@@ -416,6 +416,14 @@ app.get("/api/media-funding", async (_request, response, next) => {
   }
 });
 
+app.get("/api/media-funding/open-balances", async (_request, response, next) => {
+  try {
+    response.json(await localConvexClient().query(api.mediaFunding.openBalances, { serviceToken: localConvexServiceToken() }));
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.get("/api/media-funding/companies", async (_request, response, next) => {
   try { response.json(await localConvexClient().query(api.mediaFunding.listSupplierCompanies, { serviceToken: localConvexServiceToken() })); } catch (error) { next(error); }
 });

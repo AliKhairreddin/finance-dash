@@ -6,7 +6,7 @@ import { InfoPopover } from "@/components/ui/finance-visuals";
 import { compareTableValues, SortableTableHead, type TableSortDirection } from "@/components/ui/sortable-table-head";
 import { useUrlState } from "@/lib/url-state";
 import type { CognitiveReport } from "../../../convex/mediaFundingSourceSchema";
-import type { MediaFundingProvider } from "../../../shared/mediaFunding";
+import type { MediaFundingApiResponse, MediaFundingProvider } from "../../../shared/mediaFunding";
 
 const columns = {
   account: "Account", balance: "Open balance", spendThrough: "Spend through", topUps: "Top-ups",
@@ -29,14 +29,21 @@ function describe(row: CognitiveReport["rows"][number], linked: boolean) {
   return flags.join(" · ");
 }
 
-export function CognitiveOpenBalances({ report, providers, providerId, search, setSearch }: {
+export function CognitiveOpenBalances({ report, providers, providerId, search, setSearch, sync, refreshFailed }: {
   report: CognitiveReport;
+  sync: MediaFundingApiResponse["cognitiveSync"];
+  refreshFailed: boolean;
   providers: MediaFundingProvider[];
   providerId: string;
   search: string;
   setSearch: (value: string) => void;
 }) {
   const [sort, setSort] = useUrlState<Key>("openBalanceSort", "account", { allowedValues: keys });
+  const checked = sync?.checkedAt ? new Date(sync.checkedAt) : null;
+  const lastCheck = checked ? "Checked " + checked.toLocaleString("en-US", {
+    month: "short", day: "numeric", hour: "numeric", minute: "2-digit"
+  }) : "First check pending";
+  const stale = checked && Date.now() - checked.getTime() > 35 * 60_000;
   const [direction, setDirection] = useUrlState<TableSortDirection>("openBalanceOrder", "asc", { allowedValues: ["asc", "desc"] });
   const extra = keys.slice(keys.indexOf("lastPayment"));
   const [showAll, setShowAll] = useState(() => extra.includes(sort));
@@ -60,17 +67,23 @@ export function CognitiveOpenBalances({ report, providers, providerId, search, s
         <strong>Open balances · Cognitive</strong>
         <span>{rows.length} of {report.rows.length}</span>
         <InfoPopover label="Cognitive open balances">
-          <p>Workbook updated {dates.format(new Date(report.modifiedAt))}. Open an account to check its USD balance. Card spend is separate.</p>
+          <p>Google Sheets is checked every 15 minutes. {lastCheck}. Open an account to check its USD balance. Card spend is separate.</p>
           <p>Dates vary by account. These figures are independent of verified openings and live cash flow.</p>
         </InfoPopover>
       </div>
-      <span className="cognitive-date">Sheet updated {dates.format(new Date(report.modifiedAt))}</span>
+      <span className="cognitive-date">{lastCheck}</span>
       <ToolbarSearchField ariaLabel="Search Cognitive balances" placeholder="Search balances" value={search} onChange={setSearch} />
       <Button className="secondary-button" type="button" aria-expanded={showAll} onClick={() => {
         if (showAll && extra.includes(sort)) requestSort("account");
         setShowAll(!showAll);
       }}>{showAll ? "Less detail" : "More detail"}</Button>
     </div>
+    {(refreshFailed || sync?.failed || stale) && <div className="income-callout warning" role="status">
+      {refreshFailed ? "Couldn’t reload saved balances." : sync?.failed ? "Sheet refresh failed." : "Sheet check overdue."} Showing previous balances. {lastCheck}.
+    </div>}
+    {!!sync?.extraTabs && <div className="income-callout warning" role="status">
+      Additional tabs awaiting review ({sync.extraTabs})
+    </div>}
     <div className="table-wrap" tabIndex={0} role="region" aria-label="Cognitive account details">
       <table className="data-table dense" aria-label="Reported provider open balances">
         <thead><tr>{visible.map(key => <SortableTableHead<Key> key={key} sortKey={key} activeSortKey={sort}

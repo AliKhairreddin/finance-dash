@@ -16,6 +16,7 @@ import type * as analytics from "../analytics.js";
 import type * as bankLease from "../bankLease.js";
 import type * as bankSync from "../bankSync.js";
 import type * as banking from "../banking.js";
+import type * as cognitiveSync from "../cognitiveSync.js";
 import type * as collectionDates from "../collectionDates.js";
 import type * as collectionMailbox from "../collectionMailbox.js";
 import type * as collections from "../collections.js";
@@ -112,6 +113,7 @@ declare const fullApi: ApiFromModules<{
   bankLease: typeof bankLease;
   bankSync: typeof bankSync;
   banking: typeof banking;
+  cognitiveSync: typeof cognitiveSync;
   collectionDates: typeof collectionDates;
   collectionMailbox: typeof collectionMailbox;
   collections: typeof collections;

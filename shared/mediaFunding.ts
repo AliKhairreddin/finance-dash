@@ -115,6 +115,7 @@ export interface MediaFundingSummary {
 
 export interface MediaFundingApiResponse {
   cognitive?: import("../convex/mediaFundingSourceSchema").CognitiveReport;
+  cognitiveSync?: { checkedAt?: string; failed: boolean; extraTabs: number };
   version: 1;
   currency: string;
   coveredThrough?: string;

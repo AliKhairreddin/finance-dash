@@ -185,6 +185,40 @@ export function MediaFundingView({
   const [balanceSearch, setBalanceSearch] = useState("");
   const [balanceProvider, setBalanceProvider] = useState("");
   const report = !restricted ? data?.cognitive : undefined;
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const hasReport = !!report;
+  useEffect(() => {
+    if (!hasReport) return;
+    // Poll only the saved report. An open tab must never trigger a Google export.
+    const controller = new AbortController();
+    let pending = false;
+    let lastRequest = Date.now();
+    async function refresh() {
+      if (document.hidden || pending || Date.now() - lastRequest < 30_000) return;
+      pending = true;
+      lastRequest = Date.now();
+      try {
+        const response = await fetch(`${apiBase}/media-funding/open-balances`, { signal: controller.signal, cache: "no-store" });
+        if (!response.ok) throw new Error();
+        const { cognitive, cognitiveSync } = await response.json() as Pick<MediaFundingApiResponse, "cognitive" | "cognitiveSync">;
+        if (!cognitive?.rows.length || !cognitiveSync) throw new Error();
+        if (!controller.signal.aborted) {
+          setData(old => old && (!old.cognitive || old.cognitive.modifiedAt <= cognitive.modifiedAt)
+            ? { ...old, cognitive, cognitiveSync } : old);
+          setRefreshFailed(false);
+        }
+      } catch {
+        if (!controller.signal.aborted) setRefreshFailed(true);
+      } finally { pending = false; }
+    }
+    const interval = window.setInterval(refresh, 60_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      controller.abort();
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [apiBase, hasReport]);
   const reported = useMemo(() => {
     const amounts = new Map<string, number>();
     for (const row of report?.rows ?? []) {
@@ -282,7 +316,7 @@ export function MediaFundingView({
 
       {showCognitiveFunds && <FlexCognitiveCard apiBase={apiBase} readOnly={readOnlyPreview} />}
 
-      {report && data && <CognitiveOpenBalances report={report} providers={data.providers}
+      {report && data && <CognitiveOpenBalances report={report} providers={data.providers} sync={data.cognitiveSync} refreshFailed={refreshFailed}
         providerId={balanceProvider} search={balanceSearch} setSearch={value => {
           setBalanceProvider("");
           setBalanceSearch(value);

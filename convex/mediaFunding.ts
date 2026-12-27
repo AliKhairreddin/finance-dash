@@ -1,9 +1,10 @@
 import { invalidateMediaActions } from "./notificationStore";
-import { cognitiveReport, mediaFundingSourceReference } from "./mediaFundingSourceSchema";
-import { ConvexError, v } from "convex/values";
+import { requireSyncLease } from "./integrationSync";
+import { type CognitiveReport, cognitiveReport, mediaFundingSourceReference } from "./mediaFundingSourceSchema";
+import { convexToJson, ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
 import {
   calculateMediaFundingBalance,
   emptyMediaFundingBillingSpend,
@@ -502,52 +503,142 @@ export const importOpenBalances = mutation({
   returns: v.boolean(),
   handler: async (ctx, args) => {
     requireServiceToken(args.serviceToken);
-    const { report, sourceTabIds } = args;
-    const previous = (await ctx.db.query("mediaFundingOpenBalances").order("desc").first())?.report;
-    if (previous && JSON.stringify(previous) === JSON.stringify(report)) return false;
-    const modified = Date.parse(report.modifiedAt);
-    if (!/^[\w-]{20,128}$/.test(report.spreadsheetId) || !Number.isFinite(modified)
-      || new Date(modified).toISOString() !== report.modifiedAt || modified > Date.now() + 60000
-      || (previous?.modifiedAt ?? null) !== args.expectedModifiedAt
-      || (previous && (previous.spreadsheetId !== report.spreadsheetId || previous.modifiedAt >= report.modifiedAt))) {
-      throw fundingError("MEDIA_FUNDING_CONFLICT", "Check the workbook and the latest imported revision");
+    return storeOpenBalances(ctx, args.report, args.sourceTabIds, args.expectedModifiedAt);
+  }
+});
+
+function sameSource(a: CognitiveReport, b: CognitiveReport) {
+  return JSON.stringify(convexToJson(a)) === JSON.stringify(convexToJson(b));
+}
+
+async function storeOpenBalances(ctx: MutationCtx, report: CognitiveReport, sourceTabIds: number[], expectedModifiedAt: string | null) {
+  const previous = (await ctx.db.query("mediaFundingOpenBalances").order("desc").first())?.report;
+  if (previous && sameSource(previous, report)) return false;
+  const modified = Date.parse(report.modifiedAt);
+  if (!/^[\w-]{20,128}$/.test(report.spreadsheetId) || !Number.isFinite(modified)
+    || new Date(modified).toISOString() !== report.modifiedAt || modified > Date.now() + 60000
+    || (previous?.modifiedAt ?? null) !== expectedModifiedAt
+    || (previous && (previous.spreadsheetId !== report.spreadsheetId || previous.modifiedAt >= report.modifiedAt))) {
+    throw fundingError("MEDIA_FUNDING_CONFLICT", "Check the workbook and the latest imported revision");
+  }
+  const ids = new Set(report.rows.map(row => row.sheetId));
+  if (!ids.size || ids.size > maximumProviders || ids.size !== report.rows.length
+    || new Set(sourceTabIds).size !== ids.size || sourceTabIds.length !== ids.size
+    || sourceTabIds.some(id => !ids.has(id)) || previous?.rows.some(row => !ids.has(row.sheetId))) {
+    throw fundingError("INVALID_MEDIA_FUNDING", "Missing or duplicate provider tabs");
+  }
+  for (const row of report.rows) {
+    if (!Number.isSafeInteger(row.sheetId) || row.sheetId < 0 || !cleanLabel(row.account)
+      || (row.providerId && !(await ctx.db.get(row.providerId)))) {
+      throw fundingError("INVALID_MEDIA_FUNDING", "Check the account and supplier mapping");
     }
-    const ids = new Set(report.rows.map(row => row.sheetId));
-    if (!ids.size || ids.size > maximumProviders || ids.size !== report.rows.length
-      || new Set(sourceTabIds).size !== ids.size || sourceTabIds.length !== ids.size
-      || sourceTabIds.some(id => !ids.has(id)) || previous?.rows.some(row => !ids.has(row.sheetId))) {
-      throw fundingError("INVALID_MEDIA_FUNDING", "Missing or duplicate provider tabs");
+    cleanNote(row.note);
+    for (const date of [row.spendThrough, row.lastPayment]) {
+      if (date !== undefined) requireIsoDate(date, "Source date");
     }
-    for (const row of report.rows) {
-      if (!Number.isSafeInteger(row.sheetId) || row.sheetId < 0 || !cleanLabel(row.account)
-        || (row.providerId && !(await ctx.db.get(row.providerId)))) {
-        throw fundingError("INVALID_MEDIA_FUNDING", "Check the account and supplier mapping");
-      }
-      cleanNote(row.note);
-      for (const date of [row.spendThrough, row.lastPayment]) {
-        if (date !== undefined) requireIsoDate(date, "Source date");
-      }
-      for (const amount of [row.topUps, row.commission, row.paid, row.spend, row.cardSpend,
-        row.spendCommission, row.settlement, row.balance]) {
-        if (amount !== undefined) requireOpeningBalance(amount, "Workbook amount");
-      }
-      // With fees on both sides the workbook compares gross payments with gross spend.
-      const funding = row.spendCommission === undefined ? row.topUps : row.paid;
-      const expected = funding - row.spend - (row.spendCommission ?? 0) - (row.settlement ?? 0);
-      if (Math.abs(expected - row.balance) > 0.005001
-        || (!row.note && Math.abs(row.topUps + row.commission - row.paid) > 0.011)) {
-        throw fundingError("INVALID_MEDIA_FUNDING", "Review the workbook totals for " + row.account);
-      }
+    for (const amount of [row.topUps, row.commission, row.paid, row.spend, row.cardSpend,
+      row.spendCommission, row.settlement, row.balance]) {
+      if (amount !== undefined) requireOpeningBalance(amount, "Workbook amount");
     }
-    await ctx.db.insert("mediaFundingOpenBalances", { report });
-    return true;
+    // With fees on both sides the workbook compares gross payments with gross spend.
+    const funding = row.spendCommission === undefined ? row.topUps : row.paid;
+    const expected = funding - row.spend - (row.spendCommission ?? 0) - (row.settlement ?? 0);
+    if (Math.abs(expected - row.balance) > 0.005001
+      || (!row.note && Math.abs(row.topUps + row.commission - row.paid) > 0.011)) {
+      throw fundingError("INVALID_MEDIA_FUNDING", "Review the workbook totals for " + row.account);
+    }
+  }
+  await ctx.db.insert("mediaFundingOpenBalances", { report });
+  return true;
+}
+
+const syncKey = "cognitive-open-balances";
+const minute = 60_000;
+const latestReport = async (ctx: QueryCtx) => (await ctx.db.query("mediaFundingOpenBalances").order("desc").first())?.report;
+const syncJob = (ctx: QueryCtx) => ctx.db.query("integrationSyncJobs").withIndex("by_key", q => q.eq("key", syncKey)).unique();
+
+export const claimOpenBalanceSync = internalMutation({
+  args: { leaseId: v.string() },
+  returns: v.union(v.null(), v.object({
+    report: cognitiveReport, etag: v.optional(v.string()), lastModified: v.optional(v.string())
+  })),
+  handler: async (ctx, { leaseId }) => {
+    const job = await syncJob(ctx);
+    const now = Date.now();
+    if (job && Math.max(job.nextAllowedAt, job.leaseExpiresAt) > now) return null;
+    const report = await latestReport(ctx);
+    if (!report) return null;
+    const update = { key: syncKey, leaseId, leaseExpiresAt: now + 4 * minute,
+      nextAllowedAt: now + 14 * minute, lastAttemptAt: new Date(now).toISOString() };
+    if (job) await ctx.db.patch(job._id, update);
+    else await ctx.db.insert("integrationSyncJobs", update);
+    const validators = job?.cognitive?.version === report.modifiedAt ? job.cognitive : undefined;
+    return { report, etag: validators?.etag, lastModified: validators?.lastModified };
+  }
+});
+
+export const finishOpenBalanceSync = internalMutation({
+  args: {
+    leaseId: v.string(), expectedVersion: v.string(),
+    result: v.union(
+      v.object({ kind: v.literal("failed"), retryAt: v.number() }),
+      v.object({ kind: v.literal("unchanged") }),
+      v.object({ kind: v.literal("downloaded"), rows: cognitiveReport.fields.rows, extraTabs: v.number(),
+        etag: v.optional(v.string()), lastModified: v.optional(v.string()) })
+    )
+  },
+  returns: v.boolean(),
+  handler: async (ctx, { leaseId, expectedVersion, result }) => {
+    const job = await requireSyncLease(ctx, syncKey, leaseId);
+    const previous = await latestReport(ctx);
+    if (result.kind === "failed" || !previous || previous.modifiedAt !== expectedVersion) {
+      await ctx.db.patch(job._id, { leaseExpiresAt: 0, error: "Refresh failed",
+        nextAllowedAt: Math.max(job.nextAllowedAt, result.kind === "failed" ? result.retryAt : 0) });
+      return false;
+    }
+    const now = new Date().toISOString();
+    let cognitive = job.cognitive;
+    let changed = false;
+    if (result.kind === "downloaded") {
+      // An automatic check can update figures but never assign or relabel an account.
+      if (previous.rows.length !== result.rows.length || result.rows.some((r, i) => {
+        const old = previous.rows[i];
+        return r.sheetId !== old.sheetId || r.account !== old.account || r.providerId !== old.providerId;
+      })) throw fundingError("MEDIA_FUNDING_CONFLICT", "Account mapping changed");
+      const next = { ...previous, rows: result.rows };
+      if (!sameSource(previous, next)) {
+        next.modifiedAt = now;
+        changed = await storeOpenBalances(ctx, next, previous.rows.map(row => row.sheetId), expectedVersion);
+      }
+      cognitive = { version: next.modifiedAt, extraTabs: result.extraTabs, etag: result.etag, lastModified: result.lastModified };
+    } else if (cognitive?.version !== expectedVersion || !(cognitive.etag || cognitive.lastModified)) {
+      throw fundingError("MEDIA_FUNDING_CONFLICT", "Missing workbook validator");
+    }
+    await ctx.db.patch(job._id, { leaseExpiresAt: 0, lastSuccessAt: now, error: undefined, cognitive });
+    return changed;
+  }
+});
+
+const openBalanceFields = {
+  cognitive: v.optional(cognitiveReport),
+  cognitiveSync: v.optional(v.object({ checkedAt: v.optional(v.string()), failed: v.boolean(), extraTabs: v.number() }))
+};
+async function openBalanceData(ctx: QueryCtx) {
+  const [cognitive, job] = await Promise.all([latestReport(ctx), syncJob(ctx)]);
+  return { cognitive, cognitiveSync: { checkedAt: job?.lastSuccessAt, failed: !!job?.error, extraTabs: job?.cognitive?.extraTabs ?? 0 } };
+}
+export const openBalances = query({
+  args: { serviceToken: v.string() }, returns: v.object(openBalanceFields),
+  handler: async (ctx, args) => {
+    requireServiceToken(args.serviceToken);
+    return openBalanceData(ctx);
   }
 });
 
 export const listOverview = query({
   args: { serviceToken: v.string(), includeOpenBalances: v.optional(v.boolean()) },
   returns: v.object({
-    cognitive: v.optional(cognitiveReport),
+    ...openBalanceFields,
     version: v.literal(1),
     currency: v.string(),
     coveredThrough: v.optional(v.string()),
@@ -707,10 +798,8 @@ export const listOverview = query({
         updatedAt: provider.updatedAt
       };
     }));
-    const cognitive = args.includeOpenBalances
-      ? (await ctx.db.query("mediaFundingOpenBalances").order("desc").first())?.report : undefined;
     return {
-      ...(cognitive ? { cognitive } : {}),
+      ...(args.includeOpenBalances ? await openBalanceData(ctx) : {}),
       version: 1 as const,
       currency: mediaFundingCurrency,
       ...(sync?.coveredThrough ? { coveredThrough: sync.coveredThrough } : {}),

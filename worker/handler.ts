@@ -7499,6 +7499,10 @@ async function handleApi(
     }
 
     if (url.pathname === "/api/media-funding/flex-cognitive") return await handleCognitiveFunds(request, env, session);
+    if (url.pathname === "/api/media-funding/open-balances" && request.method === "GET") {
+      if (session.role !== "administrator") throw new ApiError(403, "Finance access required");
+      return json(await getConvexClient(env).query(api.mediaFunding.openBalances, { serviceToken: getConvexServiceToken(env) }));
+    }
     if (url.pathname === "/api/media-funding/companies" && request.method === "GET") {
       return json(await getConvexClient(env).query(api.mediaFunding.listSupplierCompanies, { serviceToken: getConvexServiceToken(env) }));
     }

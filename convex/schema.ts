@@ -90,7 +90,10 @@ export default defineSchema({
   }).index("by_transaction_id", ["transactionId"]),
   integrationSyncJobs: defineTable({
     key: v.string(), leaseId: v.string(), leaseExpiresAt: v.number(), nextAllowedAt: v.number(),
-    lastAttemptAt: v.string(), lastSuccessAt: v.optional(v.string()), error: v.optional(v.string())
+    lastAttemptAt: v.string(), lastSuccessAt: v.optional(v.string()), error: v.optional(v.string()),
+    cognitive: v.optional(v.object({
+      version: v.string(), extraTabs: v.number(), etag: v.optional(v.string()), lastModified: v.optional(v.string())
+    }))
   }).index("by_key", ["key"]),
   meritHistoryReports: defineTable({
     key: v.string(), fromDate: v.string(), toDate: v.string(), recordsJson: v.string(), fetchedAt: v.string()
