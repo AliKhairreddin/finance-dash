@@ -6,7 +6,7 @@ export type Dispatch = (request: Request) => Promise<Response>;
 export async function configureSlash(dispatch: Dispatch, token: string) {
   for (const method of ["POST", "GET"]) {
     const response = await dispatch(new Request("https://finance.thatcanadian.dev/api/internal/slash/card-alerts", {
-      method, headers: { Authorization: `Bearer ${token}` }, redirect: "error", signal: AbortSignal.timeout(60_000)
+      method, headers: { Authorization: `Bearer ${token}` }, redirect: "manual", signal: AbortSignal.timeout(60_000)
     }));
     if (!response.ok) throw new Error(`Slash webhook ${method} failed (HTTP ${response.status})`);
     const value = await response.json() as { status: string; url: string; enabledEvents: string[] } | null;
@@ -19,7 +19,7 @@ export async function configureSlash(dispatch: Dispatch, token: string) {
 
 export async function configureTopUps(dispatch: Dispatch, token: string) {
   const response = await dispatch(new Request("https://finance.thatcanadian.dev/api/internal/top-ups/setup", {
-    method: "POST", headers: { Authorization: `Bearer ${token}` }, redirect: "error", signal: AbortSignal.timeout(60_000)
+    method: "POST", headers: { Authorization: `Bearer ${token}` }, redirect: "manual", signal: AbortSignal.timeout(60_000)
   }));
   if (!response.ok) throw new Error(`Top-up configuration check returned HTTP ${response.status}`);
   return await response.json() as { ready: boolean; botUsername: string; groupId: string; message?: string };
@@ -35,7 +35,7 @@ export async function verifySignIn(dispatch: Dispatch, host: string) {
 export async function configureStatements(dispatch: Dispatch, token: string) {
   const hostname = "statements.thatcanadian.dev";
   const response = await dispatch(new Request(`https://${hostname}/api/internal/statements/setup`, {
-    method: "POST", headers: { Authorization: `Bearer ${token}` }, redirect: "error", signal: AbortSignal.timeout(60_000)
+    method: "POST", headers: { Authorization: `Bearer ${token}` }, redirect: "manual", signal: AbortSignal.timeout(60_000)
   }));
   if (!response.ok) throw new Error(`Statement setup returned HTTP ${response.status}`);
   const result = await response.json() as { companies: { id: string; name: string }[]; users: string[]; model: string; zdr: boolean };

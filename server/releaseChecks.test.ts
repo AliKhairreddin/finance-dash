@@ -31,6 +31,7 @@ test("only the tagged production Worker can claim a check once, and old results 
   const requests: string[] = [];
   const dispatch = async (request: Request) => {
     const { hostname, pathname } = new URL(request.url);
+    assert.equal(request.redirect, "manual", "Workers only support manual or follow. Never forward credentials.");
     requests.push(`${request.method} ${hostname}${pathname}`);
     if (pathname.startsWith("/api/internal/")) assert.equal(request.headers.get("Authorization"), "Bearer test-service");
     else assert.equal(request.headers.get("Authorization"), null);
