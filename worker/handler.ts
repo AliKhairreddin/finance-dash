@@ -165,7 +165,7 @@ import {
 } from "../shared/categories";
 import { decodeMeritInvoicePdf, invoicePdfFileName } from "../shared/invoiceFiles";
 import { financeOperatingDate } from "../shared/operatingDate";
-import { quinStreetReportingBaseUrl, summarizeQuinStreetReport } from "../shared/quinstreet";
+import { fetchQuinStreetRevenue } from "../shared/quinstreetRevenue";
 import {
   maximumCashFlowLineIdLength,
   maximumCashFlowLineNameLength,
@@ -2166,81 +2166,10 @@ async function fetchTuneRevenue(
   };
 }
 
-async function fetchQuinStreetRevenue(
-  env: Env,
-  partner: Extract<RevenuePartner, { source: "quinstreet" }>,
-  period: RevenuePeriod
-): Promise<RevenueRun> {
-  const clientId = envString(env, partner.clientIdEnv);
-  const clientSecret = envString(env, partner.clientSecretEnv);
-  const reportKey = envString(env, partner.reportKeyEnv);
-  const missing = [partner.clientIdEnv, partner.clientSecretEnv, partner.reportKeyEnv].filter(
-    (name) => !envString(env, name)
-  );
-  if (!clientId || !clientSecret || !reportKey) throw new Error(`Missing ${missing.join(", ")}`);
-
-  const apiBaseUrl = (envString(env, partner.apiBaseUrlEnv) || quinStreetReportingBaseUrl).replace(/\/+$/, "");
-  const tokenResponse = await fetchJson<unknown>(
-    `${apiBaseUrl}/oauth/generatetoken?grant_type=client_credentials`,
-    {
-      method: "POST",
-      signal: AbortSignal.timeout(10_000),
-      headers: {
-        Accept: "application/json",
-        Authorization: `Basic ${btoa(`${clientId}:${clientSecret}`)}`
-      }
-    }
-  );
-  const accessToken = isRecord(tokenResponse) && typeof tokenResponse.access_token === "string"
-    ? tokenResponse.access_token.trim()
-    : "";
-  if (!accessToken) throw new Error("QuinStreet QMP did not return an access token");
-
-  const params = new URLSearchParams({ startDate: period.periodStart, endDate: period.periodEnd });
-  const reportResponse = await fetchJson<unknown>(
-    `${apiBaseUrl}/api/pub/download/${encodeURIComponent(reportKey)}?${params.toString()}`,
-    {
-      signal: AbortSignal.timeout(10_000),
-      headers: {
-        Accept: "application/json",
-        Authorization: `Bearer ${accessToken}`
-      }
-    }
-  );
-  const summary = summarizeQuinStreetReport(reportResponse, partner.revenueField, {
-    categoryField: partner.categoryField,
-    categoryValue: partner.categoryValue
-  });
-
-  return {
-    id: `revenue-${partner.id}-${period.periodStart}-${period.periodEnd}`,
-    partnerId: partner.id,
-    partnerName: partner.name,
-    providerId: partner.providerId,
-    ...(partner.teamId ? { teamId: partner.teamId } : {}),
-    revenueCategory: partner.revenueCategory,
-    source: "quinstreet",
-    periodStart: period.periodStart,
-    periodEnd: period.periodEnd,
-    timezone: period.timezone,
-    revenue: summary.revenue,
-    currency: partner.currency,
-    clicks: summary.clicks,
-    leads: summary.leads,
-    payableLeads: summary.payableLeads,
-    clickRevenue: summary.clickRevenue,
-    leadRevenue: summary.leadRevenue,
-    earningsPerClick: summary.earningsPerClick,
-    earningsPerLead: summary.earningsPerLead,
-    status: "pulled",
-    createdAt: new Date().toISOString()
-  };
-}
-
-function fetchRevenuePartnerRevenue(env: Env, partner: RevenuePartner, period: RevenuePeriod): Promise<RevenueRun> {
+function fetchRevenuePartnerRevenue(env: Env, partner: RevenuePartner, period: RevenuePeriod, partners: RevenuePartner[]): Promise<RevenueRun> {
   return partner.source === "tune"
     ? fetchTuneRevenue(env, partner, period)
-    : fetchQuinStreetRevenue(env, partner, period);
+    : fetchQuinStreetRevenue(getConvexClient(env), getConvexServiceToken(env), name => envString(env, name), partner, period, partners);
 }
 
 function envString(env: Env, name?: string): string | undefined {
@@ -6276,7 +6205,7 @@ async function syncRevenue(env: Env, payload: SyncRevenuePayload = {}): Promise<
 
     try {
       const run: RevenueRun = {
-        ...(await fetchRevenuePartnerRevenue(env, partner, period)),
+        ...(await fetchRevenuePartnerRevenue(env, partner, period, initialState.revenuePartners)),
         ...(partner.teamId
           ? { teamName: initialState.teams.find((team) => team.id === partner.teamId)?.name ?? partner.teamId }
           : {})
@@ -6333,7 +6262,7 @@ async function draftRevenueRun(env: Env, payload: DraftRevenueRunPayload): Promi
     return draft;
   }
   const run: RevenueRun = {
-    ...(await fetchRevenuePartnerRevenue(env, partner, period)),
+    ...(await fetchRevenuePartnerRevenue(env, partner, period, state.revenuePartners)),
     ...(partner.teamId
       ? { teamName: state.teams.find((team) => team.id === partner.teamId)?.name ?? partner.teamId }
       : {})
@@ -6994,7 +6923,7 @@ async function pullAutomatedRevenue(
 ): Promise<RevenueRun> {
   const period: RevenuePeriod = { preset: "custom", periodStart, periodEnd, timezone: partner.timezone };
   try {
-    const run = await fetchRevenuePartnerRevenue(env, partner, period);
+    const run = await fetchRevenuePartnerRevenue(env, partner, period, state.revenuePartners);
     return partner.teamId
       ? { ...run, teamName: state.teams.find((team) => team.id === partner.teamId)?.name ?? partner.teamId }
       : run;
@@ -7847,7 +7776,7 @@ async function handleApi(
       const state = await loadPersisted(env);
       const rows = request.method === "POST"
         ? await syncQuinStreetMonthly(getConvexClient(env), getConvexServiceToken(env), state.revenuePartners,
-            (partner, period) => fetchRevenuePartnerRevenue(env, partner, period), new Date(), true)
+            (partner, period) => fetchRevenuePartnerRevenue(env, partner, period, state.revenuePartners), new Date(), true)
         : await readQuinStreetMonthly(getConvexClient(env), getConvexServiceToken(env), state.revenuePartners);
       return json(rows);
     }
@@ -9316,6 +9245,25 @@ const handler = {
     const statementResponse = await routeStatementSurface(request, env);
     if (statementResponse) return statementResponse;
     if (new URL(request.url).pathname === "/api/slash/card-events") return handleSlashCardWebhook(request, env);
+    if (new URL(request.url).pathname === "/api/internal/quinstreet/check") {
+      if (!env.CONVEX_SERVICE_TOKEN || !await secureHeaderMatches(request.headers.get("Authorization"), `Bearer ${env.CONVEX_SERVICE_TOKEN}`)) return json({ message: "Unauthorized" }, { status: 401 });
+      if (request.method !== "POST") return json({ message: "Method not allowed" }, { status: 405 });
+      try {
+        const state = await getConvexClient(env).query(api.dashboard.getState, { serviceToken: getConvexServiceToken(env) });
+        const rules = state?.revenuePartners.filter(rule => rule.enabled && rule.source === "quinstreet") ?? [];
+        if (!rules.length) return json({ message: "No enabled QuinStreet rules" }, { status: 409 });
+        const checks = [];
+        for (const rule of rules) {
+          const period = resolveRevenuePeriod({ periodPreset: "last-week", timezone: rule.billingTimezone });
+          const run = await fetchRevenuePartnerRevenue(env, rule, period, rules);
+          checks.push({ periodStart: run.periodStart, periodEnd: run.periodEnd, fetchedAt: run.createdAt });
+        }
+        return json({ checks });
+      } catch (error) {
+        const message = error instanceof Error && error.message.startsWith("QuinStreet ") ? error.message : "QuinStreet check failed";
+        return json({ message }, { status: 502 });
+      }
+    }
     if (new URL(request.url).pathname === "/api/internal/merit/history") {
       if (!env.CONVEX_SERVICE_TOKEN || !await secureHeaderMatches(request.headers.get("Authorization"), `Bearer ${env.CONVEX_SERVICE_TOKEN}`)) return json({ message: "Unauthorized" }, { status: 401 });
       if (request.method !== "POST") return json({ message: "Method not allowed" }, { status: 405 });
@@ -9736,7 +9684,7 @@ const handler = {
       try {
         const state = await loadPersisted(env);
         await syncQuinStreetMonthly(getConvexClient(env), getConvexServiceToken(env), state.revenuePartners,
-          (partner, period) => fetchRevenuePartnerRevenue(env, partner, period), new Date(controller.scheduledTime));
+          (partner, period) => fetchRevenuePartnerRevenue(env, partner, period, state.revenuePartners), new Date(controller.scheduledTime));
       } catch (error) {
         console.error(JSON.stringify({ event: "quinstreet_monthly_sync_failed", error: error instanceof Error ? error.message : String(error) }));
         failures.push(error);

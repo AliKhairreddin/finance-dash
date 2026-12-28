@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { convexTest } from "convex-test";
+import schema from "../convex/schema";
+import { api } from "../convex/_generated/api";
+import { fetchQuinStreetRevenue } from "../shared/quinstreetRevenue";
 import type { Invoice, RevenuePartner } from "../shared/types";
 import {
   createMeritInvoice,
@@ -7,7 +11,6 @@ import {
   fetchCoinbaseUsdRates,
   fetchMeritInvoicePdf,
   fetchMeritInvoices,
-  fetchQuinStreetRevenue,
   getIntegrationStatus
 } from "./integrations";
 
@@ -79,18 +82,32 @@ test("configured Wise reports automatic balance and transaction sync", () => {
   }
 });
 
-test("QuinStreet QMP exchanges client credentials and totals the saved report", async () => {
+function reportingBackend() {
+  return convexTest(schema, {
+    "../convex/_generated/server.ts": () => import("../convex/_generated/server"),
+    "../convex/quinstreetCache.ts": () => import("../convex/quinstreetCache"),
+    "../convex/quinstreetSync.ts": () => import("../convex/quinstreetSync")
+  });
+}
+
+const reportPeriod = { preset: "custom", periodStart: "2026-08-01", periodEnd: "2026-08-31", timezone: "America/Toronto" } as const;
+const qmpSecrets: Record<string, string> = {
+  TEST_QMP_CLIENT_ID: "client-id", TEST_QMP_CLIENT_SECRET: "client-secret", TEST_QMP_REPORT_KEY: "auto/report"
+};
+const qmpSecret = (name: string) => qmpSecrets[name];
+
+test("QuinStreet QMP exchanges client credentials in Convex and shares one download between categories", async () => {
+  const client = reportingBackend();
   const previousFetch = globalThis.fetch;
-  const previousClientId = process.env.TEST_QMP_CLIENT_ID;
-  const previousClientSecret = process.env.TEST_QMP_CLIENT_SECRET;
-  const previousReportKey = process.env.TEST_QMP_REPORT_KEY;
+  const previousServiceToken = process.env.CONVEX_SERVICE_TOKEN;
   const requests: Array<{ url: URL; method: string; authorization: string | null }> = [];
   try {
-    process.env.TEST_QMP_CLIENT_ID = "client-id";
-    process.env.TEST_QMP_CLIENT_SECRET = "client-secret";
-    process.env.TEST_QMP_REPORT_KEY = "auto/report";
+    process.env.CONVEX_SERVICE_TOKEN = "test-service";
     globalThis.fetch = async (input, init) => {
       const url = new URL(String(input));
+      assert.equal(url.origin, "https://reporting.qmp.ai");
+      assert.equal(init?.redirect, "error");
+      assert.deepEqual([...new Headers(init?.headers).keys()].sort(), ["accept", "authorization"]);
       requests.push({
         url,
         method: init?.method ?? "GET",
@@ -104,20 +121,19 @@ test("QuinStreet QMP exchanges client credentials and totals the saved report", 
               numberOfRecords: "3",
               records: [
                 { "0": "2026-08-01", "1": "Auto Insurance", "2": "100.25", "3": 10, "4": 25, "5": 20, "6": 80, "7": 20.25 },
-                { "0": "2026-08-01", "1": "Home Insurance", "2": 20 },
+                { "0": "2026-08-01", "1": "Home Insurance", "2": 20, "3": 1, "4": 2, "5": 2, "6": 5, "7": 15 },
                 { "0": "2026-08-02", "1": "Auto Insurance", "2": 49.75, "3": 5, "4": 10, "5": 9, "6": 30, "7": 19.75 }
               ]
             }
           });
     };
 
-    const run = await fetchQuinStreetRevenue(quinStreetPartner, {
-      preset: "custom",
-      periodStart: "2026-08-01",
-      periodEnd: "2026-08-31",
-      timezone: "America/Toronto"
-    });
-
+    const home = { ...quinStreetPartner, id: "home", categoryValue: "Home Insurance" };
+    const run = await fetchQuinStreetRevenue(client, "test-service", qmpSecret, quinStreetPartner, reportPeriod, [home, quinStreetPartner]);
+    const other = await fetchQuinStreetRevenue(client, "test-service", qmpSecret, home, reportPeriod, [quinStreetPartner, home]);
+    assert.equal(other.revenue, 20);
+    assert.equal(other.createdAt, run.createdAt);
+    assert.equal(requests.length, 2);
     assert.equal(requests[0]?.method, "POST");
     assert.equal(requests[0]?.url.pathname, "/oauth/generatetoken");
     assert.equal(requests[0]?.url.searchParams.get("grant_type"), "client_credentials");
@@ -133,14 +149,71 @@ test("QuinStreet QMP exchanges client credentials and totals the saved report", 
     assert.equal(run.payableLeads, 29);
     assert.equal(run.earningsPerClick, 7.3333);
     assert.equal(run.earningsPerLead, 1.3793);
+    const job = await client.run(ctx => ctx.db.query("integrationSyncJobs").unique());
+    assert.doesNotMatch(JSON.stringify({ job, run, other }), /client-id|client-secret|auto\/report|test-service|qmp-token|records/);
+
+    await fetchQuinStreetRevenue(client, "test-service", qmpSecret, home, { ...reportPeriod, periodEnd: "2026-08-02" }, [home, quinStreetPartner]);
+    assert.equal(requests.length, 4);
+    await client.run(async ctx => {
+      const saved = await ctx.db.query("integrationSyncJobs").unique();
+      await ctx.db.patch(saved!._id, { quinstreet: saved!.quinstreet!.map(item => ({ ...item, fetchedAt: Date.now() - 300_000 })) });
+    });
+    await fetchQuinStreetRevenue(client, "test-service", qmpSecret, home, reportPeriod, [home, quinStreetPartner]);
+    assert.equal(requests.length, 6);
   } finally {
     globalThis.fetch = previousFetch;
-    if (previousClientId === undefined) delete process.env.TEST_QMP_CLIENT_ID;
-    else process.env.TEST_QMP_CLIENT_ID = previousClientId;
-    if (previousClientSecret === undefined) delete process.env.TEST_QMP_CLIENT_SECRET;
-    else process.env.TEST_QMP_CLIENT_SECRET = previousClientSecret;
-    if (previousReportKey === undefined) delete process.env.TEST_QMP_REPORT_KEY;
-    else process.env.TEST_QMP_REPORT_KEY = previousReportKey;
+    if (previousServiceToken === undefined) delete process.env.CONVEX_SERVICE_TOKEN;
+    else process.env.CONVEX_SERVICE_TOKEN = previousServiceToken;
+  }
+});
+
+test("QuinStreet rejects unauthenticated pulls and alternate destinations before requesting credentials", async () => {
+  const client = reportingBackend();
+  await assert.rejects(client.action(api.quinstreetSync.pull, {
+    serviceToken: "", clientId: "test", clientSecret: "test", reportKey: "report", categories: [],
+    periodStart: reportPeriod.periodStart, periodEnd: reportPeriod.periodEnd,
+    revenueField: "total_earn", categoryField: "category", categoryValue: "Auto"
+  }), /Unauthorized/);
+  await assert.rejects(fetchQuinStreetRevenue(client, "test-service", name => name === "BASE" ? "https://example.org" : qmpSecret(name),
+    { ...quinStreetPartner, apiBaseUrlEnv: "BASE" }, reportPeriod, [quinStreetPartner]), /reporting.qmp.ai/);
+  assert.equal(await client.run(ctx => ctx.db.query("integrationSyncJobs").first()), null);
+});
+
+test("QuinStreet blocks duplicate pulls, redacts provider errors and honors Retry-After across periods", async () => {
+  const client = reportingBackend();
+  const previousFetch = globalThis.fetch;
+  const previousServiceToken = process.env.CONVEX_SERVICE_TOKEN;
+  try {
+    process.env.CONVEX_SERVICE_TOKEN = "test-service";
+    const pull = (periodEnd: string) => fetchQuinStreetRevenue(client, "test-service", qmpSecret,
+      quinStreetPartner, { ...reportPeriod, periodEnd }, [quinStreetPartner]);
+    let calls = 0;
+    let start!: () => void, finish!: () => void;
+    const started = new Promise<void>(resolve => { start = resolve; });
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    globalThis.fetch = async () => {
+      calls++;
+      if (calls === 1) return Response.json({ access_token: "sensitive-token" });
+      start();
+      await pending;
+      return new Response("sensitive-provider-body", { status: 429, headers: { "Retry-After": "600" } });
+    };
+    const first = pull(reportPeriod.periodEnd);
+    await started;
+    await assert.rejects(pull(reportPeriod.periodEnd), /already downloading/);
+    const now = Date.now();
+    finish();
+    await assert.rejects(first, { message: "QuinStreet QMP report failed (HTTP 429)" });
+    await assert.rejects(pull("2026-08-30"), /Retry after/);
+    assert.equal(calls, 2);
+    const job = await client.run(ctx => ctx.db.query("integrationSyncJobs").unique());
+    assert.ok(job!.nextAllowedAt >= now + 600_000);
+    assert.doesNotMatch(JSON.stringify(job), /sensitive/);
+    assert.equal(job!.quinstreet, undefined);
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousServiceToken === undefined) delete process.env.CONVEX_SERVICE_TOKEN;
+    else process.env.CONVEX_SERVICE_TOKEN = previousServiceToken;
   }
 });
 

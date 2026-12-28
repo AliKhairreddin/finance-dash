@@ -39,7 +39,7 @@ export async function syncQuinStreetMonthly(client: ConvexHttpClient, serviceTok
         || run.periodStart !== row.periodStart || run.periodEnd !== row.periodEnd) throw new Error(run.error || "Incomplete QuinStreet report");
       await client.mutation(api.integrationSync.saveQuinStreetReport, { serviceToken, leaseId, report: {
         partnerId: row.partnerId, partnerName: row.partnerName, periodStart: row.periodStart, periodEnd: row.periodEnd,
-        timezone: row.timezone, revenue: run.revenue, currency: run.currency, fetchedAt: new Date().toISOString()
+        timezone: row.timezone, revenue: run.revenue, currency: run.currency, fetchedAt: run.createdAt
       } });
       await client.mutation(api.integrationSync.finish, { serviceToken, key, leaseId });
     } catch (error) {

@@ -622,7 +622,9 @@ app.get("/api/revenue/quinstreet-mtd", async (_request, response, next) => {
 app.post("/api/revenue/quinstreet-mtd", async (_request, response, next) => {
   try {
     const { fetchRevenuePartnerRevenue } = await import("./integrations");
-    response.json(await syncQuinStreetMonthly(localConvexClient(), localConvexServiceToken(), getSnapshot().revenuePartners, fetchRevenuePartnerRevenue, new Date(), true));
+    const partners = getSnapshot().revenuePartners;
+    response.json(await syncQuinStreetMonthly(localConvexClient(), localConvexServiceToken(), partners,
+      (partner, period) => fetchRevenuePartnerRevenue(partner, period, partners), new Date(), true));
   } catch (error) { next(error); }
 });
 

@@ -2,6 +2,16 @@
 
 The dashboard pulls QuinStreet revenue from a saved QMP publisher report. The Auto/Home lead-delivery APIs are separate and are not used for revenue reporting.
 
+## How reporting works
+
+All QMP previews, draft checks, monthly refreshes and scheduled pulls use the same server-side Convex action. Production uses `famous-oyster-878` in Northern Virginia. Convex makes both the OAuth client-credentials exchange and report download. The dashboard user needs no VPN or QMP login. [Convex publishes shared outbound IP ranges by region](https://docs.convex.dev/production/networking) for providers that require an allowlist.
+
+The Worker passes the credentials over HTTPS only for the authenticated action. It sends no browser headers. The action accepts only the QMP reporting endpoint and refuses redirects. Keep the API base URL setting blank. Local development requires the configured Convex deployment, its service token, and the local QMP secrets below.
+
+Convex reuses validated totals for five minutes across enabled rules with the same QMP report, period and columns. Auto and Home share a download and keep distinct totals. Up to eight sets of totals and fetch times per client are retained under opaque keys in `integrationSyncJobs`. The next successful download removes expired sets. Raw reports, token responses and API credentials are never written there. Manual previews create no revenue runs or invoices in storage. Pull again after five minutes to check for corrections. The separate saved monthly snapshots keep their existing schedule and reconciliation control.
+
+Each client has one download in progress at a time. A failure preserves previous totals, reports the failed step, and pauses new downloads for at least a minute or longer when QMP sends Retry-After. For a live check, a server operator can POST to `/api/internal/quinstreet/check` with the production service bearer token. This checks enabled rules for the last completed week under the same limits and returns only coverage and fetch timestamps. A 403 from QMP indicates denied access. Confirm the cause with the provider before assuming a country restriction.
+
 ## Required QMP setup
 
 Create one saved QMP performance report for the lines of business. The report must:

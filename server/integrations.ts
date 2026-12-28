@@ -38,7 +38,7 @@ import {
   meritProvidersFromResponse
 } from "../shared/merit";
 import { decodeMeritInvoicePdf } from "../shared/invoiceFiles";
-import { quinStreetReportingBaseUrl, summarizeQuinStreetReport } from "../shared/quinstreet";
+import { fetchQuinStreetRevenue } from "../shared/quinstreetRevenue";
 import { calculateTuneHourOffset } from "../shared/revenue";
 import type { RevenuePeriod } from "../shared/revenue";
 import {
@@ -796,86 +796,11 @@ export async function fetchTuneRevenue(
   };
 }
 
-export async function fetchQuinStreetRevenue(
-  partner: Extract<RevenuePartner, { source: "quinstreet" }>,
-  period: RevenuePeriod
-): Promise<RevenueRun> {
-  const clientId = process.env[partner.clientIdEnv];
-  const clientSecret = process.env[partner.clientSecretEnv];
-  const reportKey = process.env[partner.reportKeyEnv];
-  const missing = [partner.clientIdEnv, partner.clientSecretEnv, partner.reportKeyEnv].filter(
-    (name) => !process.env[name]
-  );
-  if (!clientId || !clientSecret || !reportKey) throw new Error(`Missing ${missing.join(", ")}`);
-
-  const apiBaseUrl = (process.env[partner.apiBaseUrlEnv ?? ""] || quinStreetReportingBaseUrl).replace(/\/+$/, "");
-  const tokenResponse = await fetchJson<unknown>(
-    `${apiBaseUrl}/oauth/generatetoken?grant_type=client_credentials`,
-    {
-      method: "POST",
-      signal: AbortSignal.timeout(10_000),
-      headers: {
-        Accept: "application/json",
-        Authorization: `Basic ${btoa(`${clientId}:${clientSecret}`)}`
-      }
-    },
-    64 * 1024
-  );
-  const accessToken = isRecord(tokenResponse) && typeof tokenResponse.access_token === "string"
-    ? tokenResponse.access_token.trim()
-    : "";
-  if (!accessToken) throw new Error("QuinStreet QMP did not return an access token");
-
-  const params = new URLSearchParams({ startDate: period.periodStart, endDate: period.periodEnd });
-  const reportResponse = await fetchJson<unknown>(
-    `${apiBaseUrl}/api/pub/download/${encodeURIComponent(reportKey)}?${params.toString()}`,
-    {
-      signal: AbortSignal.timeout(10_000),
-      headers: {
-        Accept: "application/json",
-        Authorization: `Bearer ${accessToken}`
-      }
-    },
-    4 * 1024 * 1024
-  );
-  const summary = summarizeQuinStreetReport(reportResponse, partner.revenueField, {
-    categoryField: partner.categoryField,
-    categoryValue: partner.categoryValue
-  });
-
-  return {
-    id: `revenue-${partner.id}-${period.periodStart}-${period.periodEnd}`,
-    partnerId: partner.id,
-    partnerName: partner.name,
-    providerId: partner.providerId,
-    ...(partner.teamId ? { teamId: partner.teamId } : {}),
-    revenueCategory: partner.revenueCategory,
-    source: "quinstreet",
-    periodStart: period.periodStart,
-    periodEnd: period.periodEnd,
-    timezone: period.timezone,
-    revenue: summary.revenue,
-    currency: partner.currency,
-    clicks: summary.clicks,
-    leads: summary.leads,
-    payableLeads: summary.payableLeads,
-    clickRevenue: summary.clickRevenue,
-    leadRevenue: summary.leadRevenue,
-    earningsPerClick: summary.earningsPerClick,
-    earningsPerLead: summary.earningsPerLead,
-    status: "pulled",
-    createdAt: new Date().toISOString()
-  };
-}
-
-export function fetchRevenuePartnerRevenue(partner: RevenuePartner, period: RevenuePeriod): Promise<RevenueRun> {
-  return partner.source === "tune"
-    ? fetchTuneRevenue(partner, period)
-    : fetchQuinStreetRevenue(partner, period);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+export function fetchRevenuePartnerRevenue(partner: RevenuePartner, period: RevenuePeriod, partners: RevenuePartner[]): Promise<RevenueRun> {
+  if (partner.source === "tune") return fetchTuneRevenue(partner, period);
+  const url = process.env.CONVEX_URL, serviceToken = process.env.CONVEX_SERVICE_TOKEN;
+  if (!url || !serviceToken) throw new Error("QuinStreet reporting requires Convex configuration");
+  return fetchQuinStreetRevenue(new ConvexHttpClient(url), serviceToken, name => process.env[name], partner, period, partners);
 }
 
 export async function fetchMercuryActivity(dateRange?: { fromDate: string; toDate: string }) {

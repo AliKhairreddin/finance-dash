@@ -47,7 +47,7 @@ function revenueValue(value: unknown, field: string, rowIndex: number): number {
 }
 
 function reportRecordCount(value: unknown): number {
-  const recordCount = typeof value === "number" || typeof value === "string" ? Number(value) : Number.NaN;
+  const recordCount = typeof value === "number" || (typeof value === "string" && value.trim()) ? Number(value) : Number.NaN;
   if (!Number.isInteger(recordCount) || recordCount < 0) {
     throw new Error("QuinStreet report has an invalid numberOfRecords value");
   }
@@ -106,6 +106,7 @@ export function summarizeQuinStreetReport(
     return total + revenueValue(requiredCell(row, revenueIndex, field, rowIndex), field, rowIndex);
   }, 0);
 
+  if (![revenue, ...metrics].every(Number.isFinite)) throw new Error("QuinStreet report totals are invalid");
   const [clicks, leads, payableLeads, clickRevenue, leadRevenue] = metrics;
   return {
     revenue: Number(revenue.toFixed(2)), rowCount, clicks, leads, payableLeads,

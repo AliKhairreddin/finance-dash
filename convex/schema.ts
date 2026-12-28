@@ -1,3 +1,4 @@
+import { cachedReport } from "./quinstreetSchema";
 import { notificationTables } from "./notificationSchema";
 import { collectionTables } from "./collectionsSchema";
 import {
@@ -97,6 +98,7 @@ export default defineSchema({
   integrationSyncJobs: defineTable({
     key: v.string(), leaseId: v.string(), leaseExpiresAt: v.number(), nextAllowedAt: v.number(),
     lastAttemptAt: v.string(), lastSuccessAt: v.optional(v.string()), error: v.optional(v.string()),
+    quinstreet: v.optional(v.array(cachedReport)),
     cognitive: v.optional(v.object({
       version: v.string(), extraTabs: v.number(), etag: v.optional(v.string()), lastModified: v.optional(v.string())
     }))

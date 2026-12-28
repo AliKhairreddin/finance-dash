@@ -2304,7 +2304,7 @@ export async function draftRevenueRun(payload: DraftRevenueRunPayload): Promise<
     return invoice;
   }
   const run: RevenueRun = {
-    ...(await fetchRevenuePartnerRevenue(partner, period)),
+    ...(await fetchRevenuePartnerRevenue(partner, period, revenuePartners)),
     ...(partner.teamId
       ? { teamName: teams.find((team) => team.id === partner.teamId)?.name ?? partner.teamId }
       : {})
@@ -2320,7 +2320,7 @@ async function fetchAutomationRevenue(
   timezone: string
 ): Promise<RevenueRun> {
   const run: RevenueRun = {
-    ...(await fetchRevenuePartnerRevenue(partner, { ...period, timezone, preset: "custom" })),
+    ...(await fetchRevenuePartnerRevenue(partner, { ...period, timezone, preset: "custom" }, revenuePartners)),
     ...(partner.teamId
       ? { teamName: teams.find((team) => team.id === partner.teamId)?.name ?? partner.teamId }
       : {})
@@ -2709,7 +2709,7 @@ export async function syncRevenue(payload: SyncRevenuePayload = {}): Promise<Rev
     });
     try {
       const run: RevenueRun = {
-        ...(await fetchRevenuePartnerRevenue(partner, period)),
+        ...(await fetchRevenuePartnerRevenue(partner, period, revenuePartners)),
         ...(partner.teamId ? { teamName: teams.find((team) => team.id === partner.teamId)?.name ?? partner.teamId } : {})
       };
       nextRuns.push(run);

@@ -34,7 +34,7 @@ After a correction to the current source table, operators can run `npx convex ru
 - Capture Estonia/EU-oriented supplier identity, registry and VAT numbers, economic content, business purpose, supply and due dates, native currency, and VAT treatment, including 24%, 13%, 9%, zero-rated, exempt, and reverse-charge cases.
 - Keep local paid/review state independent from Merit accounting status.
 - Store clients, suppliers, platforms, tags, invoice-ready details, and provider aliases.
-- Preview partner-level or team-attributed revenue through TUNE/HasOffers and QuinStreet QMP saved reports without persisting manual searches.
+- Preview partner-level or team-attributed revenue through TUNE/HasOffers and QuinStreet QMP without creating invoices. QuinStreet pulls run in US East via Convex and reuse matching report totals for five minutes.
 - Run income automation every Monday at 09:00 in `Asia/Beirut`, with DST-aware scheduling, idempotent local drafts, and hourly catch-up retries after the weekly release time.
 - Track weekly and monthly current-period revenue as accruing future invoices without double-counting after drafts are created.
 - Create a Merit invoice only through a separately confirmed action, with distinct “Save in Merit” and “Save & deliver” choices.
@@ -82,7 +82,8 @@ flowchart LR
     API <--> C["Convex durable state"]
     API --> W["Wise CSV and API adapters"]
     API --> R["Revolut / Slash / Amex adapters"]
-    API --> T["TUNE / QuinStreet partner revenue"]
+    API --> T["TUNE partner revenue"]
+    API --> QMP["Convex US East → QuinStreet QMP"]
     API --> M["Merit invoice adapter"]
     API --> D["Protected expense source documents"]
     CRON["Cloudflare scheduled event"] --> API
