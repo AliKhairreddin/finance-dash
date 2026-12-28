@@ -20,7 +20,7 @@ Default to saving reusable API data in Convex and serving the dashboard from sav
 
 - The live site `finance.thatcanadian.dev` MUST use the Convex production deployment `famous-oyster-878` (`https://famous-oyster-878.convex.cloud`).
 - `fabulous-elephant-597` is a development deployment. Never point the live Cloudflare Worker at it or use `convex dev` as a production release step.
-- Use `npm run deploy` for releases. It explicitly selects production, verifies the production bank ledger, and deploys Cloudflare. Use `npm run verify:production` to check production separately.
+- Pushing to `main` triggers GitHub Actions. After all checks pass, the production job runs `npm run deploy`, which explicitly selects production, verifies the production bank ledger, and deploys Cloudflare. Follow the run for the pushed commit through deployment and verify the live site. Do not start a duplicate local deployment. Use `npm run verify:production` to check production separately.
 - `.env.local` is for local development. Its deployment URL or service token must never choose the release destination or the database verified during a release.
 - Before any future database cutover, back up both environments including file storage, stop source writes for the final snapshot, preserve document/file IDs, compare the restored data, and verify the live Worker binding. Do not replace production data with development data during routine releases.
 

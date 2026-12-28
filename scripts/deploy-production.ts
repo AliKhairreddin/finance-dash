@@ -27,7 +27,10 @@ export function productionEnvironment(input: NodeJS.ProcessEnv): NodeJS.ProcessE
 }
 
 function run(command: string, args: string[], env: NodeJS.ProcessEnv): void {
-  const result = spawnSync(command, args, { env, stdio: "inherit" });
+  // Release scripts report private ledger and messaging details. Actions logs are public.
+  const publicLog = process.env.GITHUB_ACTIONS === "true";
+  if (publicLog) console.log(`Running ${command} ${args.join(" ")}`);
+  const result = spawnSync(command, args, { env, stdio: publicLog ? "ignore" : "inherit" });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`${command} ${args.join(" ")} failed (${result.status}).`);
 }
@@ -47,7 +50,24 @@ function verify(env: NodeJS.ProcessEnv): void {
   run("npm", ["run", "ledger:verify"], productionServiceEnvironment(env));
 }
 
-function main(): void {
+export async function verifyWorker(env: NodeJS.ProcessEnv): Promise<void> {
+  for (const name of ["CONVEX_DEPLOY_KEY", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"]) {
+    if (!env[name]?.trim()) throw new Error(`Missing production secret ${name}`);
+  }
+  const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${env.CLOUDFLARE_ACCOUNT_ID}/workers/scripts/finance-dash/settings`, {
+    headers: { Authorization: `Bearer ${env.CLOUDFLARE_API_TOKEN}` },
+    redirect: "error",
+    signal: AbortSignal.timeout(30_000)
+  });
+  if (!response.ok) throw new Error(`Cannot verify the production Cloudflare Worker (HTTP ${response.status}).`);
+  const data = await response.json() as { success: boolean; result?: { bindings?: { name: string; text?: string }[] } };
+  if (!data.success || !data.result?.bindings?.some(binding => binding.name === "CONVEX_URL" && binding.text === productionUrl)) {
+    throw new Error("The deployed finance-dash Worker must use production famous-oyster-878.");
+  }
+  console.log("Verified the live finance-dash Worker connection to production Convex.");
+}
+
+async function main(): Promise<void> {
   const mode = process.argv[2];
   if (!["all", "convex", "cloudflare", "verify"].includes(mode)) throw new Error("Choose all, convex, cloudflare, or verify.");
   const local = Object.assign({}, ...[".env", ".env.local"].map(file => existsSync(file) ? parse(readFileSync(file)) : {}));
@@ -57,21 +77,36 @@ function main(): void {
     throw new Error(".env.production must select production famous-oyster-878.");
   }
   const workerConfig = ts.parseConfigFileTextToJson("wrangler.jsonc", readFileSync("wrangler.jsonc", "utf8"));
-  if (workerConfig.error || workerConfig.config?.vars?.CONVEX_URL !== productionUrl) {
+  if (workerConfig.error || workerConfig.config?.name !== "finance-dash" || workerConfig.config?.vars?.CONVEX_URL !== productionUrl) {
     throw new Error("The live Cloudflare Worker must connect to production famous-oyster-878.");
   }
   console.log(`Production target: ${productionUrl}`);
+  const actionsRelease = env.GITHUB_ACTIONS === "true" && mode === "all";
+  const message = actionsRelease ? ["--message", `main@${env.GITHUB_SHA}`] : [];
+  if (actionsRelease) await verifyWorker(env);
   if (mode === "all" || mode === "cloudflare") run("npm", ["run", "build"], env);
-  if (mode === "all" || mode === "convex") run("npx", ["convex", "deploy", "--env-file", ".env.production"], env);
+  if (mode === "all" || mode === "convex") {
+    // --env-file makes Convex ignore the deployment key supplied by Actions.
+    const selection = env.CONVEX_DEPLOY_KEY ? [] : ["--env-file", ".env.production"];
+    run("npx", ["convex", "deploy", ...selection, ...message], env);
+  }
   if (mode !== "verify") run("npm", ["run", "media-funding:reconcile"], env);
   if (mode !== "convex") verify(env);
   if (mode === "all" || mode === "cloudflare") {
-    run("npx", ["wrangler", "deploy"], env);
+    run("npx", ["wrangler", "deploy", ...message], env);
+    if (actionsRelease) await verifyWorker(env);
     run("npm", ["run", "slash:configure:card-alerts"], env);
     run("npm", ["run", "contracts:configure-inbox"], env);
     run("npm", ["run", "top-ups:configure"], env);
     run("npm", ["run", "statements:configure"], env);
+    if (actionsRelease) {
+      const site = await fetch("https://finance.thatcanadian.dev/", { redirect: "manual", signal: AbortSignal.timeout(30_000) });
+      if (site.status !== 303 || !site.headers.get("location")?.startsWith("/login")) {
+        throw new Error("The live dashboard did not redirect to sign-in.");
+      }
+      console.log("Verified dashboard sign-in.");
+    }
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) main();
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) await main();

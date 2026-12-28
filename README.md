@@ -317,10 +317,11 @@ The gate runs TypeScript validation, regression tests, and the production fronte
 
 ## Deployment
 
-```bash
-npm run check
-npm run deploy
-```
+Push to `main` and follow [Dashboard checks](https://github.com/AliKhairreddin/finance-dash/actions/workflows/check.yml). After every check passes, GitHub Actions checks out the tested commit on a fresh runner and runs `npm run deploy`. Pull requests run checks only. Releases run one at a time. A queued release or rerun stops before publishing if its commit is no longer the head of `main`. An in-progress release finishes before the next one starts.
+
+The GitHub `production` environment allows only the `main` branch. Its secrets are `CONVEX_DEPLOY_KEY` for `prod:famous-oyster-878`, `CLOUDFLARE_ACCOUNT_ID`, and `CLOUDFLARE_API_TOKEN` with Worker deploy access and zone read, Workers Routes edit and Email Routing Rules edit on `thatcanadian.dev`. Keep these in the environment and out of the repo. Treat write access to `main` as production release access.
+
+Check the deploy job before retrying a failed release. It logs the failing command and suppresses private production output. After correcting a credential or a temporary service failure, rerun the failed job for the current head of `main`. A failure after the Convex push can leave the backend ahead of the Worker. A failed post-deployment check can occur after both services have updated. Verify both before retrying. Avoid a second release from a local checkout.
 
 The release command explicitly selects `prod:famous-oyster-878` from `.env.production`, rejects deployment overrides for another environment, builds the app, deploys Convex, reconciles pending provider billing totals from saved media data, verifies the **production** bank ledger using production's service token, and only then publishes the Cloudflare Worker. It also checks that the Worker's `CONVEX_URL` matches production. It fails before publishing when any of these checks fail. Production is served at `finance.thatcanadian.dev`.
 

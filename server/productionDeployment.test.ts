@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { spawnSync } from "node:child_process";
-import { productionDeployment, productionEnvironment, productionUrl } from "../scripts/deploy-production";
+import { productionDeployment, productionEnvironment, productionUrl, verifyWorker } from "../scripts/deploy-production";
 
 test("production releases ignore development URLs and service tokens", () => {
   const env = productionEnvironment({
@@ -28,6 +28,35 @@ test("production releases reject keys and host overrides targeting another deplo
 test("production releases preserve a key scoped to the production deployment", () => {
   const key = `${productionDeployment}|test`;
   assert.equal(productionEnvironment({ CONVEX_DEPLOY_KEY: key }).CONVEX_DEPLOY_KEY, key);
+});
+
+const actionsEnv = {
+  CONVEX_DEPLOY_KEY: `${productionDeployment}|test`,
+  CLOUDFLARE_ACCOUNT_ID: "test-account",
+  CLOUDFLARE_API_TOKEN: "test-token"
+};
+
+test("Actions requires both providers' credentials before contacting production", async t => {
+  const request = t.mock.method(globalThis, "fetch", () => { throw new Error("unexpected network access"); });
+  for (const name of Object.keys(actionsEnv)) {
+    await assert.rejects(verifyWorker({ ...actionsEnv, [name]: "" }), new RegExp(name));
+  }
+  assert.equal(request.mock.callCount(), 0);
+});
+
+test("Actions verifies access to the live Worker and its actual Convex binding", async t => {
+  let response = new Response(null, { status: 403 });
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    assert.equal(url, "https://api.cloudflare.com/client/v4/accounts/test-account/workers/scripts/finance-dash/settings");
+    assert.equal(new Headers(init.headers).get("Authorization"), "Bearer test-token");
+    return response;
+  });
+  await assert.rejects(verifyWorker(actionsEnv), /HTTP 403/);
+  for (const text of [undefined, "https://fabulous-elephant-597.convex.cloud", productionUrl]) {
+    response = Response.json({ success: true, result: { bindings: [{ name: "CONVEX_URL", text }] } });
+    if (text === productionUrl) await verifyWorker(actionsEnv);
+    else await assert.rejects(verifyWorker(actionsEnv), /must use production/);
+  }
 });
 
 test("dotenv cannot contaminate captured production credentials with status messages", () => {
