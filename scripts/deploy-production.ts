@@ -2,6 +2,9 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
+import { ConvexHttpClient } from "convex/browser";
+import { api } from "../convex/_generated/api";
 import { parse } from "dotenv";
 import ts from "typescript";
 
@@ -67,6 +70,24 @@ export async function verifyWorker(env: NodeJS.ProcessEnv): Promise<void> {
   console.log("Verified the live finance-dash Worker connection to production Convex.");
 }
 
+async function waitForWorkerChecks(env: NodeJS.ProcessEnv, release: number): Promise<void> {
+  const client = new ConvexHttpClient(productionUrl);
+  const serviceToken = productionServiceEnvironment(env).CONVEX_SERVICE_TOKEN!;
+  console.log(`Waiting for release-${release} to verify its production integrations and sign-in gates.`);
+  for (let attempt = 0; attempt < 36; attempt++) {
+    const result = await client.query(api.releaseChecks.status, { serviceToken, release })
+      .catch(() => { throw new Error("Could not read the production release check result."); });
+    if (result?.state === "failed") throw new Error(`Worker verification failed at ${result.failure}.`);
+    if (result?.state === "passed") {
+      if (!result.topUpsReady) console.warn("::warning::Review Telegram top-up group membership and bot permissions.");
+      console.log("Verified Slash, Telegram setup, Statements, API isolation and dashboard sign-in.");
+      return;
+    }
+    await delay(10_000);
+  }
+  throw new Error("The deployed Worker did not confirm its release checks within six minutes.");
+}
+
 async function main(): Promise<void> {
   const mode = process.argv[2];
   if (!["all", "convex", "cloudflare", "verify"].includes(mode)) throw new Error("Choose all, convex, cloudflare, or verify.");
@@ -93,19 +114,12 @@ async function main(): Promise<void> {
   if (mode !== "verify") run("npm", ["run", "media-funding:reconcile"], env);
   if (mode !== "convex") verify(env);
   if (mode === "all" || mode === "cloudflare") {
-    run("npx", ["wrangler", "deploy", ...message], env);
+    const release = Date.now();
+    run("npx", ["wrangler", "deploy", "--tag", `release-${release}`, ...message], env);
     if (actionsRelease) await verifyWorker(env);
-    run("npm", ["run", "slash:configure:card-alerts"], env);
     run("npm", ["run", "contracts:configure-inbox"], env);
-    run("npm", ["run", "top-ups:configure"], env);
-    run("npm", ["run", "statements:configure"], env);
-    if (actionsRelease) {
-      const site = await fetch("https://finance.thatcanadian.dev/", { redirect: "manual", signal: AbortSignal.timeout(30_000) });
-      if (site.status !== 303 || !site.headers.get("location")?.startsWith("/login")) {
-        throw new Error("The live dashboard did not redirect to sign-in.");
-      }
-      console.log("Verified dashboard sign-in.");
-    }
+    run("npm", ["run", "statements:configure", "--", "--routing-only"], env);
+    await waitForWorkerChecks(env, release);
   }
 }
 

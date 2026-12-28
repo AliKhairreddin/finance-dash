@@ -70,6 +70,7 @@ import type * as receivablesSchema from "../receivablesSchema.js";
 import type * as redtrack from "../redtrack.js";
 import type * as redtrackCache from "../redtrackCache.js";
 import type * as redtrackSchema from "../redtrackSchema.js";
+import type * as releaseChecks from "../releaseChecks.js";
 import type * as revenueInvoiceSchema from "../revenueInvoiceSchema.js";
 import type * as rompslomp from "../rompslomp.js";
 import type * as rompslompSync from "../rompslompSync.js";
@@ -167,6 +168,7 @@ declare const fullApi: ApiFromModules<{
   redtrack: typeof redtrack;
   redtrackCache: typeof redtrackCache;
   redtrackSchema: typeof redtrackSchema;
+  releaseChecks: typeof releaseChecks;
   revenueInvoiceSchema: typeof revenueInvoiceSchema;
   rompslomp: typeof rompslomp;
   rompslompSync: typeof rompslompSync;

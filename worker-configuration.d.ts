@@ -97,6 +97,7 @@ interface ExportedHandler<Env> {
 	scheduled?(controller: ScheduledController, env: Env, ctx: ExecutionContext): void | Promise<void>;
 }
 interface __BaseEnv_WorkerEnv {
+  CF_VERSION_METADATA?: { id: string; tag: string; timestamp: string };
   TOPUP_TELEGRAM_CHAT_ID: string;
   TOPUP_WAGNER_CHAT_ID: string;
   TELEGRAM_TOPUP_USERS_JSON?: string;

@@ -1,3 +1,4 @@
+import { checkRelease } from "./releaseChecks";
 import { handleNotifications } from "./notifications";
 import { collectionLanding, handleCollectionGmail } from "./collectionGmail";
 import { handleCollections } from "./collections";
@@ -9304,7 +9305,7 @@ async function handleDashboardPreview(request: Request, env: Env, url: URL, cont
   return new Response(response.body, { status: response.status, headers });
 }
 
-export default {
+const handler = {
   async fetch(
     request: Request,
     env: Env,
@@ -9501,9 +9502,10 @@ export default {
     if (to === contractsInbox) return receiveContractEmail(message, env);
     return receiveDocumentEmail(message, env);
   },
-  async scheduled(controller: ScheduledController, env: Env): Promise<void> {
+  async scheduled(controller: ScheduledController, env: Env, context?: ExecutionContext): Promise<void> {
     const failures: unknown[] = [];
     if (controller.cron === "* * * * *") {
+      context?.waitUntil(checkRelease(env, request => handler.fetch(request, env)));
       try {
         await sendTelegramCashReportIfDue(env, controller.scheduledTime, () => getTelegramCashReport(env));
       } catch (error) {
@@ -9756,3 +9758,5 @@ export default {
     if (failures.length > 0) throw failures[0];
   }
 } satisfies ExportedHandler<Env>;
+
+export default handler;

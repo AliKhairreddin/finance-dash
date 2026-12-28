@@ -1,9 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
 import { resolveMx } from "node:dns/promises";
-import { parse } from "dotenv";
 import { productionEnvironment, productionServiceEnvironment } from "./deploy-production";
-import { statementCompanies } from "../shared/statements";
+import { configureStatements } from "../shared/releaseChecks";
 
 const hostname = "statements.thatcanadian.dev";
 const inbox = "statements@finance.thatcanadian.dev";
@@ -41,15 +39,8 @@ if (verified.length !== 1 || !correct(verified[0])) throw new Error("Could not v
 // broad DNS-edit/read permissions simply to verify existing mail records.
 const mx = await resolveMx("finance.thatcanadian.dev");
 if (!mx.length || !mx.every(record => record.exchange.replace(/\.$/, "").endsWith("mx.cloudflare.net"))) throw new Error("The finance subdomain's inbound MX records are missing or use a different mail service");
-const env = productionServiceEnvironment(productionEnvironment({ ...(existsSync(".env.local") ? parse(readFileSync(".env.local")) : {}), ...process.env }));
-const response = await fetch(`https://${hostname}/api/internal/statements/setup`, { method: "POST", headers: { Authorization: `Bearer ${env.CONVEX_SERVICE_TOKEN}` }, signal: AbortSignal.timeout(60_000) });
-if (!response.ok) throw new Error(`Statement setup returned ${response.status}`);
-const result = await response.json() as { companies: { id: string; name: string }[]; cards: { companyId: string; lastFour: string }[]; users: string[]; model: string; zdr: boolean };
-if (JSON.stringify(result.companies) !== JSON.stringify(statementCompanies)) throw new Error("Statement company configuration does not match the six requested companies");
-if (["Ali", "Ali M", "Alaa"].some(user => !result.users.includes(user))) throw new Error("One or more requested Telegram sign-in users are missing");
-if (!result.model || result.zdr !== true) throw new Error("The saved AI model or ZDR requirement could not be verified");
-const login = await fetch(`https://${hostname}/`, { redirect: "manual", signal: AbortSignal.timeout(30_000) });
-if (login.status !== 303 || !login.headers.get("Location")?.startsWith("/login")) throw new Error("Statement HTTPS sign-in gate did not respond as expected");
-const isolated = await fetch(`https://${hostname}/api/snapshot`, { signal: AbortSignal.timeout(30_000) });
-if (isolated.status !== 404) throw new Error("Statement host unexpectedly exposes a finance API route");
-console.log(JSON.stringify({ hostname, inbox, users: result.users, companies: result.companies.map(company => company.name), model: result.model, zdr: result.zdr, emailRouting: "verified", https: "verified", financeApiIsolation: "verified" }, null, 2));
+if (!process.argv.includes("--routing-only")) {
+  const env = productionServiceEnvironment(productionEnvironment(process.env));
+  const result = await configureStatements(fetch, env.CONVEX_SERVICE_TOKEN!);
+  console.log(JSON.stringify({ hostname, inbox, users: result.users, companies: result.companies.map(company => company.name), model: result.model, zdr: result.zdr, emailRouting: "verified", https: "verified", financeApiIsolation: "verified" }, null, 2));
+}

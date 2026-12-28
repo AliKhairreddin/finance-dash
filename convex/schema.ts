@@ -48,6 +48,12 @@ const profitDistributionPaymentFact = v.object({
 });
 
 export default defineSchema({
+  releaseChecks: defineTable({
+    release: v.number(),
+    state: v.union(v.literal("running"), v.literal("failed"), v.literal("passed")),
+    failure: v.optional(v.string()),
+    topUpsReady: v.optional(v.boolean())
+  }),
   ...notificationTables,
   ...activityTables,
   ...collectionTables,
