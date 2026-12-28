@@ -9,23 +9,27 @@ export class QuinStreetRequestError extends Error {
 
 async function request(stage: "authorization" | "report", path: string, authorization: string) {
   const label = `QuinStreet QMP ${stage}`;
+  // Report generation can exceed ten seconds. Both calls together must fit the one-minute lease.
+  const timeoutMs = stage === "authorization" ? 10_000 : 35_000;
+  const signal = AbortSignal.timeout(timeoutMs);
   let response: Response;
   try {
     response = await fetch(quinStreetReportingBaseUrl + path, {
       method: stage === "authorization" ? "POST" : "GET",
       headers: { Accept: "application/json", Authorization: authorization },
       redirect: "error",
-      signal: AbortSignal.timeout(10_000)
+      signal
     });
   } catch {
-    throw new QuinStreetRequestError(`${label} could not connect or timed out`);
+    if (signal.aborted) throw new QuinStreetRequestError(`${label} timed out after ${timeoutMs / 1000} seconds`);
+    throw new QuinStreetRequestError(`${label} could not connect`);
   }
   if (response.status !== 200) {
     void response.body?.cancel().catch(() => undefined);
     const retry = response.headers.get("Retry-After");
     const retryAt = retry && /^\d+$/.test(retry) ? Date.now() + Number(retry) * 1000 : Date.parse(retry ?? "");
     throw new QuinStreetRequestError(`${label} failed (HTTP ${response.status})`,
-      Number.isFinite(retryAt) ? retryAt : 0);
+      Number.isFinite(new Date(retryAt).getTime()) ? retryAt : 0);
   }
   try {
     return await readBoundedResponseJson<unknown>(response, label, stage === "authorization" ? 64 * 1024 : 4 * 1024 * 1024);

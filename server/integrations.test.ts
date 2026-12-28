@@ -217,6 +217,23 @@ test("QuinStreet blocks duplicate pulls, redacts provider errors and honors Retr
   }
 });
 
+test("QuinStreet allows slow report generation within the lease and reports the specific timeout", async t => {
+  const { downloadQuinStreetReport } = await import("../shared/quinstreetApi");
+  const requests: number[] = [];
+  t.mock.method(AbortSignal, "timeout", (ms: number) => {
+    requests.push(ms);
+    return requests.length === 1 ? new AbortController().signal : AbortSignal.abort();
+  });
+  t.mock.method(globalThis, "fetch", async (_input: RequestInfo | URL, init?: RequestInit) => {
+    init?.signal?.throwIfAborted();
+    return Response.json({ access_token: "token" });
+  });
+  await assert.rejects(downloadQuinStreetReport({
+    clientId: "client", clientSecret: "secret", reportKey: "report", ...reportPeriod
+  }), /report timed out after 35 seconds/);
+  assert.deepEqual(requests, [10_000, 35_000]);
+});
+
 test("QuinStreet integration status names every missing QMP secret", () => {
   const previousClientId = process.env.TEST_QMP_CLIENT_ID;
   const previousClientSecret = process.env.TEST_QMP_CLIENT_SECRET;
