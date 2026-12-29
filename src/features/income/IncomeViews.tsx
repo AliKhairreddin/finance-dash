@@ -1,3 +1,5 @@
+import {checkedLines,emailEligible} from "../../../shared/weeklyIncome";
+import {dollars} from "../../../shared/financeClose";
 import { ResponsiveToolbarGroup } from "@/components/ui/filter-toolbar";
 import { PaymentForecast } from "./PaymentForecast";
 import { ClientPaymentHistory } from "./ClientPaymentHistory";
@@ -32,7 +34,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { paymentAllocationMatchLabel, paymentAllocationRecordedDifference } from "../../../shared/income";
 import { availableInvoicePaymentTransactions, type InvoicePaymentSuggestions } from "../../../shared/invoicePaymentSuggestions";
 import { Button } from "@/components/ui/button";
-import { CalendarPeriodPicker, calendarDateRangeLabel } from "@/components/ui/calendar-period-picker";
+import { CalendarDatePicker, CalendarPeriodPicker, calendarDateRangeLabel } from "@/components/ui/calendar-period-picker";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   ActiveFilterBar,
@@ -439,7 +441,7 @@ export function RevenueView({
 
   return (
     <div className="income-page-stack">
-      <QuinStreetMonthlyReport />
+      <details className="op-disclose"><summary>QuinStreet · monthly source report</summary><QuinStreetMonthlyReport /></details>
       <section className="income-schedule-strip" aria-label="Revenue automation schedule">
         <div className="schedule-icon"><CalendarClock size={20} /></div>
         <div className="schedule-primary">
@@ -552,11 +554,6 @@ export function RevenueView({
               <SortableTableHead activeSortKey={runSortKey} direction={runSortDirection} onSort={requestRunSort} sortKey="company">Company</SortableTableHead>
               <SortableTableHead activeSortKey={runSortKey} direction={runSortDirection} onSort={requestRunSort} sortKey="period">Period</SortableTableHead>
               <SortableTableHead activeSortKey={runSortKey} direction={runSortDirection} onSort={requestRunSort} sortKey="cadence">Cadence</SortableTableHead>
-              <SortableTableHead activeSortKey={runSortKey} direction={runSortDirection} onSort={requestRunSort} sortKey="activity">Leads / conversions</SortableTableHead>
-              <SortableTableHead activeSortKey={runSortKey} direction={runSortDirection} onSort={requestRunSort} sortKey="payableLeads">Payable leads</SortableTableHead>
-              <SortableTableHead activeSortKey={runSortKey} direction={runSortDirection} onSort={requestRunSort} sortKey="clicks">Clicks</SortableTableHead>
-              <SortableTableHead activeSortKey={runSortKey} direction={runSortDirection} onSort={requestRunSort} sortKey="earningsPerLead" description="Lead net earnings divided by payable leads for the selected period.">Avg. / lead</SortableTableHead>
-              <SortableTableHead activeSortKey={runSortKey} direction={runSortDirection} onSort={requestRunSort} sortKey="earningsPerClick" description="Click net earnings divided by clicks for the selected period.">Avg. / click</SortableTableHead>
 
               <SortableTableHead activeSortKey={runSortKey} className="amount" direction={runSortDirection} onSort={requestRunSort} sortKey="leadRevenue" description="Total lead net earnings for this reporting period.">Lead revenue</SortableTableHead>
               <SortableTableHead activeSortKey={runSortKey} className="amount" direction={runSortDirection} onSort={requestRunSort} sortKey="clickRevenue" description="Total click net earnings for this reporting period.">Click revenue</SortableTableHead>
@@ -578,11 +575,6 @@ export function RevenueView({
                     <td className="counterparty-cell"><strong>{run.partnerName}</strong><small>{run.revenueCategory || "Revenue"} · {run.source === "quinstreet" ? "QuinStreet" : "TUNE"}</small></td>
                     <td>{periodLabel(run.periodStart, run.periodEnd)}</td>
                     <td><span className="cadence-badge">{cadenceLabel(partner?.billingCadence)}</span></td>
-                    <td>{(run.source === "quinstreet" ? run.leads : run.conversions)?.toLocaleString() ?? "—"}</td>
-                    <td>{run.payableLeads?.toLocaleString() ?? "—"}</td>
-                    <td>{run.clicks?.toLocaleString() ?? "—"}</td>
-                    <td className="amount">{run.earningsPerLead === undefined ? "—" : money(run.earningsPerLead, run.currency)}</td>
-                    <td className="amount">{run.earningsPerClick === undefined ? "—" : money(run.earningsPerClick, run.currency)}</td>
                     <td className="amount">{run.status === "failed" || run.leadRevenue === undefined ? "—" : money(run.leadRevenue, run.currency)}</td>
                     <td className="amount">{run.status === "failed" || run.clickRevenue === undefined ? "—" : money(run.clickRevenue, run.currency)}</td>
                     <td className="amount">{run.status === "failed" ? "—" : money(run.revenue, run.currency)}</td>
@@ -594,7 +586,7 @@ export function RevenueView({
                         : <span className="muted-cell">{run.status === "pulled" && run.revenue > 0 ? "Period still open" : "Not drafted"}</span>}</td>
                   </tr>
                 );
-              }) : <tr><td colSpan={13}>No revenue activity matches these filters</td></tr>}
+              }) : <tr><td colSpan={8}>No revenue activity matches these filters</td></tr>}
             </tbody>
           </table>
         </div>
@@ -1398,7 +1390,7 @@ export function InvoicesView({
                                 {` · ${dateLabel(allocation.paidAt)} · ${money(allocation.amount, allocation.currency)}`}
                               </span>
                               <small>{paymentAllocationMatchLabel(allocation)}</small>
-                              {paymentAllocationRecordedDifference(allocation) !== null && <small>{money(paymentAllocationRecordedDifference(allocation)!, allocation.currency)} recorded difference <InfoPopover label="payment match difference"><span>{allocation.matchReason}</span><span>The tolerance rule does not verify a bank fee.</span></InfoPopover></small>}
+                              {paymentAllocationRecordedDifference(allocation) !== null && <small>{money(paymentAllocationRecordedDifference(allocation)!, allocation.currency)} recorded difference <InfoPopover label="payment match difference"><span>{allocation.matchReason}</span><span>{allocation.matchReason?.startsWith("Verified fee")?"Matched the configured provider, bank, currency and fee.":"Review historical adjustments against the payment evidence."}</span></InfoPopover></small>}
                               {allocation.note && <small>{allocation.note}</small>}
                             </div>
                           )) : <span className="paid-source-copy">Paid in dashboard</span>}
@@ -1491,6 +1483,8 @@ export function InvoiceEditorDialog({
 }) {
   const meritCopy = invoice?.meritCopy ?? initialDraft?.meritCopy;
   const accountLines = Boolean(invoice?.revenueLines);
+  const [items,revise]=useState((invoice?.manualLines??initialDraft?.manualLines??[]).map(l=>({description:l.description,amount:String(l.amount)})));
+  const total=dollars(items.reduce((s,l)=>s+Number(l.amount),0));
   const today = financeOperatingDate();
   const initialProviderId = invoice?.providerId ?? initialDraft?.providerId ?? "";
   const [providerId, setProviderId] = useState(initialProviderId);
@@ -1543,11 +1537,12 @@ export function InvoiceEditorDialog({
       const core: UpdateInvoicePayload = {
         providerId: selectedProvider.id,
         customerName: officialCustomerName,
-        amount: Number(amount),
+        amount: items.length?total:Number(amount),
+        ...(items.length?{manualLines:checkedLines(items.map(l=>({...l,amount:Number(l.amount)})),total)}:{}),
         currency: currency.trim().toUpperCase(),
         issueDate,
         dueDate,
-        description: description.trim(),
+        description: description.trim()||items.map(l=>l.description).join(" · ").slice(0,140),
         taxId: taxId || undefined,
         periodStart: periodStart || undefined,
         periodEnd: periodEnd || undefined,
@@ -1598,7 +1593,7 @@ export function InvoiceEditorDialog({
           )}
           <div className="invoice-financial-grid">
             <div className="invoice-money-fields">
-              <div className="invoice-field"><label htmlFor="invoice-amount">Net amount</label><Input id="invoice-amount" readOnly={!!meritCopy || accountLines} type="number" min="0.01" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} /></div>
+              <div className="invoice-field"><label htmlFor="invoice-amount">Net amount</label><Input id="invoice-amount" readOnly={!!meritCopy || accountLines||!!items.length} type="number" min="0.01" step="0.01" value={items.length?total:amount} onChange={(event) => setAmount(event.target.value)} /></div>
               <div className="invoice-field"><label htmlFor="invoice-currency">Currency</label><Input id="invoice-currency" readOnly={!!meritCopy || accountLines} value={currency} maxLength={6} onChange={(event) => setCurrency(event.target.value.toUpperCase())} /></div>
             </div>
             {!meritCopy && <div className="invoice-field">
@@ -1615,14 +1610,20 @@ export function InvoiceEditorDialog({
             </div>}
           </div>
           <div className="invoice-form-grid">
-            <div className="invoice-field"><label htmlFor="invoice-issue-date">Issue date</label><Input id="invoice-issue-date" type="date" value={issueDate} onChange={(event) => setIssueDate(event.target.value)} /></div>
-            <div className="invoice-field"><label htmlFor="invoice-due-date">Due date</label><Input id="invoice-due-date" type="date" min={issueDate} value={dueDate} onChange={(event) => setDueDate(event.target.value)} /></div>
+            <div className="invoice-field"><label htmlFor="invoice-issue-date">Issue date</label><CalendarDatePicker ariaLabel="Issue date" value={issueDate} onChange={setIssueDate}/></div>
+            <div className="invoice-field"><label htmlFor="invoice-due-date">Due date</label><CalendarDatePicker ariaLabel="Due date" value={dueDate} onChange={setDueDate}/></div>
           </div>
           {!meritCopy && !accountLines && <div className="invoice-form-grid">
-            <div className="invoice-field"><label htmlFor="invoice-period-start">Service period start <Button className="text-link-button" type="button" onClick={() => { setPeriodStart(lastWeek.fromDate); setPeriodEnd(lastWeek.toDate); }}>Last week</Button></label><Input id="invoice-period-start" type="date" value={periodStart} onChange={(event) => { setPeriodStart(event.target.value); setPeriodEnd(event.target.value ? addDays(event.target.value, 6) : ""); }} /></div>
-            <div className="invoice-field"><label htmlFor="invoice-period-end">Service period end</label><Input id="invoice-period-end" type="date" min={periodStart || undefined} value={periodEnd} onChange={(event) => setPeriodEnd(event.target.value)} /></div>
+            <div className="invoice-field"><label htmlFor="invoice-period-start">Service period start <Button className="text-link-button" type="button" onClick={() => { setPeriodStart(lastWeek.fromDate); setPeriodEnd(lastWeek.toDate); }}>Last week</Button></label><CalendarDatePicker ariaLabel="Period start" value={periodStart} onChange={d=>{setPeriodStart(d);setPeriodEnd(d?addDays(d,6):"")}}/></div>
+            <div className="invoice-field"><label htmlFor="invoice-period-end">Service period end</label><CalendarDatePicker ariaLabel="Period end" value={periodEnd} onChange={setPeriodEnd}/></div>
           </div>}
           {!meritCopy && !accountLines && <div className="invoice-field"><label htmlFor="invoice-description">Description / Merit item</label><Textarea id="invoice-description" rows={3} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="What this invoice covers" /></div>}
+          {!meritCopy&&!accountLines&&!invoice?.externalId&&<div className="ops">
+          {items.map((l,i)=><div key={i} className="op-line">
+          <Input aria-label={"Item "+(i+1)} required value={l.description} placeholder="Account or service" maxLength={140} onChange={e=>revise(items.map((v,j)=>i===j?{...v,description:e.target.value}:v))}/>
+          <Input aria-label={"Line amount "+(i+1)} required type="number" min="0.01" step="0.01" value={l.amount} onChange={e=>revise(items.map((v,j)=>i===j?{...v,amount:e.target.value}:v))}/>
+          <button type="button" disabled={!!invoice?.manualLines&&items.length===1} aria-label={"Remove line "+(i+1)} onClick={()=>revise(items.filter((_,j)=>i!==j))}>×</button></div>)}
+          <button type="button" onClick={()=>revise([...(items.length?items:[{description,amount}]),{description:"",amount:""}])}>+ Add line</button></div>}
           {meritCopy && <InvoiceCopyLines copy={meritCopy} />}
           {invoice?.revenueLines && <RevenueInvoiceLines invoice={invoice} />}
           {invoice?.externalId ? <div className="row-actions"><span>Save to Merit</span><InfoPopover label="saving invoice edits">Only unpaid invoices can be replaced. The original details and PDF are backed up first. The invoice number and dashboard links stay the same. Saving does not email the replacement.</InfoPopover></div> : <div className="income-callout"><CircleAlert size={16} /><span>{duplicateSourceInvoiceNumber ? "This copy has not been saved. Closing this window discards it. Saving creates one new dashboard draft; Merit remains unchanged until you choose a send action." : "Saving here creates or updates a dashboard draft only. Nothing is written to Merit until you choose a send action."}</span></div>}
@@ -1678,6 +1679,7 @@ function SendInvoicesDialog({
       ? "This invoice needs a current Merit tax and a valid Merit customer before it can be sent. Keep the draft, edit the missing details, then send it from the invoice table."
       : null;
 
+  const canEmail=invoices.every(i=>emailEligible(providersById.get(i.providerId??"")?.name??""));
   async function send(mode: MeritSendMode) {
     if (!acknowledged || sendUnavailableReason) return;
     setBusyMode(mode);
@@ -1717,13 +1719,14 @@ function SendInvoicesDialog({
         {sendUnavailableReason && (
           <div className="income-callout warning"><CircleAlert size={16} /><span>{sendUnavailableReason}</span></div>
         )}
+        {!canEmail&&<small>Email delivery is available for Kissterra only.</small>}
         <div className={`send-option-grid${deliveryOnly ? " single" : ""}`}>
           {deliveryOnly ? (
-            <button type="button" className="send-option-card primary" disabled={!acknowledged || busyMode !== null || Boolean(sendUnavailableReason)} onClick={() => void send("deliver")}><span className="send-option-icon"><Mail size={20} /></span><strong>{isDeliveryRetry ? "Retry Merit delivery" : "Deliver through Merit"}</strong><small>Ask Merit to email/deliver the existing invoice to the client without creating another invoice.</small><span className="send-option-action">{busyMode === "deliver" ? <Loader2 className="spin" size={16} /> : <>{isDeliveryRetry ? "Retry delivery" : "Deliver existing invoice"} <ChevronRight size={15} /></>}</span></button>
+            <button type="button" className="send-option-card primary" disabled={!canEmail||!acknowledged || busyMode !== null || Boolean(sendUnavailableReason)} onClick={() => void send("deliver")}><span className="send-option-icon"><Mail size={20} /></span><strong>{isDeliveryRetry ? "Retry Merit delivery" : "Deliver through Merit"}</strong><small>Ask Merit to email/deliver the existing invoice to the client without creating another invoice.</small><span className="send-option-action">{busyMode === "deliver" ? <Loader2 className="spin" size={16} /> : <>{isDeliveryRetry ? "Retry delivery" : "Deliver existing invoice"} <ChevronRight size={15} /></>}</span></button>
           ) : (
             <>
               <button type="button" className="send-option-card" disabled={!acknowledged || busyMode !== null || Boolean(sendUnavailableReason)} onClick={() => void send("save")}><span className="send-option-icon"><FilePlus2 size={20} /></span><strong>Save draft{draftCount === 1 ? "" : "s"} in Merit</strong><small>Create the selected drafts in Merit. Existing Merit invoices stay unchanged.</small><span className="send-option-action">{busyMode === "save" ? <Loader2 className="spin" size={16} /> : <>Choose save only <ChevronRight size={15} /></>}</span></button>
-              <button type="button" className="send-option-card primary" disabled={!acknowledged || busyMode !== null || Boolean(sendUnavailableReason)} onClick={() => void send("deliver")}><span className="send-option-icon"><Mail size={20} /></span><strong>{mixedSelection ? "Create & deliver all" : "Save & deliver"}</strong><small>Create each draft, then ask Merit to deliver every selected invoice to its saved customer.</small><span className="send-option-action">{busyMode === "deliver" ? <Loader2 className="spin" size={16} /> : <>Choose save & deliver <ChevronRight size={15} /></>}</span></button>
+              <button type="button" className="send-option-card primary" disabled={!canEmail||!acknowledged || busyMode !== null || Boolean(sendUnavailableReason)} onClick={() => void send("deliver")}><span className="send-option-icon"><Mail size={20} /></span><strong>{mixedSelection ? "Create & deliver all" : "Save & deliver"}</strong><small>Create each draft, then ask Merit to deliver every selected invoice to its saved customer.</small><span className="send-option-action">{busyMode === "deliver" ? <Loader2 className="spin" size={16} /> : <>Choose save & deliver <ChevronRight size={15} /></>}</span></button>
             </>
           )}
         </div>
@@ -1838,7 +1841,7 @@ function BulkMarkPaidDialog({
         <div className="merit-unchanged-banner"><CircleAlert size={18} /><div><strong>Merit will stay unchanged</strong><span>This records each invoice’s full outstanding balance in the dashboard. It does not mark invoices paid in Merit.</span></div></div>
         {error && <div className="inline-error">{error}</div>}
         <div className="payment-balance-line"><span>{invoices.length} unpaid invoice{invoices.length === 1 ? "" : "s"}</span>{Object.entries(totals).sort().map(([currency, amount]) => <strong key={currency}>{money(amount, currency)}</strong>)}</div>
-        <div className="form-grid"><label>Payment date<Input type="date" value={paidAt} onChange={(event) => setPaidAt(event.target.value)} /></label><label>Paid in / source<NativeSelect value={source} onValueChange={(value) => setSource(value as PaymentSource)}>{paymentSourceOptions.map((item) => <NativeSelectOption key={item.value} value={item.value}>{item.label}</NativeSelectOption>)}</NativeSelect></label></div>
+        <div className="form-grid"><label>Payment date<CalendarDatePicker ariaLabel="Date received" value={paidAt} onChange={day => setPaidAt(day)} /></label><label>Paid in / source<NativeSelect value={source} onValueChange={(value) => setSource(value as PaymentSource)}>{paymentSourceOptions.map((item) => <NativeSelectOption key={item.value} value={item.value}>{item.label}</NativeSelectOption>)}</NativeSelect></label></div>
         <label>Account / wallet<Input value={accountName} onChange={(event) => setAccountName(event.target.value)} placeholder="Optional" /></label>
         <label>Payment note<Textarea rows={3} value={note} onChange={(event) => setNote(event.target.value)} placeholder="Optional context applied to every payment" /></label>
         <div className="modal-actions"><Button type="button" className="secondary-button" onClick={onClose} disabled={submitting}>Cancel</Button><Button type="submit" className="primary-button" disabled={submitting || !paidAt}>{submitting ? <Loader2 className="spin" size={16} /> : <Check size={16} />} Record {invoices.length} paid</Button></div>
@@ -2052,7 +2055,7 @@ export function MarkPaidDialog({ paymentAllocations, invoice, onClose, onSubmit 
         {selectedSuggestion && <div className="row-actions payment-match-status"><span className="status-pill good">{selectedSuggestion.kind === "linked" ? "Matched to invoice" : selectedSuggestion.kind === "exact" ? "Exact match found" : "Review amount difference"}</span><InfoPopover label="Payment match details"><p>{selectedSuggestion.reason}</p><p>Confirming this payment adds it to the collection forecast history. Confirmed bank payments within $100 of the remaining balance are recorded as paid automatically. Actual cash and the accepted difference are stored separately.</p></InfoPopover></div>}
         {!candidatesLoading && suggestions && !suggestions.searchComplete && <div className="inline-error">The automatic search could not cover all bank history. Review the match or load older transactions.</div>}
         {!candidatesLoading && suggestions && !suggestions.recommendedTransactionId && suggestions.suggestions.length > 0 && <div className="field-help" role="status">Review the possible matches before recording payment.</div>}
-        <div className="form-grid"><label>Amount<Input type="number" min="0.01" max={maximumPayment || undefined} step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} /></label><label>Payment date<Input type="date" value={paidAt} onChange={(event) => setPaidAt(event.target.value)} /></label></div>
+        <div className="form-grid"><label>Amount<Input type="number" min="0.01" max={maximumPayment || undefined} step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} /></label><label>Payment date<CalendarDatePicker ariaLabel="Date received" value={paidAt} onChange={day => setPaidAt(day)} /></label></div>
         <div className="form-grid"><label>Payment source<NativeSelect value={source} disabled={Boolean(selectedTransaction)} onValueChange={(value) => { paymentEditedRef.current = true; setSource(value as PaymentSource); }}><NativeSelectOption value="" disabled>Choose payment source</NativeSelectOption>{paymentSourceOptions.map((item) => <NativeSelectOption key={item.value} value={item.value}>{item.label}</NativeSelectOption>)}</NativeSelect></label><label>Account / wallet<Input value={accountName} onChange={(event) => setAccountName(event.target.value)} placeholder="Bank account or wallet" /></label></div>
         <label>Transaction reference<Input value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Bank or internal reference" /></label>
         <label>Payment note<Textarea rows={3} value={note} onChange={(event) => setNote(event.target.value)} placeholder="Optional context for this payment" /></label>

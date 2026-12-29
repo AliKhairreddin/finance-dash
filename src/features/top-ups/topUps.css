@@ -56,11 +56,24 @@
     width: 100%;
   }
 
-  .topup-toolbar .topup-action-label,
-  .topup-toolbar .topup-select-all {
+  .topup-toolbar .topup-action-label {
     display: none;
   }
 
+  .topup-toolbar .topup-list-controls {
+    display: grid;
+    grid-template-columns: minmax(90px,1fr) minmax(90px,1fr) auto auto auto;
+    gap: 5px;
+  }
+  .topup-list-controls:has(.primary-button) > :is(input,.searchable-select) {
+    display: none;
+  }
+  .topup-toolbar .topup-list-controls:has(.primary-button),
+  .topup-toolbar .topup-list-controls:has(button:nth-of-type(3)) {
+    display: flex;
+    justify-content: flex-end;
+  }
+  .topup-toolbar .topup-list-controls > button {padding-inline:8px; font-size:12px}
   .topup-list-controls > .searchable-select {
     flex: 1 1 10rem;
   }

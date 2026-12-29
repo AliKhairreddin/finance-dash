@@ -1,3 +1,4 @@
+import {FundingButton} from "../operations/OpenBalance";
 import { useCallback, useEffect, useState } from "react";
 import { Check, Copy, ExternalLink, FileText, Loader2, RefreshCw, Trash2, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -50,6 +51,13 @@ export function TopUpsView({ apiBase, administrator = false }: { apiBase: string
   const chosen = selectable.filter(r => selectedIds.includes(r._id));
   const allSelected = selectable.length > 0 && chosen.length === selectable.length;
   const detail = rows.find(r => r._id === selected);
+  useEffect(()=>{
+    if(administrator&&!apiBase.startsWith("/api/preview/")&&detail?.status==="pending"&&!detail.deletedAt){
+      const id=detail._id;
+      const timer=setTimeout(()=>void markSeen([id]),650);
+      return ()=>clearTimeout(timer);
+    }
+  },[administrator,apiBase,detail?._id,detail?.status,detail?.deletedAt]);
   async function deleteSelected() {
     if (!deleteTargets) return;
     setDeleting(true); setDeleteError(""); let completed = 0;
@@ -67,6 +75,31 @@ export function TopUpsView({ apiBase, administrator = false }: { apiBase: string
       if (completed) { setNotice(`${completed} request${completed === 1 ? "" : "s"} deleted. Restore them from Deleted requests.`); window.dispatchEvent(new Event("finance:top-ups-changed")); }
       await refresh().catch(e => setError(String(e))); setDeleting(false);
     }
+  }
+  async function markSeen(ids:string[]){
+    setDeleting(true);
+    try{
+      for(let offset=0;offset<ids.length;offset+=25)await request(apiBase+"/notifications",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ids:ids.slice(offset,offset+25),requests:true})});
+      setNotice("Notifications cleared. Approval status is unchanged.");
+      setSelectedIds([]);
+    }catch{setError("Could not clear all notifications.")}finally{
+      setDeleting(false);window.dispatchEvent(new Event("finance:actions-changed"));
+    }
+  }
+  const payable=chosen.filter(r=>r.status==="approved");
+  async function markSelected(){
+    if(!payable.length||deleting||!confirm("Record "+payable.length+" completed payments? Only approved requests will be marked paid. This updates Telegram and does not transfer funds."))return;
+    setDeleting(true);setNotice("");setError("");
+    const done=new Set<string>(),failed:number[]=[];
+    try{
+     for(const r of payable){
+       try{await request(apiBase+"/top-ups/"+r._id+"/action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"paid",version:r.version})});done.add(r._id)}
+       catch{failed.push(r.number)}
+     }
+     setSelectedIds(old=>old.filter(id=>!done.has(id)));
+     await refresh();
+     setNotice(done.size+" marked paid"+(failed.length?". Check requests #"+failed.join(", #"):""));
+    }catch{setError("Refresh the list to verify payment status.")}finally{setDeleting(false);window.dispatchEvent(new Event("finance:top-ups-changed"))}
   }
   const deleteLabel = chosen.length ? `Delete selected (${chosen.length})` : "Delete selected";
   return <section className="panel wide-panel topup-requests">
@@ -94,7 +127,7 @@ export function TopUpsView({ apiBase, administrator = false }: { apiBase: string
         </div>
       </div>
       <div className="topup-list-controls">
-        <Input aria-label="Search top-up requests" placeholder="Search requests" value={search} onChange={e => setSearch(e.target.value)} />
+        <Input aria-label="Search top-up requests" placeholder="Search" value={search} onChange={e => setSearch(e.target.value)} />
         <NativeSelect aria-label="Filter top-up status" value={status} onValueChange={value => setStatus(value as typeof status)}>
           <NativeSelectOption value="all">All statuses</NativeSelectOption>
           <NativeSelectOption value="pending">Pending approval</NativeSelectOption>
@@ -107,6 +140,8 @@ export function TopUpsView({ apiBase, administrator = false }: { apiBase: string
           <Button className="topup-select-all" variant="outline" disabled={!selectable.length || deleting} onClick={() => setSelectedIds(allSelected ? [] : selectable.map(r => r._id))}>
             {allSelected ? "Clear selection" : "Select all"}
           </Button>
+          {chosen.some(r=>r.status==="pending")&&<Button disabled={deleting} variant="outline" onClick={()=>markSeen(chosen.filter(r=>r.status==="pending").map(r=>r._id))}>Read</Button>}
+          {!!payable.length&&<Button data-bulk-paid="true" className="primary-button" disabled={deleting} onClick={markSelected}>Mark paid · {payable.length}</Button>}
           <Button variant="destructive" aria-label={deleteLabel} title={deleteLabel} disabled={!chosen.length || deleting} onClick={() => { setDeleteTargets(chosen); setDeleteError(""); }}>
             <Trash2 size={15} /><span className="topup-action-label">{deleteLabel}</span>
           </Button>
@@ -150,7 +185,10 @@ export function TopUpsView({ apiBase, administrator = false }: { apiBase: string
                 <td className="topup-next"><small>{labels.expectedThreeDaysSpend} · USD</small>{amount(r.expectedThreeDaysSpend, "USD")}</td>
                 <td className="topup-state">
                   <span className={`status-pill ${r.status === "paid" ? "good" : "warning"}`}>{title(r.status)}</span>
-                  {r.notificationError && <small className="inline-error">Telegram delivery failed</small>}
+                  {administrator&&r.proof&&<a href={apiBase+"/top-ups/"+r._id+"/proof"} target="_blank" rel="noreferrer">Payment proof · {r.proof.actor}</a>}
+    {r.matchedBankId&&<small>Confirmed by bank · {r.matchedBankId}</small>}
+    {administrator&&r.status==="paid"&&!r.deletedAt&&<FundingButton request={r}/>}
+    {r.notificationError && <small className="inline-error">Telegram delivery failed</small>}
                 </td>
                 <td className="topup-created">{created.toLocaleDateString()}<small>{created.toLocaleTimeString()}</small></td>
                 <td className="topup-invoice">{!r.documentId || !r.fileName ? "—" : r.contentType === "application/pdf" ? <PdfPreviewButton sourceUrl={`${apiBase}/top-ups/${r._id}/invoice`} fileName={r.fileName} /> : <a href={`${apiBase}/top-ups/${r._id}/invoice`} target="_blank" rel="noreferrer">View invoice</a>}</td>

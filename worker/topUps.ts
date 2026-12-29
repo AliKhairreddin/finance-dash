@@ -9,7 +9,7 @@ import { validateTopUpInput, validateTopUpAmount, formatTopUpAmount, topUpAmount
 import { boundedBytes, ingestDocument, secureHeaderMatches } from "./documentIntake";
 import { documentMaximumBytes } from "../shared/financialDocuments";
 import { getDashboardSession } from "./auth";
-import { parseTelegramAuthUsers, sendPrivateTelegramNotice, telegramApi, TelegramRequestRejected } from "./telegram";
+import { downloadTelegramAttachment,parseTelegramAuthUsers, sendPrivateTelegramNotice, telegramApi, TelegramRequestRejected } from "./telegram";
 import { draftApi, prepareTopUpDraft } from "./topUpDrafts";
 const client = (env: WorkerEnv) => new ConvexHttpClient(env.CONVEX_URL);
 const auth = (env: WorkerEnv) => ({ serviceToken: env.CONVEX_SERVICE_TOKEN });
@@ -216,7 +216,7 @@ async function updateTopUpCard(env: WorkerEnv, convex: ConvexHttpClient, r: Doc<
   await convex.mutation(api.topUps.saveMessage, { ...auth(env), id, version, messageId });
 }
 export async function handleTopUpTelegram(value: unknown, env: WorkerEnv): Promise<boolean> {
-  const update = value as { callback_query?: { id: string; data?: string; from?: TelegramTopUpUser; message?: { message_id: number; chat: { id: number } } }; message?: { chat: { id: number }; from?: TelegramTopUpUser; sender_chat?: { id: number }; text?: string; reply_to_message?: { message_id: number } } };
+  const update = value as { callback_query?: { id: string; data?: string; from?: TelegramTopUpUser; message?: { message_id: number; chat: { id: number } } }; message?: { chat: { id: number }; from?: TelegramTopUpUser; sender_chat?: { id: number }; message_id?:number; photo?:{file_id:string,file_unique_id:string,file_size?:number}[]; caption?:string; text?: string; reply_to_message?: { message_id: number } } };
   const cb = update?.callback_query;
   if (cb?.data?.startsWith("tu:")) {
     let message = "Request updated", failed = false;
@@ -239,7 +239,27 @@ export async function handleTopUpTelegram(value: unknown, env: WorkerEnv): Promi
   const m = update?.message;
   if (m && String(m.chat?.id) === group(env) && m.reply_to_message && m.from) {
     if (m.sender_chat || m.from.is_bot || !Number.isSafeInteger(m.from.id) || m.from.id <= 0) return true;
-    const convex = client(env); const r = await convex.query(api.topUps.findAdjustment, { ...auth(env), promptId: m.reply_to_message.message_id, userId: String(m.from.id) }); if (!r) return true;
+    const convex = client(env);
+    const method=(m.text??m.caption??"").trim().match(/^(trust(?: wallet)?|kraken)$/i)?.[0];
+    const photo=m.photo?.at(-1);
+    if((method||photo)&&String(m.from.id)===telegramPerson(env,"Ali M").chatId&&m.message_id&&Number.isSafeInteger(m.reply_to_message.message_id)){
+      const person=await telegramTopUpApprover(env,m.from);if(!person)return true;
+      const reply=await convex.query(api.topUps.proofTarget,{...auth(env),promptId:m.reply_to_message.message_id});
+      if(!reply||reply.proof?.messageId===m.message_id)return true;
+      let storageId:Id<"_storage">|undefined;
+      if(photo&&!reply.proof){
+        const bytes=await downloadTelegramAttachment(env,{fileId:photo.file_id,uniqueId:photo.file_unique_id,fileName:"receipt.jpg",contentType:"image/jpeg",size:photo.file_size});
+        const view=new Uint8Array(bytes);
+        if(view[0]!==255||view[1]!==216||view[2]!==255)return true;
+        const url=await convex.mutation(api.dashboard.generateExpenseDocumentUploadUrl,auth(env));
+        const res=await fetch(url,{method:"POST",headers:{"Content-Type":"image/jpeg"},body:bytes,signal:AbortSignal.timeout(20000)});
+        if(!res.ok)throw Error("Receipt upload failed");
+        storageId=(await res.json() as {storageId:Id<"_storage">}).storageId;
+      }
+      if(method||storageId)await convex.mutation(api.topUps.proof,{...auth(env),id:reply._id,promptId:m.reply_to_message.message_id,actor:person.username,messageId:m.message_id,storageId,method:method?(/^trust/i.test(method)?"Trust Wallet":"Kraken"):undefined});
+      return true;
+    }
+    const r = await convex.query(api.topUps.findAdjustment, { ...auth(env), promptId: m.reply_to_message.message_id, userId: String(m.from.id) }); if (!r) return true;
     const person = await telegramTopUpApprover(env, m.from); if (!person) return true;
     const raw = m.text?.trim() ?? "", decimals = topUpAmountDecimals(r.currency);
     try { if (!new RegExp(`^\\d+(?:\\.\\d{1,${decimals}})?$`).test(raw)) throw new Error(); validateTopUpAmount(Number(raw), r.currency); }
@@ -262,10 +282,16 @@ export async function handleTopUpApi(request: Request, env: WorkerEnv): Promise<
       const body = JSON.parse(new TextDecoder().decode(await boundedBytes(request.body, 24_000)));
       return json(await convex.mutation(api.topUps.deleteBatch, { ...auth(env), requests: body.requests, actor: session.username }));
     }
-    const match = /^\/api\/top-ups\/([^/]+)(?:\/(invoice|action|draft|draft-options|retry-notification|reconcile-draft|delete|restore))?$/.exec(url.pathname); if (!match) return json({ message: "Not found" }, 404); const id = match[1] as Id<"topUpRequests">;
+    const match = /^\/api\/top-ups\/([^/]+)(?:\/(invoice|proof|action|draft|draft-options|retry-notification|reconcile-draft|delete|restore))?$/.exec(url.pathname); if (!match) return json({ message: "Not found" }, 404); const id = match[1] as Id<"topUpRequests">;
     if (request.method === "GET" && match[2] === "invoice") return invoice(env, id);
     if (request.method === "GET" && !match[2]) return json(await convex.query(api.topUps.get, { ...auth(env), id }));
     const session = await getDashboardSession(request, env); if (session?.role !== "administrator") return json({ message: "Administrator access required" }, 403);
+    if(request.method==="GET"&&match[2]==="proof"){
+     const url=await convex.query(api.topUps.proofUrl,{...auth(env),id});
+     if(!url)return json({message:"Proof not available"},404);
+     const file=await fetch(url);if(!file.ok)return json({message:"Receipt unavailable"},503);
+     return new Response(file.body,{headers:{"Content-Type":"image/jpeg","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
+    }
     if (request.method === "GET" && match[2] === "draft-options") { const bank = await draftApi(env); return json((await bank.accounts()).map(({ id, name, currency, state }) => ({ id, name, currency, state }))); }
     if (request.method !== "POST") return json({ message: "Method not allowed" }, 405);
     if (request.headers.get("Origin") !== url.origin) return json({ message: "Submit this action from the dashboard" }, 403);

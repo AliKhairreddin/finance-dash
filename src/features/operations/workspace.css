@@ -1,0 +1,379 @@
+/* Shared dashboard hierarchy. The public reports and statement app have their own themes. */
+.app-shell {
+  --ledger-accent: #10675f;
+  --ledger-fill: #e2f4ee;
+  --ledger-link: #2059bb;
+  --ink: #18253b;
+  --app-muted: #576679;
+  --line: #dce3ea;
+  --line-soft: #ebeff4;
+  --hover-bg: #f0f5fa;
+  --panel-soft: #f6f8fb;
+  --table-head-bg: #f6f8fb;
+  --row-hover: #f3f7fb;
+  --primary-bg: #115e59;
+  --primary-hover-bg: #104843;
+  --primary-shadow: none;
+  --tab-active-bg: var(--ledger-fill);
+  --tab-active-border: color-mix(in srgb, var(--ledger-accent) 25%, transparent);
+  --tab-active-text: var(--ledger-accent);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.dark .app-shell {
+  --ledger-accent: #88e0d3;
+  --ledger-fill: #123630;
+  --ledger-link: #a8c6ff;
+  --ink: #edf4fc;
+  --app-muted: #a9b9cc;
+  --panel: #141f30;
+  --panel-soft: #1a283c;
+  --line: #314258;
+  --line-soft: #26354a;
+  --hover-bg: #25364a;
+  --table-head-bg: #1b293b;
+  --row-hover: var(--hover-bg);
+  --primary-text: white;
+  --control-bg: #142033;
+}
+.app-shell .main-column {
+  background: color-mix(in srgb, var(--panel-soft) 84%, var(--panel));
+}
+.app-shell .sidebar-nav .active,
+.app-shell .mobile-nav-menu .active {
+  background: var(--ledger-fill);
+  color: var(--ledger-accent);
+  font-weight: 650;
+  box-shadow: inset 3px 0 var(--ledger-accent);
+}
+.app-shell .sidebar-nav .active svg,
+.app-shell .sidebar-brand svg:first-child {
+  color: var(--ledger-accent);
+}
+.app-shell .sidebar-section-label {
+  color: var(--app-muted);
+  letter-spacing: 0.085em;
+}
+.app-shell .sidebar-nav a,
+.app-shell .sidebar-nav button {
+  border-radius: 7px;
+}
+.app-shell .route-stage {
+  min-width: 0;
+}
+.app-shell .route-stage > .ops {
+  padding-top: 4px;
+}
+.app-shell .panel {
+  border-color: var(--line);
+  box-shadow: 0 1px 2px #09203606;
+}
+.app-shell .panel-header {
+  background: var(--panel);
+  border-color: var(--line-soft);
+}
+.app-shell .panel-header h2 {
+  font-weight: 630;
+  letter-spacing: -0.025em;
+}
+.app-shell :is(.op-table, .data-table) th {
+  color: var(--app-muted);
+  background: var(--panel-soft);
+}
+.app-shell .data-table td.amount {
+  font-variant-numeric: tabular-nums;
+}
+.app-shell .op-table :is(a, .op-text),
+.app-shell .bridge-row a {
+  color: var(--ledger-link);
+}
+.app-shell .bridge-row a:hover,
+.app-shell .op-table a:hover {
+  text-decoration: underline;
+}
+.app-shell .op-table th:has(+ th) {
+  padding-right: 8px;
+}
+.app-shell .op-table th.numeric .sortable-table-head-row {
+  justify-content: flex-end;
+}
+.app-shell .op-table tr td[data-col="Without crypto"] {
+  background: color-mix(in srgb, var(--ledger-fill) 45%, transparent);
+  color: var(--ledger-accent);
+  font-weight: 650;
+}
+.app-shell .op-assignment > summary {
+  color: var(--ledger-link);
+  font-weight: 560;
+  cursor: pointer;
+  font-size: 12px;
+  margin-top: 3px;
+}
+.app-shell .op-assignment .op-actions {
+  gap: 3px;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.app-shell .op-head > .op-field:has(+ b) {
+  margin-right: 0;
+}
+.app-shell .op-head > .op-field + b {
+  margin-right: auto;
+  color: var(--app-muted);
+  font-weight: 500;
+  font-size: 13px;
+}
+.app-shell .op-search {
+  flex: 0 1 245px;
+}
+.app-shell .overview-bottom-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+.app-shell .bridge {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 20px;
+}
+.app-shell .bridge-row {
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--line-soft);
+  border-radius: 0;
+}
+.app-shell .bridge-row:is(:nth-child(4), :last-child) {
+  background: var(--ledger-fill);
+  color: var(--ledger-accent);
+  border-radius: 7px;
+}
+.app-shell .op-account-breakdown > summary {
+  cursor: pointer;
+  color: var(--ledger-link);
+  font-size: 13px;
+  font-weight: 560;
+  padding: 3px;
+}
+.app-shell .op-account-breakdown[open] > summary {
+  margin-bottom: 10px;
+}
+.app-shell .overview-grid .panel > .ops > .op-table {
+  border: 0;
+  border-radius: 0;
+}
+.app-shell .liquidity-hero .liquidity-hero-main {
+  background: var(--ledger-fill);
+  color: var(--ledger-accent);
+}
+.app-shell .liquidity-hero-main :is(strong, .liquidity-hero-title) {
+  color: inherit;
+}
+.app-shell .action-center.panel > .op-head {
+  padding: 0 14px 4px;
+}
+.app-shell .notice-count.unread {
+  color: var(--ledger-accent);
+  background: var(--ledger-fill);
+}
+.app-shell .notice-entry[data-unread="true"] {
+  background: color-mix(in srgb, var(--ledger-fill) 31%, var(--panel));
+}
+.app-shell .notice-entry[data-overdue="true"] .notice-state {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+.app-shell .cash-flow-editor-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.app-shell .cash-flow-editor-section .panel-header {
+  background: color-mix(in srgb, var(--ledger-fill) 55%, var(--panel));
+  padding: 12px 16px;
+}
+.app-shell .cash-flow-editor-section .panel-header h3 {
+  color: var(--ledger-accent);
+}
+.app-shell .cash-flow-editor-section .table-wrap {
+  border: 0;
+}
+.app-shell .cash-flow-metric-grid strong {
+  letter-spacing: -0.025em;
+}
+.app-shell .cash-flow-topbar .eyebrow {
+  color: var(--ledger-accent);
+}
+.app-shell
+  .cash-flow-page-stack
+  :is(.cash-flow-editor-fieldset, .cash-flow-editor-section, .cash-flow-entry-table) {
+  min-width: 0;
+}
+.app-shell .op-stats strong {
+  overflow-wrap: anywhere;
+}
+@media (min-width: 1100px) {
+  .app-shell .main-column {
+    padding-inline: clamp(18px, 1.9vw, 36px);
+  }
+  .app-shell .overview-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(365px, 0.76fr);
+    align-items: start;
+  }
+  .app-shell .op-account-breakdown {
+    grid-column: 1/-1;
+  }
+  .app-shell .overview-grid .bridge {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .app-shell .bridge {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .app-shell .action-center.panel > .op-head {
+    padding-inline: 9px;
+    gap: 5px;
+  }
+  .app-shell .action-center .op-tabs button {
+    font-size: 12px;
+    padding: 4px 6px;
+  }
+  .app-shell .action-center .op-head > button {
+    font-size: 11px;
+    padding: 4px;
+  }
+  .app-shell .op-head > h2 {
+    flex: 0 1 auto;
+  }
+  .app-shell .op-stats > div:first-child:nth-last-child(3) {
+    grid-column: 1/-1;
+  }
+  .app-shell .op-table tr td[data-col="Without crypto"] {
+    padding-inline: 5px;
+    border-radius: 5px;
+  }
+  .app-shell .op-table .op-text {
+    min-height: 28px;
+  }
+  .app-shell .op-table td:has(> small) small {
+    flex: 1 1 100%;
+  }
+  .app-shell .op-table td {
+    max-width: 100%;
+    min-width: 0;
+  }
+}
+@media print {
+  .app-shell .sidebar,
+  .app-shell .action-center,
+  .app-shell .ops button:not(.sortable-table-heading),
+  .app-shell .op-tabs {
+    display: none !important;
+  }
+  .app-shell,
+  .app-shell .main-column,
+  .app-shell .op-table {
+    display: block !important;
+    overflow: visible !important;
+    max-width: 100% !important;
+    height: auto !important;
+    padding: 0 !important;
+  }
+  .app-shell .ops tr {
+    break-inside: avoid;
+  }
+}
+
+.app-shell .banks-layout > .income-callout.warning {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.app-shell .banks-layout > .income-callout.warning .secondary-button {
+  width: auto;
+  min-width: 0;
+  flex: 0 0 auto;
+}
+.app-shell .route-stage > .op-tabs {
+  margin-bottom: 12px;
+}
+.app-shell .topup-list-controls > input {
+  width: 100%;
+  min-width: 0;
+}
+.app-shell .topup-list-controls > button {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 0;
+}
+@media (max-width: 640px) {
+  .app-shell .topup-toolbar .topup-list-controls {
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto;
+    justify-content: stretch;
+  }
+  .app-shell .topup-list-controls > .searchable-select {
+    min-width: 0;
+    width: 100%;
+  }
+  .app-shell .topup-list-controls > button.primary-button {
+    flex: 1 1 auto;
+  }
+  .app-shell .topup-toolbar .topup-list-controls:has(.primary-button) > input,
+  .app-shell .topup-toolbar .topup-list-controls:has(.primary-button) > .searchable-select {
+    display: none;
+  }
+  .app-shell .topup-list-controls input {
+    font-size: 13px;
+  }
+}
+
+.app-shell details.monday-close {
+  display: block;
+  padding: 12px 16px;
+}
+.app-shell .monday-close summary {
+  font-size: 13px;
+}
+.app-shell .monday-close .op-pill {
+  margin-inline-start: 10px;
+}
+.app-shell .monday-close .op-actions {
+  margin-bottom: 12px;
+}
+.app-shell .monday-close .op-table + small {
+  margin-top: 8px;
+}
+.app-shell .trend-row {
+  display: grid;
+  grid-template-columns: minmax(60px, auto) 1fr minmax(97px, auto);
+  gap: 12px;
+  align-items: center;
+  margin-top: 12px;
+  font-size: 13px;
+}
+.app-shell .trend-row .track {
+  background: var(--panel-soft);
+  height: 12px;
+  border-radius: 3px;
+  position: relative;
+}
+.app-shell .trend-row .fill {
+  display: block;
+  position: absolute;
+  background: var(--ledger-accent);
+  height: 100%;
+  border-radius: 3px;
+}
+.app-shell .trend-row .fill.loss {
+  background: #c85850;
+}
+.app-shell .trend-row strong {
+  text-align: right;
+}
+.app-shell .trend-row a {
+  color: var(--ledger-link);
+}
+@media (max-width: 620px) {
+  .app-shell .monday-close .op-pill {
+    margin: 4px 0 0;
+    display: flex;
+    width: fit-content;
+  }
+}

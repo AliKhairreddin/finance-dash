@@ -221,6 +221,7 @@ export interface Provider {
   taxId?: string;
   defaultCurrency?: string;
   paymentTermsDays?: number;
+  receiptFee?: { source: string; currency: string; amount: number };
   meritCustomerId?: string;
   meritSupplierId?: string;
   defaultMeritTaxId?: string;
@@ -344,6 +345,8 @@ export interface RevenueInvoiceLine {
 }
 
 export interface Invoice {
+  weeklyKeys?: string[];
+  manualLines?: import("./weeklyIncome").ManualLine[];
   revenueLines?: RevenueInvoiceLine[];
   meritCopy?: MeritInvoiceCopy;
   entity?: WiseEntity;
@@ -961,6 +964,7 @@ export interface ImportWiseStatementResult {
 }
 
 export interface CreateInvoicePayload {
+  manualLines?: import("./weeklyIncome").ManualLine[];
   meritCopy?: MeritInvoiceCopy;
   transactionId?: string;
   providerId?: string;
@@ -1016,6 +1020,7 @@ export interface MatchExpensePaymentPayload {
 }
 
 export interface UpdateInvoicePayload {
+  manualLines?: import("./weeklyIncome").ManualLine[];
   meritCopy?: MeritInvoiceCopy;
   providerId?: string;
   customerName: string;
@@ -1151,6 +1156,7 @@ export interface CreateProviderPayload {
   taxId?: string;
   defaultCurrency?: string;
   paymentTermsDays?: number;
+  receiptFee?: { source: string; currency: string; amount: number };
   meritCustomerId?: string;
   meritSupplierId?: string;
   defaultMeritTaxId?: string;

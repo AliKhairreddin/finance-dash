@@ -466,6 +466,7 @@ function companyDetails(payload: CreateProviderPayload | UpdateProviderPayload):
   | "taxId"
   | "defaultCurrency"
   | "paymentTermsDays"
+  | "receiptFee"
   | "meritCustomerId"
   | "meritSupplierId"
   | "defaultMeritTaxId"
@@ -483,6 +484,9 @@ function companyDetails(payload: CreateProviderPayload | UpdateProviderPayload):
     taxId: cleanOptional(payload.taxId),
     defaultCurrency: cleanOptional(payload.defaultCurrency),
     paymentTermsDays: cleanOptionalNumber(payload.paymentTermsDays),
+    receiptFee: payload.receiptFee && /^[a-z]{2,20}$/.test(payload.receiptFee.source)
+      && /^[A-Z]{3}$/.test(payload.receiptFee.currency) && Number.isFinite(payload.receiptFee.amount)
+      && payload.receiptFee.amount > 0 ? {source:payload.receiptFee.source,currency:payload.receiptFee.currency,amount:payload.receiptFee.amount} : undefined,
     meritCustomerId: cleanOptional(payload.meritCustomerId),
     meritSupplierId: cleanOptional(payload.meritSupplierId),
     defaultMeritTaxId,

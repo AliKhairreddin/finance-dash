@@ -80,15 +80,14 @@ export function trackerAmounts(item: TrackerItem, receipts: TrackerReceipt[], in
 export function trackerTiming(item: Pick<TrackerItem, "expectedDate">, outstanding: number, date = trackerClock().date) {
   if (!outstanding) return "Received";
   if (!item.expectedDate) return "Confirm date";
-  if (date >= trackerShift(item.expectedDate, 2)) return "Overdue";
-  if (date === trackerShift(item.expectedDate, 1)) return "Grace day";
+  if (date > item.expectedDate) return "Overdue";
   return date === item.expectedDate ? "Due today" : "Expected";
 }
 export function trackerInView(item: TrackerItem, amounts: ReturnType<typeof trackerAmounts>, view: TrackerView, date = trackerClock().date) {
   if (item.archived) return false;
   if (item.kind === "monthly") return view === "To invoice" && !item.sent;
   if (view === "Received") return amounts.status === "Received";
-  if (view === "To invoice") return (item.kind === "tariq" && amounts.status === "Received" && !item.invoiceId);
+  if (view === "To invoice") return (item.category==="Monthly"&&!item.invoiceId&&!item.sent)||(item.kind === "tariq" && amounts.status === "Received" && !item.invoiceId);
   if (view === "Tariq follow-ups") return item.kind === "tariq" && amounts.outstanding > 0;
   if (view === "Needs review") return Boolean(item.review || (!item.expectedDate && amounts.outstanding > 0));
   if (view === "Merit invoices") return Boolean(item.invoiceId) && amounts.outstanding > 0;

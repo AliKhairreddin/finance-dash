@@ -14,6 +14,8 @@ export const paymentNoticeResult = v.union(
 );
 export const topUpStatus = v.union(v.literal("pending"), v.literal("approved"), v.literal("paid"), v.literal("rejected"));
 export const topUpFields = { ...topUpInputFields,
+  proof:v.optional(v.object({storageId:v.id("_storage"),at:v.string(),actor:v.string(),messageId:v.number()})),
+  matchedBankId:v.optional(v.string()),
   kind: v.optional(v.literal("flex_cognitive")),
   number: v.number(), documentId: v.optional(v.id("financialDocuments")), fileName: v.optional(v.string()), contentType: v.optional(v.string()),
   status: topUpStatus, version: v.number(), originalAmount: v.number(),

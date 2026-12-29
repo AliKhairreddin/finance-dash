@@ -1,3 +1,9 @@
+import "./features/operations/workspace.css";
+import {FinanceBook, Grid as OperationGrid,Tabs as OperationTabs} from "@/features/operations/Book";
+import {WeeklyRevenue} from "@/features/operations/WeeklyRevenue";
+import {OpenBalance} from "@/features/operations/OpenBalance";
+import {PartnerBook,CodeMovement} from "@/features/operations/PartnerBook";
+import {CloseWorkspace,MonthlyAnalytics} from "@/features/operations/CloseWorkspace";
 import { canManageCollections } from "../shared/collections";
 import { CollectionSettings } from "./features/receivables/Collections";
 import { activePreview, dashboardApiBase as apiBase } from "@/lib/dashboard-preview";
@@ -254,6 +260,7 @@ type BankTransactionDateRange = {
   toDate: string;
 };
 type TransactionPageRequest = {
+  hideCards?:boolean;
   sourceFilter?: string;
   slashVirtualAccountId?: string;
   key: string;
@@ -736,6 +743,9 @@ function App() {
   const [teamFilter, setTeamFilter] = useUrlState("bankTeam", "all");
   const [bankAccountFilter, setBankAccountFilter] = useUrlState("bankAccount", "all");
   const [slashVirtualAccountFilter] = useSlashVirtualAccountFilter();
+  const [cardVisibility,toggleCards]=useUrlState("hideCards","0",{allowedValues:["0","1"]});
+  const [rulePanel,toggleRules]=useState(false);
+  const [docState,setDocState]=useUrlState("documentStatus","all");
   const [bankCategoryFilter, setBankCategoryFilter] = useUrlState("bankCategory", "all");
   const defaultRevolutRange = useMemo(defaultRevolutTransactionDateRange, []);
   const defaultSlashRange = useMemo(defaultSlashTransactionDateRange, []);
@@ -860,6 +870,7 @@ function App() {
     const groupKey = groupType ? bankGroupKey : undefined;
     const request = {
       dateRange,
+      ...(cardVisibility==="1"?{hideCards:true}:{}),
       ...(sourceFilter ? { sourceFilter } : {}),
       ...(source ? { source } : {}),
       ...(sources ? { sources } : {}),
@@ -887,6 +898,7 @@ function App() {
     bankAccountFilter,
     slashVirtualAccountFilter,
     bankCategoryFilter,
+    cardVisibility,
     bankDirection,
     bankGroupKey,
     bankGroupType,
@@ -1108,6 +1120,7 @@ function App() {
       match: request.match,
       limit: String(transactionTablePageSize)
     });
+    if (request.hideCards) query.set("hideCards","1");
     if (request.source) query.set("source", request.source);
     if (request.sources) query.set("source", request.sources.join(","));
     if (request.sourceFilter) query.set("source", request.sourceFilter);
@@ -1439,7 +1452,10 @@ function App() {
     () => latestIncomeAutomationTimestamp(dashboard?.automationRuns ?? []),
     [dashboard?.automationRuns]
   );
-  const topUpPendingCount = useTopUpSummary(apiBase, session?.role === "administrator" || session?.role === "top-up-reviewer");
+  const [topUnread,topCount]=useState<number|null>(null);
+  useEffect(()=>{const handler=(e:Event)=>topCount((e as CustomEvent<number>).detail);window.addEventListener("finance:top-count",handler);return()=>window.removeEventListener("finance:top-count",handler)},[]);
+  const topReviewerCount = useTopUpSummary(apiBase, session?.role === "top-up-reviewer");
+  const topUpPendingCount=session?.role==="administrator"?topUnread:topReviewerCount;
   const incomeAutomationUnreadCount = useMemo(
     () => unreadIncomeAutomationCount(dashboard?.automationRuns ?? [], incomeAutomationReadAt),
     [dashboard?.automationRuns, incomeAutomationReadAt]
@@ -2223,7 +2239,7 @@ function App() {
       <ActionCenter session={session} compact />
       {activeTab === "preview" && <PreviewPage />}
       {activeTab === "activity-log" && <ActivityLog apiBase={apiBase} />}
-      {activeTab === "cash-flow-received" && <ReceivedCashFlow apiBase={apiBase} />}
+      {activeTab === "cash-flow-received" && <><OperationTabs items={["Cash flow","Report history"]} active={"Report history"} set={v=>{if(v==="Cash flow")setActiveTab("cash-flow")}}/><ReceivedCashFlow apiBase={apiBase} /></>}
     </div></div></main>;
   }
 
@@ -2382,6 +2398,7 @@ function App() {
           </div>
         )}
 
+        <FinanceBook dashboard={dashboard} admin={session.role==="administrator"} enabled={["distribution","management","banks","analytics","media-funding","revenue","cash-flow","cash-flow-invoices","contracts","top-ups","overview"].includes(activeTab)&&(session.role==="administrator"||session.role==="finance-operator")}>
         <div className="route-stage" key={activeTab}>
       <ActionCenter session={session} compact={activeTab !== dashboardHomePage(session.role)} />
       {activeTab === "overview" && (
@@ -2470,31 +2487,35 @@ function App() {
       )}
 
       {activeTab === "top-ups" && <TopUpsView apiBase={apiBase} administrator={session.role === "administrator"} />}
+      {(activeTab==="documents"||activeTab==="expenses")&&dashboardPageAllowed(session.role,"expenses",session.username)&&<OperationTabs items={["Inbox","Expenses","Needs review"]} active={activeTab==="expenses"?"Expenses":docState==="needs_review"?"Needs review":"Inbox"} set={v=>{setDocState(v==="Needs review"?"needs_review":"all");setActiveTab(v==="Expenses"?"expenses":"documents")}}/>}
       {activeTab === "documents" && <DocumentsView apiBase={apiBase} purchases={session.role === "administrator"} />}
       {activeTab === "contracts" && <ContractsView apiBase={apiBase} providers={dashboard.providers} />}
 
-      {activeTab === "management" && <ManagementReportView apiBase={apiBase} />}
+      {activeTab === "management" && <CloseWorkspace><ManagementReportView apiBase={apiBase} /></CloseWorkspace>}
 
       {activeTab === "media-spend" && <MediaSpendView apiBase={apiBase} onOpenProviderBalances={() => setActiveTab("media-funding")} />}
       {activeTab === "redtrack" && <RedTrackView apiBase={apiBase} />}
 
       {activeTab === "media-funding" && (
-        <MediaFundingView
+        <OpenBalance><MediaFundingView
           apiBase={apiBase}
           companies={dashboard.providers}
           onOpenBankFunding={openProviderBankFunding}
           onOpenCompanies={() => setActiveTab("providers")}
           onOpenMediaSpend={() => setActiveTab("media-spend")}
-        />
+        /></OpenBalance>
       )}
 
       {activeTab === "cash-flow" && (
-        <CashFlowPositionView dashboard={dashboard} onSave={saveCashFlowSnapshot} canShareUpdates={session?.role === "administrator" && canSharePartnerUpdates(session.username)} />
+        <>
+        {dashboardPageAllowed(session.role,"cash-flow-received",session.username)&&<OperationTabs items={["Cash flow","Report history"]} active={"Cash flow"} set={v=>{if(v==="Report history")setActiveTab("cash-flow-received")}}/>}
+        <CashFlowPositionView dashboard={dashboard} onSave={saveCashFlowSnapshot} canShareUpdates={session?.role === "administrator" && canSharePartnerUpdates(session.username)} /></>
       )}
 
       {activeTab === "cash-flow-invoices" && (
         <CashFlowOpenInvoicesView
           collections={canManageCollections(session.username, session.role)}
+          onReceive={recordInvoicePayment}
           onTrackerChanged={loadDashboard}
           dashboard={dashboard}
           canShareUpdates={session?.role === "administrator" && canSharePartnerUpdates(session.username)}
@@ -2508,7 +2529,12 @@ function App() {
 
       {activeTab === "banks" && <LinkedDocumentTransaction apiBase={apiBase} invoices={dashboard.invoices} expenses={dashboard.expenses} />}
 
-      {activeTab === "banks" && (
+      {activeTab==="banks"&&bankTab!=="holdings"&&<section className="ops">
+        <div className="op-head"><OperationTabs items={["Transactions","Categorize","Rules"]} active={rulePanel?"Rules":matchFilter==="needs-review"?"Categorize":"Transactions"} set={v=>{toggleRules(v==="Rules");if(v!=="Rules"){setMatchFilter(v==="Categorize"?"needs-review":"all");setBankActivityView("transactions")}}}/>
+        {!rulePanel&&<button aria-pressed={cardVisibility==="1"} className={cardVisibility==="1"?"op-primary":""} onClick={()=>toggleCards(cardVisibility==="1"?"0":"1")}>{cardVisibility==="1"?"✓ Cards hidden":"Hide card payments"}</button>}</div>
+        {rulePanel&&<OperationGrid name="bankRules" caption="Merchant classification rules" rows={dashboard.transactionCategoryRules} id={r=>r.id} cols={[{label:"Merchant aliases",value:r=>r.aliases.join(", ")},{label:"Category",value:r=>r.category},{label:"Direction",value:r=>r.direction??"Both"},{label:"Updated",value:r=>r.updatedAt.slice(0,10)}]} empty="Choose a category and apply it to a merchant to save a rule."/>}
+        </section>}
+      {activeTab === "banks" && (!rulePanel||bankTab==="holdings") && (
         <BanksView
           dashboard={dashboard}
           backgroundSync={bankBackgroundSync}
@@ -2596,46 +2622,26 @@ function App() {
       )}
 
       {activeTab === "analytics" && (
-        <AnalyticsView
-          analyticsBuildReasons={analyticsBuildReasons}
-          analyticsDataRevision={analyticsDataRevision}
-          analyticsSnapshots={analyticsSnapshots}
-          dashboard={dashboard}
-          ensureAnalyticsSnapshot={ensureAnalyticsSnapshot}
-          onViewCategoryTransactions={(selection, range) => {
-            setActiveTab("banks");
-            setBankTab("all");
-            setBankActivityView("transactions");
-            clearBankGroupDrilldown();
-            setAllBankSource("all");
-            setBankAccountFilter("all");
-            setTeamFilter("all");
-            setMatchFilter("all");
-            setSearchTerm("");
-            setBankDirection(selection.direction);
-            setBankCategoryFilter(selection.category);
-            setAllBankDateRange(range);
-          }}
-        />
+        <MonthlyAnalytics />
       )}
 
       {activeTab === "distribution" && (
         <div className="distribution-page">
-          <PartnerBalances apiBase={apiBase} finance title="Distribution" />
+          <PartnerBook><PartnerBalances apiBase={apiBase} finance title="Imported balances" />
           <details className="panel owner-publish">
             <summary>Monthly estimates and adjustments</summary>
             <DistributionEstimates dashboard={dashboard} onSaveAdjustment={saveProfitDistributionAdjustment} />
-          </details>
+          </details></PartnerBook>
         </div>
       )}
 
       {activeTab === "revenue" && (
-        <IncomeRevenueView
+        <WeeklyRevenue refresh={loadDashboard}><IncomeRevenueView
           dashboard={dashboard}
           onSyncRevenue={syncRevenue}
           onDraftRevenueRun={draftRevenueRun}
           onOpenInvoices={() => setActiveTab("invoices")}
-        />
+        /></WeeklyRevenue>
       )}
 
       {activeTab === "invoices" && (
@@ -2703,6 +2709,7 @@ function App() {
       )}
         </div>
 
+      </FinanceBook>
       {invoiceTransaction && (
         <InvoiceModal
           transaction={invoiceTransaction}
@@ -3119,8 +3126,7 @@ function Overview({
   onCreateManualReceivable: (payload: CreateManualReceivablePayload) => Promise<void>;
 }) {
   const [manualReceivableOpen, setManualReceivableOpen] = useState(false);
-  const reviewRows = dashboard.transactionReviewPreview.filter(categoryNeedsReview).slice(0, 5);
-  const payableMonths = Array.from(new Set(dashboard.payables.flatMap((payable) => Object.keys(payable.monthBuckets))));
+  const billById = new Map(dashboard.expenses.map(e => [e.id, e]));
   const hasPayables = dashboard.payables.length > 0;
   const netOperatingAssetsTone = currencyTotalsTone(dashboard.metrics.netOperatingAssets);
   const assetsTone = currencyTotalsTone(dashboard.metrics.totalAssets);
@@ -3131,7 +3137,7 @@ function Overview({
 
   return (
     <div className="overview-grid">
-      <div className="overview-balances-grid">
+      <details className="op-account-breakdown"><summary>Account and wallet details</summary><div className="overview-balances-grid">
         <section className="panel">
           <div className="panel-header compact">
             <h2>Account balances</h2>
@@ -3222,63 +3228,24 @@ function Overview({
             />
           </section>
         </div>
-      </div>
+      </div></details>
 
       <section className="panel">
         <div className="panel-header compact">
           <h2>Supplier payables</h2>
           <span className={`total-pill ${hasPayables ? "danger" : ""}`} title={nativeCurrencyBreakdown(dashboard.metrics.totalPayables)}>{formatUsdCurrencyTotal(dashboard.metrics.totalPayables, dashboard.fxRates, money(0))}</span>
         </div>
-        <div className="table-wrap">
-          <table className="data-table payables-table">
-            <thead>
-              <tr>
-                <th>Supplier or platform</th>
-                <th>Amount due</th>
-                {payableMonths.map((month) => (
-                  <th key={month}>{month}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {dashboard.payables.length > 0 ? (
-                dashboard.payables.map((payable) => (
-                  <tr key={payable.id}>
-                    <td>
-                      <strong>{payable.supplier}</strong>
-                      <small>{payable.category}</small>
-                    </td>
-                    <td className="amount danger-text">{money(payable.balance, payable.currency)}</td>
-                    {payableMonths.map((month) => {
-                      const hasMonth = Object.prototype.hasOwnProperty.call(payable.monthBuckets, month);
-                      return (
-                        <td className="amount" key={month}>
-                          {hasMonth ? money(payable.monthBuckets[month], payable.currency) : "—"}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))
-              ) : (
-                <tr>
-                  <td colSpan={2 + payableMonths.length}>Nothing is currently due to suppliers</td>
-                </tr>
-              )}
-            </tbody>
-            {dashboard.payables.length > 0 && (
-              <tfoot>
-                <tr>
-                  <td>Total</td>
-                  <td className="amount">{formatCurrencyTotals(dashboard.metrics.totalPayables)}</td>
-                  {payableMonths.map((month) => (
-                    <td className="amount" key={month}>
-                      {formatCurrencyTotals(dashboard.metrics.monthTotals[month] ?? {})}
-                    </td>
-                  ))}
-                </tr>
-              </tfoot>
-            )}
-          </table>
+        <div className="ops">
+          <OperationGrid name="dueBills" caption="Supplier payables" rows={dashboard.payables} id={r=>r.id} cols={[
+            {label:"Supplier", value:r=>r.supplier, show:r=><a href="/?page=expenses"><b>{r.supplier}</b><small>{billById.get(r.id)?.recordNumber}</small></a>},
+            {label:"Category", value:r=>r.category},
+            {label:"Due", value:r=>billById.get(r.id)?.dueDate??null},
+            {label:"Bank link",value:r=>billById.get(r.id)?.transactionId?"Check match":"Unmatched",show:r=>{
+              const id=billById.get(r.id)?.transactionId;
+              return id?<a className="op-pill wait" href={"/?page=banks&bankQuery="+encodeURIComponent(id)}>Check match</a>:"Unmatched"
+            }},
+            {label:"Amount due",value:r=>r.balance,show:r=><strong>{money(r.balance,r.currency)}</strong>}
+          ]} empty="Nothing is currently due to suppliers"/>
         </div>
       </section>
 
@@ -3289,11 +3256,11 @@ function Overview({
             <span className={`total-pill ${assetsTone}`} title={nativeCurrencyBreakdown(dashboard.metrics.totalAssets)}>{formatUsdCurrencyTotal(dashboard.metrics.totalAssets, dashboard.fxRates)}</span>
           </div>
           <div className="bridge">
-            <BridgeRow label="Account balances" value={dashboard.metrics.totalCash} emptyValue={money(0)} />
-            <BridgeRow label="Outstanding receivables" value={dashboard.metrics.totalReceivables} emptyValue={money(0)} />
-            <BridgeRow label="Other open balances" value={dashboard.metrics.totalOpenBalance} emptyValue={money(0)} />
+            <BridgeRow path="banks" label="Account balances" value={dashboard.metrics.totalCash} emptyValue={money(0)} />
+            <BridgeRow path="cash-flow-invoices" label="Outstanding receivables" value={dashboard.metrics.totalReceivables} emptyValue={money(0)} />
+            <BridgeRow path="media-funding" label="Other open balances" value={dashboard.metrics.totalOpenBalance} emptyValue={money(0)} />
             <BridgeRow label="Gross operating assets" value={dashboard.metrics.totalFloat} emptyValue={money(0)} />
-            <BridgeRow label="Less: supplier payables" value={hasPayables ? negateCurrencyTotals(dashboard.metrics.totalPayables) : {}} emptyValue={money(0)} danger={hasPayables} />
+            <BridgeRow path="expenses" label="Less: supplier payables" value={hasPayables ? negateCurrencyTotals(dashboard.metrics.totalPayables) : {}} emptyValue={money(0)} danger={hasPayables} />
             <BridgeRow
               label="Net operating assets"
               value={dashboard.metrics.netOperatingAssets}
@@ -3301,49 +3268,12 @@ function Overview({
               good={netOperatingAssetsTone === "good"}
               danger={netOperatingAssetsTone === "danger"}
             />
-            <BridgeRow label="Investments" value={dashboard.metrics.investments} emptyValue={money(0)} />
+            <BridgeRow path="cash-flow" label="Investments" value={dashboard.metrics.investments} emptyValue={money(0)} />
             <BridgeRow label="Total assets" value={dashboard.metrics.totalAssets} emptyValue={money(0)} good={assetsTone === "good"} danger={assetsTone === "danger"} />
           </div>
         </section>
 
-        <section className="panel">
-          <div className="panel-header compact">
-            <h2>Transactions to review</h2>
-            <span className={`total-pill ${reviewRows.length > 0 ? "warning" : ""}`}>{reviewRows.length} {reviewRows.length === 1 ? "item" : "items"}</span>
-          </div>
-          <div className="review-list overview-review-list">
-            {reviewRows.length > 0 ? (
-              reviewRows.map((transaction) => {
-                const provider = transaction.matchedProviderId ? providersById.get(transaction.matchedProviderId) : undefined;
-                return (
-                  <article className="review-row" key={transaction.id}>
-                    <div className={`direction-badge ${transaction.direction}`}>
-                      {transaction.direction === "in" ? <ArrowUpRight size={16} /> : <ArrowDownRight size={16} />}
-                    </div>
-                    <div className="review-copy">
-                      <strong>{transaction.merchantName ?? transaction.counterparty}</strong>
-                      <span>{transaction.description}</span>
-                    </div>
-                    <div className="review-amount">{money(transaction.amount, transaction.currency)}</div>
-                    <div className="review-actions">
-                      <div className="match-chip">{providerLabel(provider)}</div>
-                      <Button className="icon-text-button" onClick={() => provider && onQuickMatch(transaction, provider.id)} disabled={!provider}>
-                        <ShieldCheck size={15} />
-                        Match
-                      </Button>
-                      <Button className="icon-text-button" onClick={() => onOpenInvoice(transaction)}>
-                        <FilePlus2 size={15} />
-                        Document
-                      </Button>
-                    </div>
-                  </article>
-                );
-              })
-            ) : (
-              <div className="empty-state">All transactions are categorized</div>
-            )}
-          </div>
-        </section>
+
       </div>
 
       {manualReceivableOpen && (
@@ -6087,6 +6017,7 @@ function ManualReceivableDialog({
 }
 
 function BridgeRow({
+  path,
   label,
   value,
   danger,
@@ -6094,6 +6025,7 @@ function BridgeRow({
   currency = "USD",
   emptyValue = "—"
 }: {
+  path?: string;
   label: string;
   value: CurrencyTotals | number | null | undefined;
   danger?: boolean;
@@ -6108,7 +6040,7 @@ function BridgeRow({
       : emptyValue;
   return (
     <div className="bridge-row">
-      <span>{label}</span>
+      <span>{path?<a href={"/?page="+path}>{label}</a>:label}</span>
       <strong className={typeof value === "number" && value < 0 ? "danger-text" : typeof value === "number" && value === 0 ? "" : danger ? "danger-text" : good ? "good-text" : ""}>{formattedValue}</strong>
     </div>
   );
@@ -6670,7 +6602,7 @@ function TransactionTable({
                         `Show full transaction details for ${counterpartyLabel}`
                       )}
                     </small>
-                    {cashbackDetail && <small className="good-text">{cashbackDetail}</small>}
+                    {cashbackDetail && <small className="good-text">{cashbackDetail}</small>}<CodeMovement tx={transaction}/>
                   </td>
                   <td className="transaction-reference-cell">{transaction.reference ? <span className="transaction-detail-line"><span className="transaction-detail-text">{transaction.reference}</span>{detailInfoButton(`${transaction.id}-reference`, "Payment reference", transaction.reference, `Show full reference for ${counterpartyLabel}`)}</span> : "—"}</td>
                   <td>
@@ -8104,7 +8036,7 @@ function InvoiceModal({
           </label>
           <label>
             Due date
-            <Input type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
+            <CalendarDatePicker ariaLabel="Expected payment date" value={dueDate} onChange={day => setDueDate(day)} />
           </label>
         </div>
         <label>
@@ -8147,6 +8079,9 @@ function ProviderModal({
   const [address, setAddress] = useState(provider?.address ?? "");
   const [taxId, setTaxId] = useState(provider?.taxId ?? "");
   const [defaultCurrency, setDefaultCurrency] = useState(provider?.defaultCurrency ?? "");
+  const [feeSource,setFeeSource]=useState(provider?.receiptFee?.source??"");
+  const [feeAmount,setFeeAmount]=useState(String(provider?.receiptFee?.amount??""));
+  const [feeCurrency,setFeeCurrency]=useState(provider?.receiptFee?.currency??provider?.defaultCurrency??"USD");
   const [paymentTermsDays, setPaymentTermsDays] = useState(
     provider?.paymentTermsDays === undefined ? "" : String(provider.paymentTermsDays)
   );
@@ -8173,6 +8108,7 @@ function ProviderModal({
         address: address.trim() || undefined,
         taxId: taxId.trim() || undefined,
         defaultCurrency: defaultCurrency.trim() || undefined,
+        receiptFee:feeSource?{source:feeSource,amount:Number(feeAmount),currency:feeCurrency}:undefined,
         paymentTermsDays: paymentTermsDays.trim() ? Number(paymentTermsDays) : undefined,
         meritCustomerId: meritCustomerId.trim() || undefined,
         meritSupplierId: meritSupplierId.trim() || undefined,
@@ -8227,6 +8163,7 @@ function ProviderModal({
                 <Input value={tags} onChange={(event) => setTags(event.target.value)} placeholder="Ad platform, Subscription, Revenue" />
               </label>
             </div>
+            <details className="op-disclose"><summary>Legal, contact & tax details</summary>
             <div className="form-grid">
               <label>
                 Legal name
@@ -8251,8 +8188,8 @@ function ProviderModal({
               Address
               <Textarea value={address} onChange={(event) => setAddress(event.target.value)} rows={2} />
             </label>
-          </section>
-
+            </details></section>
+          <details className="op-disclose"><summary>Billing defaults</summary>
           <section className="form-section" aria-labelledby="billing-details-heading">
             <div className="form-section-heading">
               <h3 id="billing-details-heading">Billing defaults</h3>
@@ -8267,6 +8204,19 @@ function ProviderModal({
                 Payment terms days
                 <Input type="number" min="0" step="1" value={paymentTermsDays} onChange={(event) => setPaymentTermsDays(event.target.value)} />
               </label>
+            </div>
+            <div className="form-grid">
+              <label>Verified incoming fee
+                <select value={feeSource} onChange={e=>setFeeSource(e.target.value)}>
+                  <option value="">Exact receipts only</option>
+                  {["revolut","wise","slash","mercury","flex"].map(s=><option key={s} value={s}>{s}</option>)}
+                </select>
+              </label>
+              {feeSource&&<><label>Fee currency
+                <Input required maxLength={3} pattern="[A-Z]{3}" value={feeCurrency} onChange={e=>setFeeCurrency(e.target.value.toUpperCase())}/>
+              </label><label>Fixed fee per transfer
+                <Input type="number" required step="0.01" min="0.01" value={feeAmount} onChange={e=>setFeeAmount(e.target.value)}/>
+              </label></>}
             </div>
             <div className="form-grid">
               <label>
@@ -8296,8 +8246,7 @@ function ProviderModal({
               Default account
               <Input value={defaultAccount} onChange={(event) => setDefaultAccount(event.target.value)} placeholder="Optional payout or spend account" />
             </label>
-          </section>
-
+          </section></details>
           <section className="form-section" aria-labelledby="matching-details-heading">
             <div className="form-section-heading">
               <h3 id="matching-details-heading">Bank matching</h3>

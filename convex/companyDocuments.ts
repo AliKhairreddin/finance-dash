@@ -4,7 +4,7 @@ import { mutation, internalMutation } from "./workflowMutations";
 import { query } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { companyDocumentValidator, contractExtraction } from "./companyDocumentSchema";
-import { docxType, matchContractCompany, validateContractExtraction } from "../shared/companyDocuments";
+import { identifyEntity,docxType, matchContractCompany, validateContractExtraction } from "../shared/companyDocuments";
 
 function authorize(token: string) { if (!process.env.CONVEX_SERVICE_TOKEN || token !== process.env.CONVEX_SERVICE_TOKEN) throw new ConvexError("Unauthorized"); }
 const now = () => new Date().toISOString();
@@ -63,7 +63,7 @@ export const complete = internalMutation({
     const row = await ctx.db.get(args.id); if (!row || row.status !== "processing" || row.attemptToken !== args.token) return null;
     const state = await ctx.db.query("dashboardState").withIndex("by_key", q => q.eq("key", "default")).unique();
     const match = matchContractCompany(validateContractExtraction(args.extraction), state?.providers ?? []);
-    await ctx.db.patch(args.id, { providerId: match.providerId, matchReason: match.reason, status: match.providerId ? "assigned" : "needs_review", attemptToken: undefined, error: undefined, updatedAt: now() }); return null;
+    await ctx.db.patch(args.id, { suggestedEntity:identifyEntity(args.extraction.parties.map(p=>p.name)),providerId: match.providerId, matchReason: match.reason, status: match.providerId ? "assigned" : "needs_review", attemptToken: undefined, error: undefined, updatedAt: now() }); return null;
   }
 });
 export const recover = internalMutation({

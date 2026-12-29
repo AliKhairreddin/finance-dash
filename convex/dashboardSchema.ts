@@ -99,6 +99,7 @@ const provider = v.object({
   taxId: v.optional(v.string()),
   defaultCurrency: v.optional(v.string()),
   paymentTermsDays: v.optional(v.number()),
+  receiptFee: v.optional(v.object({source:v.string(), currency:v.string(), amount:v.number()})),
   meritCustomerId: v.optional(v.string()),
   meritSupplierId: v.optional(v.string()),
   defaultMeritTaxId: v.optional(v.string()),
@@ -111,6 +112,8 @@ const provider = v.object({
 });
 
 export const invoice = v.object({
+  weeklyKeys:v.optional(v.array(v.string())),
+  manualLines:v.optional(v.array(v.object({description:v.string(),amount:v.number()}))),
   revenueLines: v.optional(v.array(revenueInvoiceLine)),
   meritCopy: v.optional(meritInvoiceCopy),
   id: v.string(),

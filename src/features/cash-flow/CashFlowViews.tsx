@@ -1,3 +1,7 @@
+import {Grid as WeekGrid,useOptionalBook,Modal as QuickModal,Field as QuickField,Day,num,Tabs as QuickTabs} from "../operations/Book";
+import {usePaidRequests} from "../operations/OpenBalance";
+import {fundingClose} from "../../../shared/fundingClose";
+import {beirutDay,entries,monday,advance} from "../../../shared/financeClose";
 import { Collections } from "@/features/receivables/Collections";
 import { ReceivablesTracker } from "@/features/receivables/ReceivablesTracker";
 import { PaymentForecast } from "@/features/income/PaymentForecast";
@@ -103,7 +107,7 @@ function line(id: string, name: string, amount: number, currency: string, notes?
 }
 
 function invoiceCashFlowLine(invoice: Invoice, dashboard: DashboardSnapshot): CashFlowLine | null {
-  if (invoice.documentType !== "sales_invoice" || invoice.status === "paid") return null;
+  if (invoice.documentType !== "sales_invoice" || (invoice.status === "paid"||invoice.status==="draft")) return null;
   const outstanding = invoiceOutstanding(invoice, dashboard.paymentAllocations);
   if (outstanding <= 0) return null;
   const provider = invoice.providerId
@@ -205,6 +209,7 @@ function EditableCashFlowSection({
   onLive: () => void;
   onChange: (lines: CashFlowLine[]) => void;
 }) {
+  const [editing,edit]=useState(false);
   const [cashView, setCashView] = useUrlState("cashFlowCashView", "accounts", { allowedValues: ["accounts", "details"] });
   const [cashGroup, setCashGroup] = useUrlState("cashFlowCashGroup", "");
   const showAccounts = sectionKey === "cashAccounts" && cashView === "accounts";
@@ -241,18 +246,19 @@ function EditableCashFlowSection({
           <ResponsiveToolbarGroup label={`${title} actions`} compactBelow={620}>
             {sectionKey === "cashAccounts" && <Button type="button" className="icon-text-button" onClick={() => { setCashView(showAccounts ? "details" : "accounts"); setCashGroup(""); }}>{showAccounts ? "Balance details" : "Account totals"}</Button>}
             <Button className="icon-text-button" type="button" disabled={saving} onClick={onLive}><RefreshCw size={14} /> Live values</Button>
-            <Button className="icon-text-button" type="button" disabled={saving || lines.some(invalidCashFlowLine)} onClick={onSave}><Save size={14} /> Save</Button>
+
           </ResponsiveToolbarGroup>
         <Button
           className="icon-text-button"
           type="button"
-          onClick={() => { onChange([...lines, line(`cash-flow-line-${crypto.randomUUID()}`, selectedGroup?.name ?? "", 0, "USD")]); if (sectionKey === "cashAccounts") setCashView("details"); }}
+          onClick={() => { edit(true);onChange([...lines, line(`cash-flow-line-${crypto.randomUUID()}`, selectedGroup?.name ?? "", 0, "USD")]); if (sectionKey === "cashAccounts") setCashView("details"); }}
         >
           <Plus size={14} /> Add row
         </Button>
         </div>
       </div>
       {sectionKey === "openBalances" && <div className="list-toolbar"><ToolbarSearchField ariaLabel="Search open balances" placeholder="Search balances" value={query} onChange={setQuery} /></div>}
+      {!showAccounts&&<Button className="icon-text-button" onClick={()=>edit(!editing)}>{editing?"Done":"Edit rows"}</Button>}
       {showAccounts ? <CashAccountSummary lines={lines} rates={rates} onEdit={(key) => { setCashGroup(key); setCashView("details"); }} onAdd={(name) => { onChange([...lines, line(`cash-flow-line-${crypto.randomUUID()}`, name, 0, "USD")]); setCashGroup(name.toLowerCase()); setCashView("details"); }} /> : <div className="table-wrap">
         <table className="data-table cash-flow-entry-table">
           <thead><tr>
@@ -267,13 +273,14 @@ function EditableCashFlowSection({
           <tbody>
             {visibleLines.length > 0 ? visibleLines.map((item) => (
               <tr key={item.id}>
+                {!editing?<><td>{item.name}</td><td className="amount">{invalidCashFlowLine(item)?"Pending":item.amount.toLocaleString("en-US",{minimumFractionDigits:2})}</td><td>{item.currency}</td><td>{item.excludedFromTotals?"No":"Yes"}</td><td>{item.dueDate||"—"}</td><td>{item.notes}</td><td><Button onClick={()=>edit(true)} aria-label={"Edit "+item.name}><Edit3 size={14}/></Button></td></>:<>
                 <td><Input aria-label={`${title} name`} value={item.name} onChange={(event) => update(item.id, { name: event.target.value })} /></td>
                 <td className="amount"><CashFlowAmountInput item={item} title={title} onChange={(patch) => update(item.id, patch)} /></td>
                 <td><Input aria-label={`${item.name || title} currency`} maxLength={12} value={item.currency} onChange={(event) => update(item.id, { currency: event.target.value.toUpperCase() })} /></td>
                 <td><input aria-label={`Include ${item.name || "row"} in totals`} checked={!item.excludedFromTotals} className="cash-flow-include-checkbox" type="checkbox" onChange={(event) => update(item.id, { excludedFromTotals: event.target.checked ? undefined : true })} /></td>
-                <td><Input aria-label={`${item.name || title} due date`} type="date" value={item.dueDate ?? ""} onChange={(event) => update(item.id, { dueDate: event.target.value || undefined })} /></td>
+                <td><CalendarDatePicker ariaLabel={(item.name||title)+" due date"} value={item.dueDate??""} onChange={v=>update(item.id,{dueDate:v||undefined})}/></td>
                 <td><Input aria-label={`${item.name || title} notes`} maxLength={256} value={item.notes ?? ""} onChange={(event) => update(item.id, { notes: event.target.value || undefined })} /></td>
-                <td><Button className="icon-button destructive-icon-button" type="button" aria-label={`Remove ${item.name || "row"}`} onClick={() => onChange(lines.filter((lineItem) => lineItem.id !== item.id))}><Trash2 size={14} /></Button></td>
+                <td><Button className="icon-button destructive-icon-button" type="button" aria-label={`Remove ${item.name || "row"}`} onClick={() => onChange(lines.filter((lineItem) => lineItem.id !== item.id))}><Trash2 size={14} /></Button></td></>}
               </tr>
             )) : <tr><td colSpan={7}>No rows</td></tr>}
           </tbody>
@@ -446,6 +453,23 @@ export function CashFlowPositionView({
     createdAt: selectedSnapshot?.createdAt ?? new Date().toISOString(),
     updatedAt: new Date().toISOString()
   };
+  const ledger=useOptionalBook(),{requests}=usePaidRequests(ledger?.admin===true);
+  const [weekly,stage]=useState(false);
+  const thisMonday=monday(beirutDay());
+  const bankReport=entries(ledger?.rows??[],"treasury").find(t=>t.date===thisMonday);
+  const weeklyLines=["Cognitive","Wagner"].map(team=>({team,total:requests&&ledger?.ready?fundingClose(ledger.rows,requests,team,advance(thisMonday,-1)).total:null}));
+  function beginWeek(){
+   if(!bankReport||!ledger?.ready)return;
+   if(dashboard.cashFlowSnapshots.some(s=>s.asOfDate===thisMonday)){setSaveError("That week is already saved. Select the dated snapshot.");return}
+   if(!confirm("Start a draft with the Monday bank report? Unsaved edits will be discarded."))return;
+   const base=liveCashFlowDraft(dashboard,null);
+   const accounts=bankReport.accounts.map((a,i)=>line("weekly-bank-"+i,a.name,a.usd,"USD",bankReport.at));
+   for(const n of ["Trust","Kraken","Relay"])accounts.push({...line("manual-"+n,n,0,"USD"),formula:""});
+   const balances=weeklyLines.map(l=>({...line("weekly-"+l.team,l.team,l.total??0,"USD"),...(l.total===null?{formula:""}:{})}));
+   loadedSnapshotId.current="live";setSelectedSnapshotId("live");stage(true);setSaveError(null);setNotice(null);
+   dirtySections.current=new Set(sectionDefinitions.map(s=>s.key));
+   setDraft({...base,asOfDate:thisMonday,cashAccounts:accounts,openBalances:balances,investments:[...base.investments.filter(l=>!/revolut/i.test(l.name)),{...line("weekly-revolut","Revolut Crypto",bankReport.crypto??0,"USD"),...(bankReport.crypto===null?{formula:""}:{})}],notes:"Bank cut-off "+bankReport.at+" · spend through "+advance(thisMonday,-1)});
+  }
   const usesProviderBalances = selectedSnapshotId === "live" && !dirtySections.current.has("openBalances");
   const providerIssue = usesProviderBalances ? fundingError || (fundingLoading || !funding ? "Loading provider balances…"
     : funding.providers.some(provider => provider.estimatedBalance === null) ? "Some provider balances await reconciliation. Review Provider balances before saving or exporting this snapshot." : null) : null;
@@ -462,6 +486,7 @@ export function CashFlowPositionView({
   }
 
   async function save(section?: CashFlowSectionKey) {
+    if(weekly&&draft.asOfDate!==thisMonday){setSaveError("Use the bank report date.");return}
     if (providerIssue && (!selectedSnapshot || !section || section === "openBalances")) { setSaveError(providerIssue); return; }
     if ((section ? draft[section] : sectionDefinitions.flatMap(item => draft[item.key])).some(invalidCashFlowLine)) { setSaveError("Enter valid amounts for every row before saving."); return; }
     setSaving(true);
@@ -475,7 +500,7 @@ export function CashFlowPositionView({
         setDraft(current => ({ ...current, id: saved.id, [section]: saved[section] }));
       } else {
         dirtySections.current.clear();
-        setDraft(snapshotPayload(saved));
+        stage(false);setDraft(snapshotPayload(saved));
       }
       loadedSnapshotId.current = saved.id;
       setSelectedSnapshotId(saved.id);
@@ -503,25 +528,46 @@ export function CashFlowPositionView({
   return (
     <div className="cash-flow-page-stack" aria-busy={saving}>
       <section className="cash-flow-topbar position-toolbar">
-        <div><p className="eyebrow">Cash Flow</p><h1>Position</h1></div>
+        <div><p className="eyebrow">Weekly position</p><h1>Cash Flow</h1></div>
         <div className="cash-flow-topbar-actions">
-          <NativeSelect disabled={saving} aria-label="Cash flow snapshot" value={selectedSnapshotId} onValueChange={setSelectedSnapshotId}>
+          <NativeSelect disabled={saving} aria-label="Cash flow snapshot" value={selectedSnapshotId} onValueChange={v=>{stage(false);setSelectedSnapshotId(v)}}>
             <NativeSelectOption value="live">New from live data</NativeSelectOption>
             {dashboard.cashFlowSnapshots.map((snapshot) => <NativeSelectOption key={snapshot.id} value={snapshot.id}>{dateLabel(snapshot.asOfDate)}</NativeSelectOption>)}
           </NativeSelect>
-          <CalendarDatePicker disabled={saving} ariaLabel="Cash flow date" value={draft.asOfDate} max={financeOperatingDate()} onChange={asOfDate => setDraft(current => ({ ...current, asOfDate }))} />
+          <CalendarDatePicker disabled={saving||weekly} ariaLabel="Cash flow date" value={draft.asOfDate} max={financeOperatingDate()} onChange={asOfDate => setDraft(current => ({ ...current, asOfDate }))} />
           <ResponsiveToolbarGroup label="Position actions" compactBelow={1050}>
-            <Button className="icon-text-button" type="button" disabled={saving || fundingLoading} onClick={() => { void loadFunding(); dirtySections.current.clear(); setSelectedSnapshotId("live"); setDraft(liveCashFlowDraft(dashboard, funding)); }}><RefreshCw size={15} /> Use live values</Button>
+            <Button type="button" disabled={saving||!bankReport||!ledger?.ready} title={bankReport?"Monday report · "+bankReport.at:"Awaiting the Monday bank report"} onClick={beginWeek}>New week · {thisMonday}</Button>
+            <Button className="icon-text-button" type="button" disabled={saving || fundingLoading} onClick={() => { stage(false);void loadFunding(); dirtySections.current.clear(); setSelectedSnapshotId("live"); setDraft(liveCashFlowDraft(dashboard, funding)); }}><RefreshCw size={15} /> Use live values</Button>
             <Button className="icon-text-button" type="button" title="Download portrait PNG" disabled={exporting || !draft.asOfDate || Boolean(providerIssue) || sectionDefinitions.some(section => draft[section.key].some(invalidCashFlowLine))} onClick={() => void exportPng()}>{exporting ? <Loader2 className="spin" size={15} /> : <Download size={15} />} Export PNG</Button>
           </ResponsiveToolbarGroup>
           {canShareUpdates && <SharePartnerUpdate reportKind="cash-flow" />}
           <Button className="primary-button" type="button" disabled={saving || !draft.asOfDate || Boolean(providerIssue) || sectionDefinitions.some(section => draft[section.key].some(invalidCashFlowLine))} onClick={() => void save()}>{saving ? <Loader2 className="spin" size={15} /> : <Save size={15} />} Save all</Button>
         </div>
       </section>
+      {weekly&&<div className="ops-banner">Monday bank balances frozen · Check Trust, Kraken, Relay and pending balances. Review receivables and payables before saving.</div>}
       {providerIssue && <div className="inline-error" role="status">{providerIssue}</div>}
       {notice && <div className="cash-flow-save-notice" role="status">{notice}</div>}
       {saveError && <div className="inline-error" role="alert">{saveError}</div>}
       {exportError && <div className="inline-error" role="alert">{exportError}</div>}
+      {ledger?.admin&&<details className="ops op-box monday-close" open={weekly||undefined}>
+        <summary>Monday review · {advance(thisMonday,-7)} – {advance(thisMonday,-1)}
+          <span className={"op-pill "+(bankReport&&weeklyLines.every(l=>l.total!==null)?"ready":"wait")}>
+           {!bankReport?"Waiting for banks":weeklyLines.some(l=>l.total===null)?"Check balances":"Balances available"}
+          </span>
+        </summary>
+        <div className="op-actions">
+          <a className="op-link" href={"/?page=banks&hideCards=1&allBankFrom="+advance(thisMonday,-7)+"&allBankTo="+advance(thisMonday,-1)}>Transfers</a>
+          <a className="op-link" href="/?page=revenue">Revenue</a>
+          <a className="op-link" href="/?page=cash-flow-invoices">Open invoices</a>
+          <a className="op-link" href="/?page=media-spend">Spend coverage</a>
+        </div>
+        <WeekGrid caption="Monday balance sources" name="mondayReview" rows={[
+          {name:"Bank snapshot",amount:bankReport?.accounts.reduce((s,a)=>s+a.usd,0)??null,source:bankReport?.at??"Pending",href:"banks"},
+          ...weeklyLines.map(l=>({name:l.team,amount:l.total,source:l.total===null?"Check opening, FX or spend":"Through Sunday",href:"media-funding&balanceTeam="+l.team})),
+          {name:"Revolut Crypto",amount:bankReport?.crypto??null,source:bankReport?.crypto==null?"Awaiting quote":"Investment",href:"distribution"}
+        ]} id={r=>r.name} cols={[{label:"Source",value:r=>r.name,show:r=><a href={"/?page="+r.href}>{r.name}</a>},{label:"Coverage",value:r=>r.source},{label:"USD",value:r=>r.amount,show:r=>r.amount===null?"—":money(r.amount)}]}/>
+        {weekly&&<small>Check Trust, Kraken and Relay. Receivables and payables reflect the time the draft was opened.</small>}
+      </details>}
       <section className="cash-flow-metric-grid" aria-label="Cash flow totals">
         <CashFlowMetric label="Cash" value={totals.cash} tone="cash" />
         <CashFlowMetric label="Receivables" value={totals.receivables} tone="receivable" />
@@ -532,18 +578,24 @@ export function CashFlowPositionView({
         <CashFlowMetric label="Investments" value={totals.investments} tone="investment" />
         <CashFlowMetric label="Total assets" value={totals.assets} tone="assets" />
       </section>
-      <section className="panel cash-flow-snapshot-details">
+      <details className="panel cash-flow-snapshot-details"><summary>Report notes & changes</summary>
         <div className="panel-header compact-panel-header"><div><p className="eyebrow">Snapshot</p><h2>Details</h2></div></div>
         <label className="cash-flow-report-note">Report note <InfoPopover label="Report notes">Notes are saved with the dated snapshot and included in exported reports.</InfoPopover><Textarea disabled={saving} aria-label="Cash flow report note" maxLength={1000} value={draft.notes ?? ""} onChange={event => setDraft(current => ({ ...current, notes: event.target.value || undefined }))} /></label>
         <div className="cash-flow-growth-inputs">
           <label>Cash growth (%)<Input disabled={saving} aria-label="Cash growth percent" type="number" step="0.01" value={draft.cashGrowthPercent ?? ""} onChange={(event) => setDraft((current) => ({ ...current, cashGrowthPercent: event.target.value === "" ? undefined : Number(event.target.value) }))} /></label>
           <label>Spend growth (%)<Input disabled={saving} aria-label="Spend growth percent" type="number" step="0.01" value={draft.spendGrowthPercent ?? ""} onChange={(event) => setDraft((current) => ({ ...current, spendGrowthPercent: event.target.value === "" ? undefined : Number(event.target.value) }))} /></label>
-          <label>Profit growth (%)<Input disabled={saving} aria-label="Profit growth percent" type="number" step="0.01" value={draft.profitGrowthPercent ?? ""} onChange={(event) => setDraft((current) => ({ ...current, profitGrowthPercent: event.target.value === "" ? undefined : Number(event.target.value) }))} /></label>
+          <label>Position change (%)<Input disabled={saving} aria-label="Profit growth percent" type="number" step="0.01" value={draft.profitGrowthPercent ?? ""} onChange={(event) => setDraft((current) => ({ ...current, profitGrowthPercent: event.target.value === "" ? undefined : Number(event.target.value) }))} /></label>
         </div>
-      </section>
+      </details>
       <fieldset disabled={saving} className="cash-flow-editor-fieldset">
       <div className="cash-flow-editor-grid">
         {sectionDefinitions.map((section) => <EditableCashFlowSection key={section.key} sectionKey={section.key} title={section.label} lines={draft[section.key]} rates={dashboard.fxRates} saving={saving || (section.key === "openBalances" && fundingLoading)} onSave={() => void save(section.key)} onLive={() => {
+          if(weekly&&["cashAccounts","investments","openBalances"].includes(section.key)){
+            if(section.key==="openBalances"){
+              setSection(section.key,weeklyLines.map(l=>({...line("weekly-"+l.team,l.team,l.total??0,"USD"),...(l.total===null?{formula:""}:{})})));
+            }else setSaveError("Monday balances are fixed. Use Edit for a documented correction.");
+            return;
+          }
           if (section.key === "openBalances") {
             setSection(section.key, draft.openBalances);
             void loadFunding().then(next => { if (next) setSection("openBalances", providerCashFlowLines(next)); });
@@ -591,7 +643,7 @@ export function CashFlowOpenInvoicesView(props: Omit<Parameters<typeof LegacyOpe
 }
 
 function LegacyOpenInvoicesView({
-  viewPicker, dashboard,
+  viewPicker, dashboard,onReceive,
   canShareUpdates,
   onCreateManualReceivable,
   onUpdateManualReceivable,
@@ -600,6 +652,7 @@ function LegacyOpenInvoicesView({
   onUpdateInvoice
 }: {
   viewPicker: ReactNode;
+  onReceive:(id:string,payload:import("../../../shared/types").RecordInvoicePaymentPayload)=>Promise<void>;
   dashboard: DashboardSnapshot;
   canShareUpdates: boolean;
   onCreateManualReceivable: (payload: CreateManualReceivablePayload) => Promise<void>;
@@ -609,6 +662,8 @@ function LegacyOpenInvoicesView({
   onUpdateInvoice: (invoiceId: string, payload: UpdateInvoicePayload) => Promise<Invoice>;
 }) {
   const [query, setQuery] = useUrlState("cashFlowOpenQuery", "");
+  const [receive,select]=useState<OpenReceivableRow>();
+  const [bucket,filter]=useUrlState("collectionFilter","All");
   const [, setReceivablesView] = useUrlState("receivablesView", "invoices");
   const [, setTrackerCreate] = useUrlState("trackerCreate", "closed");
   const [matchFilter, setMatchFilter] = useUrlState("cashFlowOpenMatch", "all", { allowedValues: ["all", "matched", "unmatched"] });
@@ -635,7 +690,7 @@ function LegacyOpenInvoicesView({
         id: invoice.id,
         name: lineItem.name,
         source: invoice.invoiceNumber || "Dashboard invoice",
-        status: `${invoice.status === "draft" ? "Draft" : "Open"}${invoice.transactionId ? " · Matched" : ""}`,
+        status: `${lineItem.amount<invoice.amount?"Partial":"Open"}${invoice.transactionId ? " · Matched" : ""}`,
         amount: lineItem.amount,
         currency: lineItem.currency,
         dueDate: invoice.dueDate,
@@ -657,6 +712,7 @@ function LegacyOpenInvoicesView({
     }))
   ], [dashboard.invoices, dashboard.paymentAllocations, dashboard.providers, dashboard.receivables, dashboard.invoicePredictions]);
   const visibleRows = rows
+    .filter(r=>bucket==="All"||bucket==="Invoiced"&&r.invoice||bucket==="Without invoice"&&r.manual||bucket==="Partial"&&r.invoice&&r.amount<r.invoice.amount||bucket==="Overdue"&&(r.expectedDate||r.dueDate||"9999")<beirutDay())
     .filter(row => matchFilter === "all" || (matchFilter === "matched" ? Boolean(row.invoice?.transactionId) : !row.invoice?.transactionId))
     .filter((row) => `${row.name} ${row.source} ${row.status} ${row.currency} ${row.notes ?? ""}`.toLowerCase().includes(query.trim().toLowerCase()))
     .sort((left, right) => compareTableValues(left[sortKey], right[sortKey], sortDirection) || left.id.localeCompare(right.id));
@@ -735,6 +791,8 @@ function LegacyOpenInvoicesView({
 
   return (
     <div className="cash-flow-page-stack">
+      <QuickTabs items={["All","Invoiced","Without invoice","Partial","Overdue"]} active={bucket} set={filter}/>
+      {receive&&<QuickReceive r={receive} close={()=>select(undefined)} save={onReceive}/>}
       <header className="cash-flow-topbar open-items-toolbar">
         <h1 className="screen-reader-only">Open invoices</h1>
         {viewPicker}
@@ -784,6 +842,7 @@ function LegacyOpenInvoicesView({
               <td><div className="row-actions">
                 {row.manual && <Button className="icon-text-button" type="button" onClick={() => row.id.startsWith("tracker:") ? window.location.assign("/?page=cash-flow-invoices&receivablesView=tracker") : setEditingManual(row.manual!)}><Edit3 size={14} /> Edit</Button>}
                 {row.invoice && <>
+                  <Button className="icon-text-button" disabled={!!row.invoice.meritReplacementId} onClick={()=>select(row)}>Received</Button>
                   <Button className="icon-text-button" type="button" disabled={editingId !== null} onClick={() => void editInvoice(row.invoice!)}>{editingId === row.id ? <Loader2 className="spin" size={14} /> : <Edit3 size={14} />} Edit</Button>
                   {row.invoice.externalId && <Button className="icon-text-button" type="button" disabled={downloadingId !== null} onClick={() => void downloadInvoice(row.invoice!)}>{downloadingId === row.id ? <Loader2 className="spin" size={14} /> : <Download size={14} />} PDF</Button>}
                 </>}
@@ -856,8 +915,20 @@ function ManualReceivableDialog({
     {error && <div className="inline-error">{error}</div>}
     <label>Name<Input value={name} onChange={(event) => setName(event.target.value)} /></label>
     <div className="form-grid"><label>Amount<Input type="number" min="0.01" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} /></label><label>Currency<Input maxLength={12} value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} /></label></div>
-    <label>Expected payment date<Input type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} /></label>
+    <label>Expected payment date<CalendarDatePicker ariaLabel="Expected payment date" value={dueDate} onChange={day => setDueDate(day)} /></label>
     <label>Note<Input value={notes} onChange={(event) => setNotes(event.target.value)} /></label>
     <div className="modal-actions"><Button className="secondary-button" type="button" onClick={onClose} disabled={submitting}>Cancel</Button><Button className="primary-button" type="submit" disabled={submitting || !name.trim() || Number(amount) <= 0 || !currency.trim()}>{submitting ? <Loader2 className="spin" size={15} /> : <Save size={15} />} Save</Button></div>
   </form></div>, document.body);
+}
+
+function QuickReceive({r,close,save}:{r:OpenReceivableRow,close:()=>void,save:(id:string,p:import("../../../shared/types").RecordInvoicePaymentPayload)=>Promise<void>}){
+ const [paidAt,date]=useState(beirutDay()),[amount,change]=useState(r.amount),[bank,pick]=useState(""),[note,add]=useState("");
+ return <QuickModal title={"Received · "+r.name} label="Record receipt" close={close} disabled={!bank||!(amount>0)||amount>r.amount} save={()=>save(r.id,{source:bank as import("../../../shared/types").PaymentSource,amount,paidAt,note:note||undefined})}>
+ <QuickField label="Received via" value={bank} options={["","revolut","slash","mercury","flex","wise","amex","kraken","trust","cash","other"]} set={pick}/>
+ <QuickField label={"Amount · "+r.currency} type="number" value={amount} set={v=>change(num(v))}/>
+ <Day label="Received on" value={paidAt} max={beirutDay()} onChange={date}/>
+ <QuickField label="Reference or note" value={note} set={add} required={false}/>
+ <div className="wide op-line"><span>Remaining</span><b>{money(r.amount-amount,r.currency)}</b></div>
+ <small className="wide">Updates the dashboard. Merit payment confirmation is separate.</small>
+ </QuickModal>
 }

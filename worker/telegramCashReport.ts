@@ -56,6 +56,7 @@ export function buildTelegramCashReport(input: {
   rates: readonly FxRate[];
   asOf: string;
   includeRevolut?: boolean;
+  capture?:(snapshot:import("../shared/financeClose").EventOf<"treasury">)=>void;
 }): string {
   // Slash virtual accounts partition its funds. Never add its parent cash/credit rows again.
   const bankAccounts = input.accounts.filter(isCashReportAccount);
@@ -101,6 +102,7 @@ export function buildTelegramCashReport(input: {
   const totalUsd = [...totals].reduce((total, [asset, balance]) =>
     total + balance * (asset === "USD" ? 1 : rates.get(asset)?.rateUsd ?? 0), 0
   );
+  const captured:{name:string,usd:number}[]=[];
   const lines = [
     "🏦 Bank balances",
     `${timestampLabel(input.asOf)} · Beirut`,
@@ -122,6 +124,7 @@ export function buildTelegramCashReport(input: {
     const groupUsd = [...balances].reduce((total, [asset, balance]) =>
       total + balance * (asset === "USD" ? 1 : rates.get(asset)?.rateUsd ?? 0), 0
     );
+    captured.push({name:group,usd:Number(groupUsd.toFixed(2))});
     lines.push(missingGroupQuote ? `${group} — USD total unavailable` : `${group} ≈ ${amountLabel(groupUsd, "USD")}`);
     const hasBalance = [...balances.values()].some((balance) => balance !== 0);
     for (const [asset, balance] of [...balances].sort(([a], [b]) => a.localeCompare(b))) {
@@ -160,6 +163,12 @@ export function buildTelegramCashReport(input: {
   const cryptoQuotes = [...cryptoBalances.values()].flatMap(balances => [...balances.keys()]).flatMap((asset) => rates.has(asset) ? [rates.get(asset)!] : []);
   if (cryptoQuotes.length > 0) {
     lines.push(`Crypto quotes: ${timestampLabel(cryptoQuotes.map((rate) => rate.asOf).sort()[0])} · Coinbase`);
+  }
+  const date=cashReportDateIfDue(Date.parse(input.asOf));
+  if(date&&input.capture&&!missingEntities.length&&!missing.length&&captured.length&&!expectedEntities.some(e=>revolutBalanceIssue(input.accounts,e,Date.parse(input.asOf)))){
+    const holdings=[...cryptoBalances.values()].flatMap(b=>[...b]);
+    const crypto=holdings.length&&holdings.every(([k])=>rates.has(k))?Number(holdings.reduce((s,[k,n])=>s+n*rates.get(k)!.rateUsd,0).toFixed(2)):null;
+    input.capture({kind:"treasury",date,at:input.asOf,accounts:captured,crypto,quotes:[...rates.values()].map(q=>({asset:q.asset,rate:q.rateUsd,at:q.asOf})),note:"Monday bank report · Beirut"});
   }
   return lines.join("\n");
 }

@@ -252,6 +252,7 @@ test("exact invoice reconciliation requires amount, currency, and company eviden
   assert.equal(mercuryResult.invoices[0].status, "paid");
   assert.equal(mercuryResult.allocations[0].source, "mercury");
 
+  provider.receiptFee = {source:"wise", currency:"USD", amount:75};
   const feeAdjusted = reconcileExactInvoicePayments({
     invoices: [invoice],
     transactions: [{ ...transaction, id: "wise-payment-fee", amount: 925 }],
@@ -395,14 +396,14 @@ test("AI invoice reconciliation accepts only server-approved high-confidence mat
     invoices: [invoice],
     transactions: [transaction],
     allocations: [],
-    providers: [revenueProvider]
+    providers: [{...revenueProvider,receiptFee:{source:"wise",currency:"USD",amount:75}}]
   }).length, 1);
 
   const rejected = reconcileAiInvoicePayments({
     invoices: [invoice],
     transactions: [transaction],
     allocations: [],
-    providers: [revenueProvider],
+    providers: [{...revenueProvider,receiptFee:{source:"wise",currency:"USD",amount:75}}],
     matches: [{ transactionId: transaction.id, invoiceId: invoice.id, confidence: 0.89, reason: "Likely client" }]
   });
   assert.equal(rejected.matched, 0);
@@ -411,7 +412,7 @@ test("AI invoice reconciliation accepts only server-approved high-confidence mat
     invoices: [invoice],
     transactions: [transaction],
     allocations: [],
-    providers: [revenueProvider],
+    providers: [{...revenueProvider,receiptFee:{source:"wise",currency:"USD",amount:75}}],
     matches: [{ transactionId: transaction.id, invoiceId: invoice.id, confidence: 0.96, reason: "Client and service period agree" }],
     now: new Date("2026-07-10T12:00:00.000Z")
   });

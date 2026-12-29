@@ -23,6 +23,7 @@ export type CalendarPeriodPickerOption = {
 };
 
 function calendarDateLabel(value: string): string {
+  if (!value || !Number.isFinite(Date.parse(value + "T00:00:00"))) return "Select date";
   return new Intl.DateTimeFormat("en-US", {
     month: "short",
     day: "numeric",
@@ -84,8 +85,11 @@ export function CalendarDatePicker({
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const [isOpen, setIsOpen] = useState(false);
-  const [draftDate, setDraftDate] = useState(value);
-  const [visibleMonth, setVisibleMonth] = useState(calendarMonth(value));
+  const selected = /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) ? value : "";
+  const today = new Date().toLocaleDateString("sv-SE");
+  const anchor = selected || (min && today < min ? min : max && today > max ? max : today);
+  const [draftDate, setDraftDate] = useState(selected);
+  const [visibleMonth, setVisibleMonth] = useState(calendarMonth(anchor));
   const [panelPosition, setPanelPosition] = useState({ top: 0, left: 0 });
   const visibleDays = useMemo(() => calendarDays(visibleMonth), [visibleMonth]);
 
@@ -106,8 +110,8 @@ export function CalendarDatePicker({
   }
 
   function openPicker(): void {
-    setDraftDate(value);
-    setVisibleMonth(calendarMonth(value));
+    setDraftDate(selected);
+    setVisibleMonth(calendarMonth(anchor));
     setIsOpen(true);
   }
 

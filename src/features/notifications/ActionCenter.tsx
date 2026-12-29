@@ -10,8 +10,8 @@ import "./actionCenter.css";
 const endpoint = dashboardApiBase + "/notifications";
 const refreshEvents = ["finance:top-ups-changed", "finance:documents-changed", "finance:actions-changed", "focus", "pageshow"];
 
-function useInbox(history: boolean, cursor: string, refresh: number) {
-  const key = JSON.stringify([history, cursor]);
+function useInbox(history: boolean, cursor: string, refresh: number, section:string) {
+  const key = JSON.stringify([history, cursor,section]);
   const [result, setResult] = useState<{ key: string; data: InboxPage }>();
   const [error, setError] = useState(false);
   useEffect(() => {
@@ -21,7 +21,7 @@ function useInbox(history: boolean, cursor: string, refresh: number) {
       if (document.hidden || busy) return;
       busy = true;
       try {
-        const params = new URLSearchParams({ view: history ? "history" : "pending", cursor });
+        const params = new URLSearchParams({ view: history ? "history" : "pending", cursor,section });
         const response = await fetch(endpoint + "?" + params, { cache: "no-store", signal: controller.signal });
         if (!response.ok) throw new Error();
         const data: InboxPage = await response.json();
@@ -40,7 +40,7 @@ function useInbox(history: boolean, cursor: string, refresh: number) {
       document.removeEventListener("visibilitychange", load);
       for (const event of refreshEvents) window.removeEventListener(event, load);
     };
-  }, [key, history, cursor, refresh]);
+  }, [key, history, cursor, refresh,section]);
   return { data: result?.key === key ? result.data : undefined, error };
 }
 
@@ -95,7 +95,26 @@ function InboxView({ session, compact }: { session: DashboardSession; compact: b
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState(false);
   const history = view === "history";
-  const { data, error } = useInbox(history, pages.at(-1) ?? "", refresh);
+  const [section,choose]=useState("review");
+  const { data, error } = useInbox(history, pages.at(-1) ?? "", refresh,section);
+  useEffect(()=>{if(data?.topUps!==undefined)window.dispatchEvent(new CustomEvent("finance:top-count",{detail:data.topUps}))},[data]);
+  async function readAll(){
+    if(busy||!data)return;
+    setBusy(true);setFailure(false);
+    try{
+      let cursor="";
+      const seen=new Set<string>();
+      do{
+        if(seen.has(cursor))throw Error();seen.add(cursor);
+        const response=await fetch(endpoint+"?"+new URLSearchParams({view:"pending",cursor,section}),{cache:"no-store"});
+        if(!response.ok)throw Error();
+        const page:InboxPage=await response.json();
+        const ids=page.items.filter(x=>!x.read&&permittedDestination(session,x.href)).map(x=>x.id);
+        if(ids.length&&!(await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ids})})).ok)throw Error();
+        cursor=page.next??"";
+      }while(cursor);
+    }catch{setFailure(true)}finally{setPages([]);setBusy(false);setRefresh(n=>n+1)}
+  }
   const list = useRef<HTMLDivElement>(null);
   function show(next: typeof view) { setView(next); setPages([]); setFailure(false); }
   async function mark(item: Notice, open: boolean) {
@@ -114,26 +133,38 @@ function InboxView({ session, compact }: { session: DashboardSession; compact: b
     if (open) window.location.assign(item.href);
   }
   const items = (data?.items ?? []).filter(item => permittedDestination(session, item.href));
+  const bankItems=history?[]:items.filter(i=>i.department==="Banking"&&i.status==="Needs category");
+  const visible=!bankItems.length?items:items.filter(i=>!bankItems.includes(i));
+  const bankDays=bankItems.map(i=>i.period).filter((s):s is string=>!!s).sort();
+  const bankLink="/?"+new URLSearchParams({page:"banks",bankMatch:"needs-review",allBankFrom:bankDays[0]||"",allBankTo:bankDays.at(-1)||""});
+  const count=section==="top-ups"?data?.topUps:data?.pending;
   const entries = (modal: boolean) => <>
+    {!history&&<div className="op-head">
+    <div className="op-tabs">{["review",...(session.role==="administrator"?["top-ups"]:[])].map(s=><button key={s} disabled={busy} aria-pressed={s===section} onClick={()=>{choose(s);setPages([])}}>{s==="review"?"Finance review · "+(data?.pending??"…"):"Top-ups · "+(data?.topUps??"…")}</button>)}</div>
+    <Button size="sm" variant="outline" disabled={!count||busy} onClick={readAll}>{section==="top-ups"?"Clear notifications":"Mark all read"}</Button></div>}
     {(failure || error) && <div className="notice-feedback" role="alert">{failure ? "Couldn’t mark as read." : "Couldn’t refresh notifications."}
       <Button size="sm" variant="ghost" onClick={() => { setFailure(false); setRefresh(n => n + 1); }}><RefreshCw />Refresh</Button></div>}
     {!data && !error && <div className="notice-feedback" role="status">Loading…</div>}
     {data && data.indexing && <div className="notice-feedback" role="status">Indexing existing items…</div>}
     {data && !error && !data.indexing && !items.length && <div className="notice-feedback" role="status">
       <CircleCheck size={16} />{pages.length ? "End of list" : history ? "No notifications yet" : "No pending actions"}</div>}
-    {items.slice(0, modal ? items.length : 3).map(item => <Entry key={item.id} item={item} mark={mark} history={history} busy={busy} />)}
+    {!!bankItems.length&&<article className="notice-entry"><div className="notice-body"><div className="notice-heading">
+      {bankItems.some(r=>!r.read)&&<span className="notice-dot" role="img" aria-label="Unread"/>}<strong>Categorize bank transactions</strong></div>
+      <p>{bankDays[0]}{bankDays.at(-1)!==bankDays[0]?" – "+bankDays.at(-1):""}</p></div>
+      <a className="op-mini" href={bankLink}>Open queue <ArrowUpRight size={15}/></a></article>}
+    {visible.slice(0, modal ? visible.length : bankItems.length?4:5).map(item => <Entry key={item.id} item={item} mark={mark} history={history} busy={busy} />)}
   </>;
   return <section className={"action-center" + (compact ? " compact" : " panel")} aria-label="Action Required">
     <header className="notice-toolbar">
       <Button variant="ghost" onClick={() => show("pending")}><Inbox />Action Required
-        <span className="notice-count">{data?.pending ?? "…"}</span></Button>
+        <span className="notice-count">{data ? data.pending+(data.topUps??0):"…"}</span></Button>
       <Button variant="ghost" onClick={() => show("history")} aria-label={"Notifications" + (data ? ", " + data.unread + " unread" : "")}>
         <Bell /><span className="notice-label">Notifications</span>
         {!!data?.unread && <span className="notice-count unread">{data.unread}</span>}
       </Button>
     </header>
     {!compact && !view && <>{entries(false)}
-      {(data?.pending ?? 0) > 3 && <Button variant="ghost" className="notice-more" onClick={() => show("pending")}>View all {data?.pending} actions</Button>}</>}
+      {(count ?? 0) > 5 && <Button variant="ghost" className="notice-more" onClick={() => show("pending")}>View all {count} actions</Button>}</>}
     <Dialog open={!!view} onOpenChange={open => { if (!open) show(null); }}>
       <DialogContent className="notice-dialog">
         <DialogTitle>Notifications</DialogTitle>

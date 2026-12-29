@@ -16,23 +16,27 @@ const sources = Object.keys(adapters) as Source[];
 const limit = 20;
 
 export const list = query({
-  args: { ...auth, history: v.boolean(), cursor: v.string() },
-  returns: v.object({ pending: v.number(), unread: v.number(), indexing: v.boolean(), next: v.union(v.string(), v.null()),
+  args: { ...auth, history: v.boolean(), cursor: v.string(), section:v.optional(v.union(v.literal("review"),v.literal("top-ups"))) },
+  returns: v.object({ topUps:v.optional(v.number()),pending: v.number(), unread: v.number(), indexing: v.boolean(), next: v.union(v.string(), v.null()),
     items: v.array(v.object({ ...noticeFields, id: v.string(), read: v.boolean() })) }),
   handler: async (ctx, args): Promise<InboxPage> => {
     trackerAuth(args.serviceToken);
     const { history, cursor } = args;
     const user = principal(args.username);
+    const topRows=args.section&&args.role==="administrator" ? await ctx.db.query("financeNotifications").withIndex("by_top_up",q=>q.eq("audience","admin").eq("pending",true).gte("scope","topUpRequests:").lt("scope","topUpRequests;")).collect():[];
+    const visibleTop=topRows.filter(r=>r.key==="pending"&&!r.readers.includes(user));
     const groups = await Promise.all([...inboxAudiences(args), ...await statementAudiences(ctx, args)].map(async audience => {
       const [counts, read, rows] = await Promise.all([
         ctx.db.query("financeNotificationCounts").withIndex("by_audience", q => q.eq("audience", audience)).unique(),
         ctx.db.query("financeNotificationReads").withIndex("by_user", q => q.eq("user", user).eq("audience", audience)).unique(),
         history ? ctx.db.query("financeNotifications").withIndex("by_audience", q =>
           q.eq("audience", audience).lt("_creationTime", cursor ? Number(cursor) : Number.MAX_SAFE_INTEGER)).order("desc").take(limit + 1)
+          : args.section==="top-ups"? (audience==="admin"?visibleTop.filter(r=>r.sort>cursor):[])
           : ctx.db.query("financeNotifications").withIndex("by_pending", q =>
-            q.eq("audience", audience).eq("pending", true).gt("sort", cursor)).take(limit + 1)
+            q.eq("audience", audience).eq("pending", true).gt("sort", cursor)).take(limit + 1 + (audience==="admin"?topRows.length:0))
       ]);
-      return { rows, pending: counts?.pending ?? 0, unread: (counts?.total ?? 0) - (read?.count ?? 0) };
+      const scoped=!!args.section&&!history&&audience==="admin";
+      return { rows:scoped&&args.section==="review"?rows.filter(r=>!r.scope.startsWith("topUpRequests:")||r.key==="delivery"):rows, pending: (counts?.pending ?? 0)-(scoped?topRows.filter(r=>r.key!=="delivery").length:0), unread: (counts?.total ?? 0) - (read?.count ?? 0) };
     }));
     const rows = groups.flatMap(g => g.rows).filter(row => permittedDestination(args, row.href))
       .sort((a, b) => history ? b._creationTime - a._creationTime : a.sort < b.sort ? -1 : a.sort === b.sort ? 0 : 1);
@@ -40,7 +44,7 @@ export const list = query({
     const progress = await ctx.db.query("financeNotificationBackfill").collect();
     return {
       indexing: !["monthly", ...sources, "bankTransactions", "media"].every(source => progress.some(p => p.source === source && p.done)),
-      pending: groups.reduce((sum, g) => sum + g.pending, 0), unread: groups.reduce((sum, g) => sum + g.unread, 0),
+      ...(args.section?{topUps:visibleTop.length}:{}), pending: groups.reduce((sum, g) => sum + g.pending, 0), unread: groups.reduce((sum, g) => sum + g.unread, 0),
       next: rows.length > limit ? history ? String(last._creationTime) : last.sort : null,
       items: rows.slice(0, limit).map(({ _id, _creationTime, audience, scope, key, sort, readers, pending, ...data }) =>
         ({ ...data, id: _id, read: readers.includes(user) }))
@@ -63,6 +67,31 @@ export const markRead = mutation({
     await ctx.db.patch(row._id, { readers: [...row.readers, user] });
     if (counts) await ctx.db.patch(counts._id, { count: counts.count + 1 });
     else await ctx.db.insert("financeNotificationReads", { user, audience: row.audience, count: 1 });
+    return null;
+  }
+});
+
+export const markBatch = mutation({
+  args: { ...auth, ids: v.array(v.string()), requests:v.optional(v.boolean()) }, returns: v.null(),
+  handler: async (ctx, args) => {
+    trackerAuth(args.serviceToken);
+    if(args.ids.length>25)throw new ConvexError("Select up to 25 at a time.");
+    const audiences=[...inboxAudiences(args), ...await statementAudiences(ctx, args)];
+    for(const raw of new Set(args.ids)){
+    if(args.requests&&args.role!=="administrator")throw new ConvexError("Administrator required");
+    const id = args.requests ? (await ctx.db.query("financeNotifications").withIndex("by_scope",q=>q.eq("scope","topUpRequests:"+raw).eq("pending",true)).collect()).find(r=>r.key==="pending")?._id : ctx.db.normalizeId("financeNotifications", raw);
+    if(args.requests&&!id)continue;
+    const row = id && await ctx.db.get(id);
+    if (!row || !audiences.includes(row.audience) || !permittedDestination(args, row.href))
+      throw new ConvexError("Notification unavailable");
+    const user = principal(args.username);
+    if (row.readers.includes(user)) continue;
+    const counts = await ctx.db.query("financeNotificationReads").withIndex("by_user", q =>
+      q.eq("user", user).eq("audience", row.audience)).unique();
+    await ctx.db.patch(row._id, { readers: [...row.readers, user] });
+    if (counts) await ctx.db.patch(counts._id, { count: counts.count + 1 });
+    else await ctx.db.insert("financeNotificationReads", { user, audience: row.audience, count: 1 });
+    }
     return null;
   }
 });

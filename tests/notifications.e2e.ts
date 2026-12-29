@@ -20,6 +20,7 @@ try {
       empty = false;
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
+    await page.route("**/*",r=>new URL(r.request().url()).origin===new URL(base).origin?r.continue():r.abort());
     await page.route("**/api/**", async (r) => {
       const req = r.request(),
         url = new URL(req.url()),
@@ -27,6 +28,7 @@ try {
       let json: unknown = {};
       if (path === "/api/session") json = { username: "Ali M", role: "administrator" };
       if (path === "/api/dashboard") json = getSnapshot();
+      if (path === "/api/finance-book") json = {rows:[],next:null};
       if (path === "/api/management-report") json = { dashboard };
       if (path === "/api/monthly-review/list") json = { rows: [], next: null };
       if (path === "/api/monthly-review/contacts")
@@ -65,14 +67,14 @@ try {
     await page.goto(base);
     await page.getByText("Waiting Finance Review").first().waitFor();
     const panel = page.getByRole("region", { name: "Action Required" });
-    await panel.screenshot({ path: "output/notifications/panel" + width + ".png" });
+    await panel.screenshot({ path: (process.env.UI_OUT??"output/notifications")+"/panel" + width + ".png" });
     assert.equal(await panel.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), true);
     await page.getByRole("button", { name: "Mark read" }).first().click();
     await page.getByRole("button", { name: "Notifications, 0 unread" }).waitFor();
     assert.equal(await panel.getByText("Review Now").count(), 1);
     await page.getByRole("button", { name: "Notifications, 0 unread" }).click();
     await page.getByText("Information", { exact: true }).waitFor();
-    await page.getByRole("dialog").screenshot({ path: "output/notifications/dialog" + width + ".png" });
+    await page.getByRole("dialog").screenshot({ path: (process.env.UI_OUT??"output/notifications")+"/dialog" + width + ".png" });
     await page.getByRole("button", { name: "Review Now" }).click();
     await page.locator(".owner-publish[open]").waitFor();
     assert.equal(await page.locator(".owner-publish select").first().inputValue(), "2026-05-31");

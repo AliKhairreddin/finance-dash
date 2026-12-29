@@ -12,6 +12,7 @@ export const notificationTables = {
     ...noticeFields, audience: v.string(), scope: v.string(), key: v.string(), pending: v.boolean(),
     sort: v.string(), readers: v.array(v.string())
   }).index("by_scope", ["scope", "pending"])
+    .index("by_top_up",["audience","pending","scope"])
     .index("by_pending", ["audience", "pending", "sort"])
     .index("by_period", ["audience", "pending", "period"])
     .index("by_audience", ["audience"]),

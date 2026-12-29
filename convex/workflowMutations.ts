@@ -7,7 +7,20 @@ import { syncMonthly } from "./monthlyActions";
 import { inform, link } from "./notificationStore";
 import { monthLabel } from "../shared/ownerReview";
 
+import {internal} from "./_generated/api";
 const triggers = new Triggers<DataModel>();
+triggers.register("financialDocuments", async (ctx, {oldDoc, newDoc: d}) => {
+  if (d?.kind === "expense" && d.status === "matched" && d.transactionId && d.expenseId &&
+      (oldDoc?.status !== "matched" || oldDoc.transactionId !== d.transactionId || oldDoc.expenseId !== d.expenseId)) {
+    await ctx.scheduler.runAfter(0, internal.financeBook.settleMatched, {id:d._id});
+  }
+});
+triggers.register("topUpRequests", async (ctx, {oldDoc, newDoc: r}) => {
+  if (r?.documentId && !r.matchedBankId && (r.status === "approved" || r.status === "paid") &&
+      (r.status !== oldDoc?.status || r.draftStatus !== oldDoc.draftStatus || r.documentId !== oldDoc.documentId)) {
+    await ctx.scheduler.runAfter(0, internal.financeBook.settleMatched, {id:r.documentId});
+  }
+});
 for (const table of Object.keys(adapters) as Source[]) {
   triggers.register(table, (ctx, change) => project(ctx, table, change.id, change.newDoc));
 }

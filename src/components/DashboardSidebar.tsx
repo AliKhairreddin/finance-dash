@@ -27,19 +27,19 @@ const sections: { title: string; pages: PageLink[] }[] = [
     { id: "revenue", icon: CircleDollarSign },
     { id: "redtrack", icon: TrendingUp },
     { id: "invoices", icon: FileText },
-    { id: "expenses", icon: ReceiptText },
+    { id: "expenses", label:"Expenses & docs", icon: ReceiptText },
     { id: "top-ups", icon: HandCoins },
     { id: "documents", icon: Files }
   ] },
   { title: "Cash Flow", pages: [
-    { id: "cash-flow", label: "Position", icon: WalletCards },
+    { id: "cash-flow", label:"Cash Flow", icon: WalletCards },
     { id: "cash-flow-received", label: "Received reports", icon: Inbox },
     { id: "cash-flow-invoices", icon: FileClock },
-    { id: "media-funding", icon: Banknote }
+    { id: "media-funding", label:"Open Balance", icon: Banknote }
   ] },
   { title: "Operations", pages: [
     { id: "management", icon: BookOpen },
-    { id: "distribution", icon: Users }
+    { id: "distribution", label:"Partner Balance", icon: Users }
   ] },
   { title: "Workspace", pages: [
     { id: "providers", icon: Building2 },
@@ -157,7 +157,9 @@ export function DashboardSidebar({
     title,
     pages: pages.filter(({ id, label }) => {
       if (!dashboardPageAllowed(role, id, username)) return false;
-      const text = [title, label, dashboardPageLabels[id], id].join(" ").toLowerCase();
+      if(!query.trim() && (id==="cash-flow-received"||id==="documents"&&dashboardPageAllowed(role,"expenses",username)))return false;
+      const keywords:Partial<Record<DashboardPage,string>>={banks:"categorize transactions payments card transfers",distribution:"salaries distributions paid payable",management:"monthly close profit reports",expenses:"documents supplier inbox payables","media-funding":"provider funds agencies cognitive wagner","cash-flow":"position history weekly","cash-flow-invoices":"receivables collections unpaid",providers:"aliases companies",revenue:"weekly earnings"};
+      const text = [title, label, dashboardPageLabels[id], id,keywords[id]].join(" ").toLowerCase();
       return terms.every(term => text.includes(term));
     })
   })).filter(group => group.pages.length);

@@ -1,4 +1,5 @@
-import { isClosedBillingPeriod } from "../shared/income";
+import { needsVarianceReview } from "../shared/financeClose";
+import { isClosedBillingPeriod,invoicePaymentDifferenceUsd,invoicePaymentIdentityMatched,invoiceOutstanding } from "../shared/income";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
@@ -15,7 +16,26 @@ import { resolveMediaPaymentMethod } from "../shared/mediaPaymentMethods";
 export async function bankDirectory(ctx: MutationCtx) {
   const [bindings, categories] = await Promise.all([ctx.db.query("bankConnectionBindings").collect(),
     ctx.db.query("transactionCategories").collect()]);
-  return { bindings, categories };
+  const state=await ctx.db.query("dashboardState").withIndex("by_key",q=>q.eq("key","default")).unique();
+  return { bindings, categories, state };
+}
+
+export function receiptException(tx:Doc<"bankTransactions">, state:Doc<"dashboardState">):Task|undefined {
+  if(tx.direction!=="in"||!["posted","settled"].includes(tx.status)||state.paymentAllocations.some(p=>p.transactionId===tx.id))return;
+  const candidates=state.invoices.filter(i=>i.documentType==="sales_invoice"&&i.status==="open"&&!i.meritReplacementId&&
+    i.issueDate<=tx.date&&i.currency===tx.currency&&(!i.entity||!tx.wiseEntity||i.entity===tx.wiseEntity)&&
+    (!i.transactionId||i.transactionId===tx.id)&&
+    (tx.matchedInvoiceId?tx.matchedInvoiceId===i.id:invoicePaymentIdentityMatched(tx,i,state.providers.find(p=>p.id===i.providerId),false)));
+  if(candidates.length!==1)return;
+  const bill=candidates[0], due=invoiceOutstanding(bill,state.paymentAllocations), amount=Math.abs(tx.amount);
+  const delta=invoicePaymentDifferenceUsd(amount-due,bill.currency,state.fxRates);
+  if(due<=0||delta===null||!needsVarianceReview(delta))return;
+  return {key:"compare:"+bill.id,audience:"admin",priority:2,department:"Receivables",company:bill.customerName,
+    period:tx.date.slice(0,10),title:"Check "+bill.customerName+" · "+bill.invoiceNumber,
+    status:amount<due?"Short payment":"Possible overpayment",submittedBy:tx.source,submittedAt:tx._creationTime,
+    description:"Bank "+amount.toFixed(2)+" · outstanding "+due.toFixed(2)+" · difference "+(amount-due).toFixed(2)+" "+bill.currency,
+    href:link("cash-flow-invoices",{cashFlowOpenQuery:bill.invoiceNumber})};
+
 }
 export async function syncBank(ctx: MutationCtx, directory: Awaited<ReturnType<typeof bankDirectory>>,
   id: string, row: Doc<"bankTransactions"> | null, initial = false) {
@@ -27,6 +47,10 @@ export async function syncBank(ctx: MutationCtx, directory: Awaited<ReturnType<t
       title: row.counterparty || row.accountName, status: "Needs category", submittedBy: row.source,
       submittedAt: row._creationTime, description: "Categorize " + row.amount + " " + row.currency + " on " + row.accountName + ".",
       href: link("banks", { allBankFrom: date, allBankTo: date, bankQuery: row.id, bankMatch: "needs-review" }) });
+  }
+  if(row?.identityVersion===2&&directory.state&&row.direction==="in"&&directory.bindings.some(b=>b.source===row.source&&b.connectionKey===row.connectionKey)){
+    const review=receiptException(row,directory.state);
+    if(review)tasks.push(review);
   }
   if (tasks.length || !initial) await reconcile(ctx, "bank:" + id, tasks, row ? "Categorized" : "Removed");
 }
@@ -63,7 +87,7 @@ export function incomeActions(state: Pick<Doc<"dashboardState">, "invoices" | "r
     tasks.push({ key: key + run.status, audience: "admin", department: "Revenue", title: failed ? "Check revenue pull" : "Prepare invoice draft",
       company: run.partnerName, period: run.periodStart + " – " + run.periodEnd, status: failed ? "Pull failed" : "Ready to draft",
       description: failed ? "Check the source error and retry the period." : "Review the closed billing period and prepare the draft.",
-      submittedBy: run.source, submittedAt: Date.parse(run.createdAt), href: link("revenue", { revenuePartner: run.partnerId,
+      submittedBy: run.source, submittedAt: Date.parse(run.createdAt), href: link("revenue", { revenueView: "Source reports", revenuePartner: run.partnerId,
         revenuePeriod: "custom", revenueStart: run.periodStart, revenueEnd: run.periodEnd }) });
   }
   return tasks;
@@ -92,6 +116,14 @@ export const refreshTracker = internalMutation({
         href: link("cash-flow-invoices", { receivablesView: "tracker", trackerItem: item.key }) });
     }
     await reconcile(ctx, "tracker", tasks, "Resolved");
+    const pending=await ctx.db.query("financeNotifications").withIndex("by_top_up",q=>q.eq("audience","admin").eq("pending",true).gte("scope","bank:").lt("scope","bank;")).take(100);
+    if(pending.length){
+      const directory=await bankDirectory(ctx);
+      for(const item of pending){
+        const id=ctx.db.normalizeId("bankTransactions",item.scope.slice(5));
+        if(id)await syncBank(ctx,directory,id,await ctx.db.get(id));
+      }
+    }
     return null;
   }
 });

@@ -25,7 +25,7 @@ export type Notice = {
   startedAt: number; dueAt: number; href: string; read: boolean; closedAt?: number;
   kind: "action" | "info";
 };
-export type InboxPage = { pending: number; unread: number; items: Notice[]; next: string | null; indexing: boolean };
+export type InboxPage = { topUps?:number; pending: number; unread: number; items: Notice[]; next: string | null; indexing: boolean };
 
 export function permittedDestination(session: DashboardSession, href: string) {
   if (href.startsWith("/statements?")) return session.role === "administrator" && ["ali", "ali m", "alaa"].includes(principal(session.username));

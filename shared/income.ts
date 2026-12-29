@@ -36,6 +36,16 @@ export function withinInvoicePaymentTolerance(outstanding: number, received: num
   const usd = invoicePaymentDifferenceUsd(outstanding - received, currency, rates, now);
   return usd !== null && Math.abs(usd) <= invoicePaymentAmountTolerance + 1e-9;
 }
+// A quiet variance is not authority to waive a balance. Only a defined
+// deduction on this provider and rail can settle a non-exact receipt.
+function feeExplainsReceipt(invoice: Invoice, tx: Transaction, outstanding: number, received: number, provider?: Provider) {
+  const delta = Math.round(outstanding * 100) - Math.round(received * 100);
+  if (!delta) return true;
+  const fee = provider?.receiptFee;
+  return Boolean(delta > 0 && provider && provider.id === invoice.providerId && fee &&
+    fee.source === tx.source && fee.currency === invoice.currency && fee.currency === tx.currency &&
+    Math.round(fee.amount * 100) === delta);
+}
 const weekdayByName: Record<string, number> = {
   Sun: 0,
   Mon: 1,
@@ -381,7 +391,8 @@ export function invoicePaymentAiCandidates({
         return false;
       }
       const provider = invoice.providerId ? providerById.get(invoice.providerId) : undefined;
-      return invoicePaymentIdentityMatched(transaction, invoice, provider, true);
+      return feeExplainsReceipt(invoice,transaction,invoiceOutstanding(invoice, allocations),Math.abs(transaction.amount),provider)
+        && invoicePaymentIdentityMatched(transaction, invoice, provider, true);
     });
     return candidates.length > 0 ? [{ transaction, invoices: candidates }] : [];
   });
@@ -448,7 +459,7 @@ export function reconcileAiInvoicePayments({
     };
   });
 
-  const payments = recordLinkedInvoicePayments(nextInvoices, nextTransactions, nextAllocations, now, fxRates);
+  const payments = recordLinkedInvoicePayments(nextInvoices, nextTransactions, nextAllocations, now, fxRates, providers);
   return {
     invoices: payments.invoices,
     transactions: nextTransactions,
@@ -508,7 +519,8 @@ export function reconcileExactInvoicePayments({
       if (transaction.date < invoice.issueDate) return false;
       if (!withinInvoicePaymentTolerance(invoiceOutstanding(invoice, nextAllocations), Math.abs(transaction.amount), invoice.currency, fxRates, now)) return false;
       const provider = invoice.providerId ? providerById.get(invoice.providerId) : undefined;
-      return invoicePaymentIdentityMatched(transaction, invoice, provider, false);
+      return feeExplainsReceipt(invoice,transaction,invoiceOutstanding(invoice, nextAllocations),Math.abs(transaction.amount),provider)
+        && invoicePaymentIdentityMatched(transaction, invoice, provider, false);
     });
     const exactCandidates = eligibleInvoices.filter(
       (invoice) => Math.round(Math.abs(invoiceOutstanding(invoice, nextAllocations) - Math.abs(transaction.amount)) * 100) === 0
@@ -529,7 +541,7 @@ export function reconcileExactInvoicePayments({
       : (exactCountByInvoice.get(invoice.id) ?? 0) > 0 || eligibleCountByInvoice.get(invoice.id) !== 1) return transaction;
     const matchReason = isExact
       ? "Exact amount, currency, and company or invoice reference"
-      : `Amount within $${invoicePaymentAmountTolerance} settlement tolerance (${difference.toFixed(2)} difference), with matching currency and company or invoice reference`;
+      : `Verified bank fee within tolerance (${difference.toFixed(2)} difference), with matching currency and company or invoice reference`;
     const confidence = isExact ? 1 : 0.98;
     const createdAt = now.toISOString();
     nextInvoices = nextInvoices.map(item => item.id === invoice.id
@@ -548,12 +560,12 @@ export function reconcileExactInvoicePayments({
     };
   });
 
-  const payments = recordLinkedInvoicePayments(nextInvoices, nextTransactions, nextAllocations, now, fxRates);
+  const payments = recordLinkedInvoicePayments(nextInvoices, nextTransactions, nextAllocations, now, fxRates, providers);
   return { invoices: payments.invoices, transactions: nextTransactions, allocations: payments.allocations, matched, exactMatched, toleranceMatched, paid: payments.paid };
 }
 
 function recordLinkedInvoicePayments(
-  invoices: Invoice[], transactions: Transaction[], allocations: PaymentAllocation[], now: Date, fxRates: FxRate[]
+  invoices: Invoice[], transactions: Transaction[], allocations: PaymentAllocation[], now: Date, fxRates: FxRate[], providers: Provider[]
 ): { invoices: Invoice[]; allocations: PaymentAllocation[]; paid: number } {
   const nextAllocations = [...allocations];
   const transactionById = new Map(transactions.map(transaction => [transaction.id, transaction]));
@@ -583,6 +595,7 @@ function recordLinkedInvoicePayments(
     const available = Math.abs(transaction.amount) - transactionAllocations.reduce((sum, allocation) => sum + allocation.amount, 0);
     const outstanding = invoiceOutstanding(invoice, nextAllocations);
     if (!withinInvoicePaymentTolerance(outstanding, available, invoice.currency, fxRates, now)) return invoice;
+    if (!feeExplainsReceipt(invoice, transaction, outstanding, available, providers.find(p=>p.id===invoice.providerId))) return invoice;
     const adjustment = roundMoney(outstanding - available);
     const adjustmentUsd = invoicePaymentDifferenceUsd(adjustment, invoice.currency, fxRates, now)!;
     const id = `payment-auto-${invoice.id}-${transaction.id}`;
@@ -592,7 +605,7 @@ function recordLinkedInvoicePayments(
       ...(adjustment !== 0 ? { settlementAdjustment: adjustment, settlementAdjustmentUsd: roundMoney(adjustmentUsd) } : {}),
       currency: invoice.currency, source: transaction.source, accountName: transaction.accountName,
       reference: transaction.id, mode: "automatic", confidence: transaction.invoiceMatchConfidence ?? 1,
-      matchReason: adjustment !== 0 ? `Settlement tolerance (${Math.abs(adjustment).toFixed(2)} difference); ${Math.abs(adjustmentUsd).toFixed(2)} USD accepted difference`
+      matchReason: adjustment !== 0 ? `Verified fee within tolerance (${Math.abs(adjustment).toFixed(2)} difference); ${Math.abs(adjustmentUsd).toFixed(2)} USD accepted difference`
         : transaction.invoiceMatchSource === "ai" ? `AI: ${transaction.invoiceMatchReason ?? "Confirmed invoice match"}; exact amount and currency`
         : "Exact amount and currency with a confirmed invoice match",
       paidAt: transaction.date, createdAt

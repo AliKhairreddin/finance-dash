@@ -7,7 +7,14 @@ export const contractAccept = ".pdf,.docx,.txt,.png,.jpg,.jpeg,.webp";
 export const docxType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 export type ContractParty = { name: string; email: string; registrationNumber: string; taxId: string };
 export type ContractExtraction = { parties: ContractParty[]; confidence: number; reason: string };
+export const ourEntities=["Digital Nudge","LoveMeDo","Mojo Labs","CoverageBird","CoveragePro"];
+export function identifyEntity(names:string[]){
+ const normalized=names.map(s=>s.toLowerCase().replace(/[^a-z0-9]/g,"").replace(/(llc|ltd|limited|ou|inc)$/,""));
+ const found=ourEntities.filter(entity=>normalized.includes(entity.toLowerCase().replace(/ /g,"")));
+ return found.length===1?found[0]:undefined;
+}
 export type CompanyDocument = {
+  suggestedEntity?:string;
   _id: string; fileName: string; contentType: string; size: number; source: "upload" | "email";
   providerId?: string; sender?: string; sourceContext: string; status: "queued" | "processing" | "assigned" | "needs_review";
   matchReason?: string; error?: string; createdAt: string; updatedAt: string;

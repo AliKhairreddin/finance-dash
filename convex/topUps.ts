@@ -13,7 +13,7 @@ export const options = query({
   handler: async (ctx, a) => { authorize(a.serviceToken); const state = await ctx.db.query("dashboardState").withIndex("by_key", q => q.eq("key", "default")).unique();
     const term = a.search.trim().toLowerCase().slice(0, 200);
     const recent = a.team ? await ctx.db.query("topUpRequests").withIndex("by_team", q => q.eq("team", a.team!)).order("desc").take(100) : [];
-    return { providers: term.length < 2 ? [] : (state?.providers ?? []).filter(p => [p.name, p.legalName ?? "", ...p.aliases].some(n => n.toLowerCase().includes(term))).slice(0, 25).map(({ id, name }) => ({ id, name })), teams: [...new Set(["Cognitive", "Wagner", "Atlantic", ...(state?.teams ?? []).map(t => t.name)])], members: [...new Set(recent.filter(r => !r.deletedAt).map(r => r.member))].sort() };
+    return { providers: term.length < 2 ? [] : (state?.providers ?? []).filter(p => [p.name, p.legalName ?? "", ...p.aliases].some(n => n.toLowerCase().includes(term))).slice(0, 25).map(({ id, name }) => ({ id, name })), teams: [...new Set(["Cognitive", "Wagner", "Atlantic", ...(state?.teams ?? []).map(t => /^cognitive( pixel)?$/i.test(t.name.trim())?"Cognitive":t.name)])], members: [...new Set(recent.filter(r => !r.deletedAt).map(r => r.member))].sort() };
   }
 });
 export const rateLimit = mutation({
@@ -334,3 +334,27 @@ export const setDeleted = mutation({
     return (await ctx.db.get(r._id))!;
   }
 });
+
+export const proofTarget=query({
+ args:{serviceToken:v.string(),promptId:v.number()},
+ handler:async(ctx,args)=>{
+  authorize(args.serviceToken);
+  const row=await ctx.db.query("topUpRequests").withIndex("by_telegram_message",q=>q.eq("telegramMessageId",args.promptId)).unique();
+  return row&&!row.deletedAt&&["approved","paid"].includes(row.status)?{_id:row._id,proof:row.proof}:null;
+ }
+});
+export const proof=mutation({
+ args:{serviceToken:v.string(),id:v.id("topUpRequests"),actor:v.string(),promptId:v.number(),messageId:v.number(),method:v.optional(v.union(v.literal("Trust Wallet"),v.literal("Kraken"))),storageId:v.optional(v.id("_storage"))},
+ handler:async(ctx,a)=>{
+  authorize(a.serviceToken);const r=await ctx.db.get(a.id);
+  if(!r||r.deletedAt||r.telegramMessageId!==a.promptId||!["approved","paid"].includes(r.status)||r.events.some(e=>e.action==="proof:"+a.messageId)){
+    if(a.storageId&&r?.proof?.storageId!==a.storageId)await ctx.storage.delete(a.storageId);return;
+  }
+  if(r.proof&&a.storageId){await ctx.storage.delete(a.storageId);return}
+  const at=now();
+  await ctx.db.patch(a.id,{updatedAt:at,...(a.method?{paymentMethod:a.method}:{}),...(a.storageId?{proof:{storageId:a.storageId,actor:a.actor,at,messageId:a.messageId}}:{}),events:[...r.events,{actor:a.actor,at,action:"proof:"+a.messageId,amount:r.amount}].slice(-200)});
+ }
+});
+export const proofUrl=query({args:{serviceToken:v.string(),id:v.id("topUpRequests")},handler:async(ctx,a)=>{
+ authorize(a.serviceToken);const r=await ctx.db.get(a.id);return r?.proof&&!r.deletedAt?ctx.storage.getUrl(r.proof.storageId):null;
+}});

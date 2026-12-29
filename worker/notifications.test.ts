@@ -82,6 +82,13 @@ test("top-up retries, adjustments, approval, payment and rejection retain a sing
   const first = await list();
   assert.equal(first.pending, 1);
   assert.equal(first.items[0].href, "/?page=top-ups&topUpRequest=" + item._id);
+  const section=(section:"top-ups"|"review")=>db.query(api.notifications.list,{...auth,...admin,cursor:"",history:false,section});
+  assert.equal((await section("top-ups")).topUps,1);
+  assert.equal((await section("review")).pending,0);
+  await db.mutation(api.notifications.markBatch,{...auth,...admin,requests:true,ids:[item._id]});
+  assert.equal((await section("top-ups")).items.length,0);
+  assert.equal((await section("top-ups")).topUps,0);
+  assert.equal((await list()).pending,1);
   const restricted = { username: "Viewer", role: "top-up-reviewer" } as const;
   assert.equal((await list(restricted)).unread, 0);
   await assert.rejects(read(first.items[0].id, restricted));
@@ -92,6 +99,8 @@ test("top-up retries, adjustments, approval, payment and rejection retain a sing
   assert.equal((await list()).items[0].read, true);
   assert.match((await list()).items[0].description, /200/);
   await transition(2, "approve");
+  assert.equal((await section("review")).pending,0);
+  assert.equal((await section("top-ups")).items.length,0);
   await assert.rejects(transition(2, "approve"));
   assert.equal((await list()).unread, 1);
   assert.equal((await list()).pending, 1);

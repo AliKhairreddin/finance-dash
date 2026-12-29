@@ -1,3 +1,4 @@
+import { netEarning } from "../shared/weeklyIncome";
 import { datedTrackerItems } from "./collectionDates";
 import { bankSources } from "../shared/banks";
 import { bumpBankLedgerRevision } from "./dashboard";
@@ -5,7 +6,7 @@ import { ConvexError, v } from "convex/values";
 import { mutation } from "./workflowMutations";
 import { query } from "./_generated/server";
 import { trackerDelivery, trackerItem, trackerReceipt, trackerReport, trackerReportRow, trackerRule } from "./receivablesSchema";
-import { defaultTrackerRules, resolveTrackerDate, sameTrackerReceipt, trackerAmounts, trackerBankEligible, trackerCents, trackerClock, trackerGroupKey, trackerMatchReason, trackerMoney, trackerPayer, trackerProvider, trackerSourceKey, trackerWeek, validTrackerDate, type TrackerItem, type TrackerReportRow } from "../shared/receivablesTracker";
+import { defaultTrackerRules, resolveTrackerDate, sameTrackerReceipt, trackerAmounts, trackerBankEligible, trackerCents, trackerClock, trackerGroupKey, trackerMatchReason, trackerMoney, trackerPayer, trackerProvider, trackerSourceKey, trackerShift, trackerWeek, validTrackerDate, type TrackerItem, type TrackerReportRow } from "../shared/receivablesTracker";
 import { applyPaymentState, invoiceOutstanding } from "../shared/income";
 import { historicalWiseTransferKey } from "../shared/historicalPaymentMatch";
 import { plain, queueTrackerEvent, recordTrackerReceipt, reconcileTrackerInvoices, trackerAudit, trackerAuth, trackerItemByKey, trackerItems, trackerLimit, trackerNow, trackerReceipts, trackerReject, trackerReminderEvents, trackerSettings, trackerState, updateTrackerMirror } from "./receivablesCore";
@@ -61,6 +62,15 @@ export const detail = query({ args: { ...auth, key: v.string() }, returns: v.obj
 } });
 export const saveItem = mutation({ args: { ...actor, item: trackerItem, expectedRevision: v.optional(v.number()) }, returns: v.string(), handler: async (ctx, args) => {
   trackerAuth(args.serviceToken); const state = await trackerState(ctx), existing = await trackerItemByKey(ctx, args.item.key); bounded(args.actor); bounded(args.item.key); bounded(args.item.payer);
+  if (!existing && args.item.key.startsWith("weekly:")) {
+    const key = args.item.key.slice(7);
+    if (state.invoices.some(i => i.weeklyKeys?.includes(key))) trackerReject("This account has an invoice.");
+    const row = await ctx.db.query("financeEntries").withIndex("by_key", q => q.eq("key",key)).unique();
+    const source = row?.item;
+    if (source?.kind !== "earning" || args.item.week !== trackerShift(source.date,7) ||
+        args.item.amount !== netEarning(source) || args.item.currency !== "USD" || args.item.entity !== "dn")
+      trackerReject("Revenue changed. Reload this week and check the expected payment.");
+  }
   if (existing && existing.revision !== args.expectedRevision) trackerReject("Item changed; reload before saving");
   const item = { ...args.item, updatedAt: trackerNow(), createdAt: existing?.createdAt ?? trackerNow(), revision: (existing?.revision ?? 0) + 1 };
   if (!validTrackerDate(item.week) || trackerWeek(item.week) !== item.week || (item.expectedDate && !validTrackerDate(item.expectedDate))) trackerReject("Choose valid dates and a reporting Monday");

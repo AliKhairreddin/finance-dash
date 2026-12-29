@@ -135,8 +135,10 @@ export async function trackerReminderEvents(ctx: MutationCtx) {
   if (minute(time) < minute(settings.reminderTime) || minute(time) >= minute(settings.reminderTime) + 15) return;
   const state = await trackerState(ctx), items = await datedTrackerItems(ctx, state, await trackerItems(ctx)), receipts = await trackerReceipts(ctx), now = trackerNow();
   const open = items.filter(i => !i.review && trackerAmounts(i, receipts, state.invoices, state.paymentAllocations).outstanding > 0);
-  const tariq = open.filter(i => i.kind === "tariq" && i.checkedDate !== date);
-  if ([1, 3, 5].includes(new Date(`${date}T12:00:00Z`).getUTCDay()) && tariq.length) await queueTrackerEvent(ctx, `tariq:${date}`, `Ask Tariq if he received any payment\n${tariq.map(i => i.payer).join(" · ")}`, now);
+  const weekday = new Date(date + "T12:00:00Z").getUTCDay();
+  const tariq = open.filter(i => i.kind === "tariq" && i.checkedDate !== date &&
+    (i.key.startsWith("weekly:") ? weekday === 2 : [1, 3, 5].includes(weekday)));
+  if (tariq.length) await queueTrackerEvent(ctx, `tariq:${date}`, `Ask Tariq if he received any payment\n${tariq.map(i => i.stream || i.payer).join(" · ")}`, now);
   const overdue = open.filter(i => trackerTiming(i, 1, date) === "Overdue");
   for (const item of overdue) await queueTrackerEvent(ctx, `overdue:${item.key}:${item.expectedDate}`, `Expected overdue · ${item.payer} · ${item.currency} ${trackerAmounts(item, receipts, state.invoices, state.paymentAllocations).outstanding}\nExpected ${item.expectedDate}`, now);
   for (const item of items.filter(i => i.kind === "monthly" && !i.sent)) await queueTrackerEvent(ctx, `invoice-task:${item.key}`, `Invoice to send · ${item.payer} · ${item.period}`, now);

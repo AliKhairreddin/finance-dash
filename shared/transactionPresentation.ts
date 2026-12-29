@@ -19,6 +19,13 @@ export function isSlashDailyCardPayment(transaction: Transaction): boolean {
     );
 }
 
+export function isCardMovement(tx: Transaction) {
+  return Boolean(tx.cardId?.trim() || tx.cardLastFour?.trim() || tx.cardHolderName?.trim()
+    || isSlashDailyCardPayment(tx) || (tx.source === "amex" && tx.direction === "out")
+    || /^(card[_ -]?(purchase|payment|refund|transaction|authorization)|authorization)$/i.test(tx.flex?.type ?? "")
+    || /^(?:debit |credit |virtual )?card (?:purchase|payment|refund|transaction)\b/i.test(tx.description.trim()));
+}
+
 export function transactionCounterpartyLabel(transaction: Transaction): string {
   return isSlashDailyCardPayment(transaction)
     ? "Slash card payment"

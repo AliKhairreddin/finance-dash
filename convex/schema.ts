@@ -48,7 +48,11 @@ const profitDistributionPaymentFact = v.object({
   amount: v.number()
 });
 
+import { operation } from "../shared/financeClose";
+const financeFields = {key:v.string(),version:v.number(),by:v.string(),at:v.string(),item:operation};
 export default defineSchema({
+  financeEntries: defineTable({...financeFields,bankId:v.optional(v.string())}).index("by_key",["key"]).index("by_kind",["item.kind"]).index("by_bank",["bankId"]),
+  financeHistory: defineTable(financeFields).index("by_key",["key"]),
   releaseChecks: defineTable({
     release: v.number(),
     state: v.union(v.literal("running"), v.literal("failed"), v.literal("passed")),
@@ -76,7 +80,7 @@ export default defineSchema({
   ...statementMailboxTables,
   ...exactTables,
   ...invoiceTables,
-  topUpRequests: defineTable(topUpFields).index("by_kind_member_deleted", ["kind", "member", "deletedAt"]).index("by_submission", ["submissionId"]).index("by_document", ["documentId"]).index("by_status", ["status"]).index("by_deleted", ["deletedAt"]).index("by_deleted_status", ["deletedAt", "status"]).index("by_adjust_prompt", ["adjustPromptId"]).index("by_team", ["team"]),
+  topUpRequests: defineTable(topUpFields).index("by_telegram_message",["telegramMessageId"]).index("by_bank",["matchedBankId"]).index("by_kind_member_deleted", ["kind", "member", "deletedAt"]).index("by_submission", ["submissionId"]).index("by_document", ["documentId"]).index("by_status", ["status"]).index("by_deleted", ["deletedAt"]).index("by_deleted_status", ["deletedAt", "status"]).index("by_adjust_prompt", ["adjustPromptId"]).index("by_team", ["team"]),
   topUpSettings: defineTable({ key: v.string(), sequence: v.number() }).index("by_key", ["key"]),
   topUpRateLimits: defineTable({ key: v.string(), count: v.number(), expiresAt: v.number() }).index("by_key", ["key"]).index("by_expiry", ["expiresAt"]),
   topUpDeliveries: defineTable({ requestId: v.id("topUpRequests"), version: v.number(), state: v.string(), attempts: v.number(), token: v.optional(v.string()), error: v.optional(v.string()), messageId: v.optional(v.number()), deletedSnapshot: v.optional(topUpRecord) }).index("by_request_version", ["requestId", "version"]),

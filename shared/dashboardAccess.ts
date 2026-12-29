@@ -58,7 +58,7 @@ export function financeOperatorCanAccess(request: Request): boolean {
   const path = new URL(request.url).pathname;
   if (path.startsWith("/api/monthly-review/")) return financeReviewAccess(request);
   if (request.method === "GET") {
-    return ["/api/session", "/api/dashboard", "/api/manual-bank-transactions", "/api/analytics", "/api/analytics/category-companies",
+    return ["/api/finance-book", "/api/session", "/api/dashboard", "/api/manual-bank-transactions", "/api/analytics", "/api/analytics/category-companies",
       "/api/transactions", "/api/transactions/export", "/api/transactions/lookup", "/api/transactions/summary", "/api/transactions/sync",
       "/api/management-report", "/api/documents", "/api/documents/config", "/api/documents/folders",
       "/api/amex/statements", "/api/amex/statements/accounts", "/api/invoice-payment-candidates"].includes(path)
@@ -69,7 +69,7 @@ export function financeOperatorCanAccess(request: Request): boolean {
       || /^\/api\/invoices\/[^/]+\/payment-suggestions$/u.test(path);
   }
   if (request.method === "POST") {
-    return ["/api/manual-bank-transactions", "/api/sync", "/api/transactions/sync", "/api/transactions/slash-metadata-repair",
+    return ["/api/finance-book", "/api/manual-bank-transactions", "/api/sync", "/api/transactions/sync", "/api/transactions/slash-metadata-repair",
       "/api/transactions/auto-categorize", "/api/matches", "/api/invoices/auto-match-payments",
       "/api/wise/import-statement", "/api/holdings", "/api/fx/refresh", "/api/management-report/upload",
       "/api/documents/upload", "/api/documents/trash", "/api/documents/restore", "/api/amex/statements/upload",

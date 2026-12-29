@@ -33,6 +33,8 @@ export function topUpTypeLabel(r: Pick<TopUpRequest, "kind" | "currency">): stri
   return isCryptoTopUp(r.currency) ? "Purchase" : "Ad spend";
 }
 export interface TopUpRequest extends TopUpInput {
+  proof?:{storageId:string,at:string,actor:string,messageId:number};
+  matchedBankId?:string;
   kind?: "flex_cognitive";
   _id: string; number: number; documentId?: string; fileName?: string; contentType?: string;
   status: TopUpStatus; version: number; createdAt: string; updatedAt: string;

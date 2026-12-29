@@ -579,6 +579,7 @@ function companyDetails(payload: CreateProviderPayload | UpdateProviderPayload):
   | "taxId"
   | "defaultCurrency"
   | "paymentTermsDays"
+  | "receiptFee"
   | "meritCustomerId"
   | "meritSupplierId"
   | "defaultMeritTaxId"
@@ -596,6 +597,9 @@ function companyDetails(payload: CreateProviderPayload | UpdateProviderPayload):
     taxId: cleanOptional(payload.taxId),
     defaultCurrency: cleanOptional(payload.defaultCurrency),
     paymentTermsDays: cleanOptionalNumber(payload.paymentTermsDays),
+    receiptFee: payload.receiptFee && /^[a-z]{2,20}$/.test(payload.receiptFee.source)
+      && /^[A-Z]{3}$/.test(payload.receiptFee.currency) && Number.isFinite(payload.receiptFee.amount)
+      && payload.receiptFee.amount > 0 ? {source:payload.receiptFee.source,currency:payload.receiptFee.currency,amount:payload.receiptFee.amount} : undefined,
     meritCustomerId: cleanOptional(payload.meritCustomerId),
     meritSupplierId: cleanOptional(payload.meritSupplierId),
     defaultMeritTaxId,
@@ -2061,6 +2065,7 @@ export async function createMeritInvoice(
         }
       ],
       TotalAmount: payload.amount,
+      ...(payload.manualLines?{InvoiceRow:checkedLines(payload.manualLines,payload.amount).map(l=>({Item:{Code:meritItemCode(env,tax,itemCode),Description:meritInvoiceLineDescription(l.description,payload.periodStart,payload.periodEnd),Type:2},Quantity:1,Price:l.amount,TaxId:tax.id}))}:{}),
       ...(revenueLines ? meritRevenueLinesRequest({ ...payload, revenueLines }, tax, code => meritItemCode(env, tax, code)) : {}),
       ...(payload.meritCopy ? meritCopyRequest(payload.meritCopy) : {})
     }
@@ -2202,7 +2207,9 @@ function defaultBankDateRange(now = Date.now()): SlashTransactionDateRange {
   };
 }
 
+import {isCardMovement} from "../shared/transactionPresentation";
 interface TransactionPageOptions {
+  hideCards?: boolean;
   sourceChoices?: Set<string>;
   sources?: BankTransactionSource[];
   slashVirtualAccountId?: string;
@@ -2311,7 +2318,7 @@ function normalizedActivityText(value: string | undefined): string {
 
 function transactionPageNeedsScopeScan(options: TransactionPageOptions): boolean {
   return Boolean(
-    options.sourceChoices
+    options.hideCards || options.sourceChoices
     || options.sources?.length
     || options.search
     || options.revolutEntity
@@ -2386,6 +2393,7 @@ function filterAndSortActivity(
   const documentedTransactionIds = new Set(directory.documentedTransactionIds);
   const search = normalizedActivityText(options.search);
   const rows = transactions.filter((transaction) => {
+    if (options.hideCards && isCardMovement(transaction)) return false;
     if (transaction.date < options.fromDate || transaction.date > options.toDate) return false;
     if (options.source && transaction.source !== options.source) return false;
     if (options.sources && !options.sources.includes(transaction.source as BankTransactionSource)) return false;
@@ -4235,7 +4243,32 @@ export async function getTelegramSlashRejectedCardsReport(env: Env, asOf = Date.
   });
 }
 
-export async function getTelegramCashReport(env: Env): Promise<string> {
+import {monday as closeMonday,advance as stepDate,beirutDay as localDay,type EventOf} from "../shared/financeClose";
+import {cognitiveLines,wagnerLines} from "../shared/fundingClose";
+async function archiveSpend(env:Env,time:number,team:"Wagner"|"Cognitive"){
+ const local=new Date(time);
+ if(localDay(local)===closeMonday(localDay(local)) && Number(new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Beirut",hour:"2-digit",hourCycle:"h23"}).format(local))<7)return;
+ const fromDate=stepDate(closeMonday(localDay(local)),-7),toDate=stepDate(fromDate,6);
+ const db=getConvexClient(env),serviceToken=getConvexServiceToken(env);
+ if(await db.query(api.financeBook.archived,{serviceToken,key:"week:"+team+":"+fromDate}))return;
+ let lines:EventOf<"week">["lines"]|null;
+ if(team==="Cognitive"){
+   const spend=await readMediaSpend(env,fromDate,toDate);
+   if(spend.missingDates.length)return;
+   const map=await db.query(api.mediaFunding.listSpendAssignments,{serviceToken});
+   lines=cognitiveLines(spend,map);
+ }else{
+   const key=envString(env,"WAGNER_API_KEY");if(!key)return;
+   const response=await handleWagnerSpendApi(new URL("https://internal/api/media-spend/wagner?"+new URLSearchParams({fromDate,toDate,groupBy:"agency"})),key,wagnerSpendStore(db,serviceToken));
+   if(!response.ok)return;
+   const data=await response.json() as import("../shared/wagnerSpend").WagnerSpendResponse;
+   if(data.fromDate!==fromDate||data.toDate!==toDate)return;
+   lines=wagnerLines(data);
+ }
+ if(lines)await db.mutation(api.financeBook.snapshot,{serviceToken,item:{kind:"week",team,date:fromDate,lines,note:team+" · through "+toDate}});
+}
+
+export async function getTelegramCashReport(env: Env,capture=false): Promise<string> {
   const connections = (await bankStorageConnectionDirectory(env))
     .filter(connection => isActiveBalanceSource(connection.source) && ["revolut", "mercury", "slash", "flex"].includes(connection.source));
   const accounts = await getConvexClient(env).query(api.banking.getCashReportAccounts, {
@@ -4259,7 +4292,12 @@ export async function getTelegramCashReport(env: Env): Promise<string> {
     // Keep native balances visible and explicitly mark USD valuation as unavailable.
     rates = [];
   }
-  return buildTelegramCashReport({ accounts, slashAccounts, rates, includeRevolut: connections.some(connection => connection.source === "revolut"), asOf: new Date().toISOString() });
+  let snapshot:EventOf<"treasury">|undefined;
+  const report=buildTelegramCashReport({ accounts, slashAccounts, rates, includeRevolut: connections.some(connection => connection.source === "revolut"), asOf: new Date().toISOString(),capture:value=>{snapshot=value} });
+  if(capture&&snapshot)try{
+    await getConvexClient(env).mutation(api.financeBook.snapshot,{serviceToken:getConvexServiceToken(env),item:snapshot});
+  }catch{console.error("Could not archive the Monday cash report")}
+  return report;
 }
 
 async function sendTelegramDigestIfDue(env: Env, scheduledTime: number): Promise<number> {
@@ -5877,6 +5915,7 @@ async function matchExpensePayment(
   return updated;
 }
 
+import {checkedLines,emailEligible} from "../shared/weeklyIncome";
 async function createInvoice(env: Env, payload: CreateInvoicePayload): Promise<Invoice> {
   if (
     !payload.customerName?.trim() ||
@@ -5907,6 +5946,7 @@ async function createInvoice(env: Env, payload: CreateInvoicePayload): Promise<I
     ? nextMeritInvoiceNumber([...state.invoices, ...liveMeritInvoices], issueDate)
     : `BILL-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
   const invoice: Invoice = {
+    ...(payload.manualLines ? {manualLines:checkedLines(payload.manualLines,payload.amount)}:{}),
     id: `local-${payload.documentType}-${crypto.randomUUID()}`,
     providerId: payload.providerId,
     documentType: payload.documentType,
@@ -6101,6 +6141,7 @@ async function updateInvoice(env: Env, invoiceId: string, payload: UpdateInvoice
   const state = await loadPersisted(env);
   const invoice = state.invoices.find((item) => item.id === invoiceId);
   if (!invoice) throw new ApiError(404, "Invoice not found");
+  if((payload.manualLines||invoice.manualLines)&&(invoice.externalId||invoice.revenueLines||invoice.meritCopy||payload.meritCopy))throw new ApiError(409,"Only a manual local draft can change its individual items.");
   validateRevenueInvoiceEdit(invoice, payload);
   const editableLocalDraft = invoice.status === "draft" && !invoice.externalId;
   const editableOpenSalesInvoice = invoice.documentType === "sales_invoice" && invoice.status === "open";
@@ -6115,6 +6156,7 @@ async function updateInvoice(env: Env, invoiceId: string, payload: UpdateInvoice
   const { meritCreationReservedAt: _reservation, sendError: _sendError, ...editableInvoice } = invoice;
   const updated: Invoice = {
     ...editableInvoice,
+    ...((payload.manualLines||invoice.manualLines)?{manualLines:checkedLines((payload.manualLines??invoice.manualLines)!,payload.amount)}:{}),
     providerId: payload.providerId,
     customerName: payload.customerName.trim(),
     amount: payload.amount,
@@ -6333,6 +6375,9 @@ async function sendInvoices(env: Env, payload: SendInvoicesPayload): Promise<Sen
       outcomes.push({ invoiceId, status: "failed", message: "Invoice not found" });
       continue;
     }
+    if(payload.mode==="deliver"&&(!current.providerId||!emailEligible(state.providers.find(p=>p.id===current!.providerId)?.name??""))){
+      outcomes.push({invoiceId,status:"failed",message:"Only confirmed Kissterra invoices can be emailed. Use Save in Merit."});continue;
+    }
     if (current.meritReplacementId) {
       outcomes.push({ invoiceId, status: "failed", message: "Invoice replacement pending; check its status first" });
       continue;
@@ -6390,6 +6435,7 @@ async function sendInvoices(env: Env, payload: SendInvoicesPayload): Promise<Sen
         const created = await createMeritInvoice(
           env,
           {
+            manualLines: current.manualLines,
             transactionId: current.transactionId,
             providerId: current.providerId,
             documentType: current.documentType,
@@ -7273,6 +7319,7 @@ function transactionPageOptions(url: URL): TransactionPageOptions {
   return {
     fromDate,
     toDate,
+    hideCards:url.searchParams.get("hideCards")==="1",
     ...(rawSource.includes(":") ? { sourceChoices: new Set(selectedBankChoices(rawSource)) } : {}),
     ...(source ? { source } : {}),
     ...(sources ? { sources } : {}),
@@ -7390,6 +7437,29 @@ async function handleApi(
 
     if (url.pathname === "/api/telegram/status" && request.method === "GET") return json(await getTelegramWebhookInfo(env));
     if (url.pathname === "/api/telegram/configure" && request.method === "POST") { await env.TELEGRAM_OTP_STATE.getByName("telegram-onboarding").pollOnboarding(); return json(await getTelegramWebhookInfo(env)); }
+    if(url.pathname==="/api/finance-book/draft" && request.method==="POST"){
+      if(session.role!=="administrator" || request.headers.get("origin")!==url.origin)throw new ApiError(403,"Administrator required");
+      const {providerId,lines}=await request.json() as {providerId:string,lines:Array<{key:string,version:number}>};
+      try{
+        const invoiceNumber=await getConvexClient(env).mutation(api.financeBook.weeklyDraft,{serviceToken:getConvexServiceToken(env),providerId,lines});
+        return json({invoiceNumber});
+      }catch(e){throw new ApiError(409,e&&typeof e==="object"&&"data" in e&&typeof e.data==="string"?e.data:"Could not reserve this draft. Check the Merit series and existing invoices.")}
+    }
+    if (url.pathname === "/api/finance-book") {
+      if (session.role !== "administrator" && session.role !== "finance-operator") throw new ApiError(403,"Finance access required");
+      const client = getConvexClient(env);
+      const auth = { serviceToken: getConvexServiceToken(env), financeOnly: session.role === "finance-operator" };
+      if(request.method === "GET") return json(await client.query(api.financeBook.list, {...auth,cursor:url.searchParams.get("cursor")}),{headers:{"Cache-Control":"private, no-store"}});
+      if(request.method !== "POST") throw new ApiError(405,"Use GET or POST");
+      if(request.headers.get("origin")!==url.origin) throw new ApiError(403,"Same-origin request required.");
+      if(!request.headers.get("content-type")?.startsWith("application/json")) throw new ApiError(400,"Expected JSON");
+      const {item,version,id} = await request.json() as {item:import("../shared/financeClose").Entry,version:number,id:string};
+      try {return json(await client.mutation(api.financeBook.write,{...auth,by:session.username,id,item,version}));}
+      catch (err) {
+        const reason = err && typeof err === "object" && "data" in err ? err.data : undefined;
+        throw new ApiError(409,typeof reason === "string"?reason:"Could not post this entry. Refresh and check the fields.");
+      }
+    }
     if (url.pathname === "/api/transactions/lookup" && request.method === "GET") return json(await getConvexClient(env).query(api.banking.getTransaction, { serviceToken: getConvexServiceToken(env), id: url.searchParams.get("id") ?? "" }));
     if (url.pathname === "/api/health") {
       return json({ ok: true, service: "finance-dash-worker", time: new Date().toISOString() });
@@ -9455,7 +9525,7 @@ const handler = {
     if (controller.cron === "* * * * *") {
       context?.waitUntil(checkRelease(env, request => handler.fetch(request, env)));
       try {
-        await sendTelegramCashReportIfDue(env, controller.scheduledTime, () => getTelegramCashReport(env));
+        await sendTelegramCashReportIfDue(env, controller.scheduledTime, () => getTelegramCashReport(env,true));
       } catch (error) {
         console.error(JSON.stringify({
           event: "telegram_cash_report_failed",
@@ -9609,6 +9679,12 @@ const handler = {
       }
     }
     if (controller.cron === "*/15 * * * *") {
+      if(new Date(controller.scheduledTime).getUTCMinutes()%30===0){
+        for(const team of ["Cognitive","Wagner"] as const){
+          try{await archiveSpend(env,controller.scheduledTime,team)}
+          catch{console.error("Spend still pending",team)}
+        }
+      }
       try { await archiveInvoiceOriginals(env); }
       catch (error) { console.error(JSON.stringify({ event: "invoice_archive_batch_failed", error: error instanceof Error ? error.message : String(error) })); failures.push(error); }
 

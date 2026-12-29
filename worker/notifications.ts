@@ -15,13 +15,17 @@ export async function handleNotifications(request: Request, env: Pick<WorkerEnv,
       const cursor = url.searchParams.get("cursor") ?? "";
       const history = url.searchParams.get("view") === "history";
       if (cursor.length > 2048 || (history && !Number.isFinite(Number(cursor)))) return json({ message: "Invalid cursor" }, 400);
-      return json(await db.query(api.notifications.list, { ...auth, history, cursor }));
+      const section=url.searchParams.get("section");
+      return json(await db.query(api.notifications.list, { ...auth, history, cursor,...(section==="review"||section==="top-ups"?{section}:{}) }));
     }
     if (request.method !== "POST") return json({ message: "Method not allowed" }, 405);
     if (request.headers.get("Origin") !== url.origin) return json({ message: "Origin mismatch" }, 403);
-    let id: unknown;
-    try { id = JSON.parse(new TextDecoder().decode(await boundedBytes(request.body, 512))).id; }
+    let id: unknown, requests=false;
+    try { const body=JSON.parse(new TextDecoder().decode(await boundedBytes(request.body, 4096))); id=body.ids??body.id; requests=body.requests===true; }
     catch { return json({ message: "Invalid notification" }, 400); }
+    if(Array.isArray(id)&&id.length<=25&&id.every(s=>typeof s==="string"&&s.length<=128)){
+      await db.mutation(api.notifications.markBatch,{...auth,ids:id,requests});return json({read:true});
+    }
     if (typeof id !== "string" || !id || id.length > 128) return json({ message: "Invalid notification" }, 400);
     await db.mutation(api.notifications.markRead, { ...auth, id });
     return json({ read: true });

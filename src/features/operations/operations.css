@@ -1,0 +1,421 @@
+.ops,
+.op-tabs,
+.ops-banner {
+  --op-accent: #136b62;
+  --op-tint: #e5f6f1;
+  --op-info: #205bcc;
+  --op-info-bg: #eef4ff;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  min-width: 0;
+}
+.dark .ops,
+.dark .op-tabs,
+.dark .ops-banner,
+[data-theme="dark"] .ops,
+[data-theme="dark"] .op-tabs {
+  --op-accent: #81e2d4;
+  --op-tint: #133831;
+  --op-info: #9fc1ff;
+  --op-info-bg: #162d4d;
+}
+.ops {
+  display: grid;
+  gap: 15px;
+  align-content: start;
+  max-width: 100%;
+  grid-template-columns: minmax(0, 1fr);
+  font-size: 14px;
+}
+.ops h2,
+.ops h3,
+.ops p {
+  margin: 0;
+}
+.ops h2 {
+  font-weight: 650;
+  font-size: clamp(20px, 2vw, 27px);
+  letter-spacing: -0.04em;
+}
+.ops h3 {
+  font-weight: 600;
+  font-size: 15px;
+}
+.ops small,
+.op-sub {
+  color: var(--app-muted);
+  font-size: 12px;
+  display: block;
+}
+.ops :is(button:not([data-slot], .sortable-table-heading, .calendar-picker-trigger), .op-link),
+.op-tabs > button,
+.ops-banner button,
+.op-mini {
+  min-height: 34px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.25;
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  padding: 6px 11px;
+  border: 1px solid var(--line);
+  white-space: nowrap;
+  text-decoration: none;
+}
+.ops button:hover:not(:disabled),
+.op-mini:hover,
+.op-tabs > button:hover {
+  background: var(--hover-bg);
+}
+.ops button:disabled,
+.op-mini:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.ops button.op-primary,
+.ops a.op-primary {
+  background: #115e59 !important;
+  color: white !important;
+  border-color: transparent !important;
+}
+.ops .op-link,
+.ops button.op-text,
+.op-mini {
+  background: none !important;
+  color: var(--op-info, #2563ba) !important;
+  padding: 3px 4px !important;
+  border: 0 !important;
+}
+.op-head,
+.op-actions,
+.op-dialog footer {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.op-head > :first-child {
+  margin-right: auto;
+}
+.op-tabs {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  overflow: auto;
+  gap: 3px;
+  width: fit-content;
+  padding: 3px;
+  background: var(--panel-soft);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+}
+.op-tabs > button,
+.ops .op-tabs > button {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--app-muted);
+}
+.op-tabs > button[aria-pressed="true"],
+.ops .op-tabs > button[aria-pressed="true"] {
+  color: var(--op-info);
+  border-color: var(--line);
+  background: var(--panel);
+  box-shadow: var(--shadow-soft);
+}
+.op-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  gap: 10px;
+}
+.op-stats > div,
+.op-box,
+.ops > details,
+.op-table {
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--panel);
+  min-width: 0;
+}
+.op-stats > div,
+.op-box,
+.ops > details {
+  padding: 15px 17px;
+}
+.op-stats > div {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  color: var(--app-muted);
+  font-size: 13px;
+}
+.op-stats strong {
+  font-size: clamp(18px, 1.65vw, 26px);
+  font-weight: 630;
+  color: var(--ink);
+  letter-spacing: -0.04em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.op-stats .op-highlight {
+  background: var(--op-tint);
+  border-color: color-mix(in srgb, var(--op-accent) 24%, transparent);
+  color: var(--op-accent);
+}
+.op-stats .op-highlight strong {
+  color: var(--op-accent);
+}
+.op-table {
+  overflow: auto;
+}
+.op-table table {
+  width: 100%;
+  font-size: 13px;
+  white-space: nowrap;
+  border-collapse: collapse;
+  table-layout: auto;
+}
+.op-table th,
+.op-table td {
+  padding: 11px 13px;
+  height: auto;
+  max-width: none;
+  text-align: left;
+}
+.op-table th {
+  background: var(--panel-soft);
+  font-size: 12px;
+  color: var(--app-muted);
+  font-weight: 570;
+}
+.op-table td {
+  border-top: 1px solid var(--line-soft);
+}
+.op-table tr:hover td {
+  background: color-mix(in srgb, var(--op-info-bg) 46%, var(--panel));
+}
+.op-table td.op-number {
+  text-align: right;
+  font-weight: 550;
+}
+.op-table td:has(> small) {
+  white-space: normal;
+  min-width: 120px;
+}
+.op-table th:has(.sortable-table-heading.active) {
+  color: var(--op-info);
+}
+.ops .op-loss {
+  color: var(--red);
+}
+.ops .op-pill,
+.op-pill {
+  background: var(--op-info-bg, var(--panel-soft));
+  color: var(--op-info, var(--ink));
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 550;
+  padding: 5px 8px;
+  display: inline-flex;
+}
+.op-pill.ready {
+  background: var(--green-soft);
+  color: var(--green);
+}
+.op-pill.issue {
+  background: var(--red-soft);
+  color: var(--red);
+}
+.ops-banner,
+.op-pill.wait {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+.ops-banner {
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+  border-radius: 9px;
+  font-size: 13px;
+}
+.op-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(205px, 100%), 1fr));
+  gap: 12px;
+  align-items: end;
+  min-width: 0;
+}
+.op-grid > .wide,
+.op-grid > .ops-banner,
+.op-grid > .op-table {
+  grid-column: 1/-1;
+}
+.op-field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--app-muted);
+  font-weight: 550;
+}
+.ops :is(input:not([type="checkbox"], [type="radio"]), select),
+.op-filter {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  min-width: 0;
+  max-width: 100%;
+  outline-offset: 2px;
+  height: 37px;
+  background: var(--panel);
+  color: var(--ink);
+  padding: 6px 9px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.op-field :is(input, select) {
+  width: 100%;
+}
+.op-dialog.ops {
+  width: min(620px, 96vw);
+  max-width: 96vw;
+  max-height: 91dvh;
+  overflow: auto;
+  padding: 23px;
+  background: var(--panel);
+  border-radius: 16px;
+}
+.op-dialog form {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+.op-dialog footer {
+  justify-content: flex-end;
+}
+.op-empty {
+  padding: 23px;
+  text-align: center;
+  color: var(--app-muted);
+}
+.ops summary,
+.op-details > summary {
+  cursor: pointer;
+  font-weight: 600;
+  list-style: revert;
+}
+.ops details[open] > summary,
+.op-details[open] > summary {
+  margin-bottom: 12px;
+}
+.op-details {
+  margin-top: 12px;
+  min-width: 0;
+}
+.op-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1px solid var(--line-soft);
+  padding: 9px 0;
+}
+@media (max-width: 720px) {
+  .op-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .op-stats > div {
+    padding: 11px;
+  }
+  .op-stats strong {
+    font-size: 17px;
+  }
+  .op-head {
+    gap: 7px;
+  }
+  .op-head h2 {
+    flex: 1 0 100%;
+  }
+  .op-table table,
+  .op-table tbody {
+    display: block;
+    white-space: normal;
+  }
+  .op-table thead {
+    display: flex;
+    overflow: auto;
+  }
+  .op-table thead tr {
+    display: flex;
+    min-width: max-content;
+  }
+  .op-table tbody tr {
+    display: grid;
+    padding: 9px 13px;
+    border-top: 1px solid var(--line);
+  }
+  .op-table td,
+  .op-table td.op-number {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    text-align: right;
+    gap: 8px;
+    padding: 5px 0;
+    border: 0;
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+  }
+  .op-table td::before {
+    content: attr(data-col);
+    font-size: 12px;
+    color: var(--app-muted);
+    font-weight: 450;
+  }
+  .op-dialog.ops {
+    padding: 16px;
+  }
+  .op-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.close-head > .op-actions {
+  justify-content: flex-end;
+}
+@media (max-width: 720px) {
+  .op-head:has(.op-field) > h2 {
+    flex: 1 1 auto;
+  }
+  .op-head:has(.op-field) > h2 + .op-field {
+    flex: 0 1 auto;
+  }
+  .close-head .op-actions {
+    width: 100%;
+    flex-wrap: nowrap;
+    gap: 5px;
+  }
+  .ops .close-head .op-actions > button {
+    padding-inline: 6px;
+    font-size: 12px;
+    white-space: normal;
+  }
+  .op-table thead tr {
+    flex-wrap: wrap;
+    min-width: 0;
+    gap: 0;
+  }
+  .op-table thead th {
+    padding: 2px 5px;
+  }
+  .op-table thead {
+    padding: 4px 7px;
+  }
+}

@@ -12,7 +12,7 @@ export interface FinanceTelegramCommand {
 
 export const financeTelegramCommands: readonly FinanceTelegramCommand[] = [
   { command: "this_week", description: "Expected receipts this week", access: "read", input: "tap" },
-  { command: "expected_overdue", description: "Expected receipts past grace day", access: "read", input: "tap" },
+  { command: "expected_overdue", description: "Expected receipts past their expected date day", access: "read", input: "tap" },
   { command: "to_invoice", description: "Invoices to send", access: "read", input: "tap" },
   { command: "tariq", description: "Tariq payment follow-ups", access: "read", input: "tap" },
   { command: "acp_hcp", description: "ACP and HCP outstanding receipts", access: "read", input: "tap" },

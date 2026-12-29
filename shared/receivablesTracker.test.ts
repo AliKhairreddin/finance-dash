@@ -6,8 +6,8 @@ import { bankProviderTransactionId } from "./providerIdentity";
 const item: TrackerItem = { key: "lead", payer: "LeadPier", providerId: "p", entity: "dn", currency: "USD", amount: 1000, kind: "manual", expectedDate: "2026-11-10", week: "2026-11-09", payerSent: false, sent: false, archived: false, revision: 1, createdAt: "2026-11-09", updatedAt: "2026-11-09" };
 const provider: Provider = { id: "p", name: "LeadPier", type: "client", tags: [], aliases: [], source: "manual", createdAt: "2026-01-01" };
 const bank: Transaction = { id: bankProviderTransactionId("revolut", ["account", "receipt", "leg"]), source: "revolut", wiseEntity: "dn", accountName: "USD", date: "2026-11-10", amount: 1000, currency: "USD", direction: "in", status: "settled", category: "Media buying direct", description: "Payment", counterparty: "LeadPier", rawName: "LeadPier" };
-test("Beirut dates have Tuesday due, Wednesday grace, Thursday overdue and preserve old dates", () => {
-  assert.equal(trackerTiming(item, 1000, "2026-11-10"), "Due today"); assert.equal(trackerTiming(item, 1000, "2026-11-11"), "Grace day"); assert.equal(trackerTiming(item, 1000, "2026-11-12"), "Overdue");
+test("Beirut dates have Tuesday due, Wednesday overdue and preserve old dates", () => {
+  assert.equal(trackerTiming(item, 1000, "2026-11-10"), "Due today"); assert.equal(trackerTiming(item, 1000, "2026-11-11"), "Overdue"); assert.equal(trackerTiming(item, 1000, "2026-11-12"), "Overdue");
   assert.equal(resolveTrackerDate({ week: "2026-11-16", payer: "LeadPier", existing: item }).expectedDate, "2026-11-10");
   assert.equal(resolveTrackerDate({ week: "2026-11-09", payer: "LeadPier" }).expectedDate, "2026-11-10");
   assert.equal(trackerWeek("2026-11-01"), "2026-10-26");

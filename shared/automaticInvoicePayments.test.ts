@@ -134,12 +134,25 @@ test("high-confidence AI matches settle exact amounts; non-exact or rejected AI 
 });
 
 
-test("USD tolerance closes both sides of the $100 boundary, preserving bank cash and signed adjustments", () => {
+const withFee=(amount:number,currency="USD")=>({
+  invoices:[{...invoice,currency,providerId:"customer"}],
+  providers:[{id:"customer",name:invoice.customerName,type:"client" as const,tags:[],aliases:[],source:"manual" as const,createdAt:invoice.createdAt,receiptFee:{amount,source:"revolut",currency}}]
+});
+test("No fee is assumed for an unexplained variance or another bank",()=>{
+ for(const amount of [900,925,999.99,1000.01,1099]){
+  const transactions=[{...payment,currency:"USD",amount}];
+  const result=reconcileExactInvoicePayments({...context,invoices:[{...invoice,currency:"USD"}],transactions});
+  assert.equal(result.paid,0);
+  assert.equal(result.matched,0);
+  assert.equal(reconcileExactInvoicePayments({...context,...withFee(75),transactions:[{...transactions[0],source:"slash"}]}).paid,0);
+ }
+});
+test("USD tolerance accepts only verified deductions through $100, preserving bank cash", () => {
   for (const difference of [-100.01, -100, -0.01, 0.01, 100, 100.01]) {
     const amount = 1000 - difference;
     const usdInvoice = { ...invoice, currency: "USD" };
-    const result = reconcileExactInvoicePayments({ ...context, invoices: [usdInvoice], transactions: [{ ...payment, currency: "USD", amount }] });
-    const accepted = Math.abs(difference) <= 100;
+    const result = reconcileExactInvoicePayments({ ...context, ...withFee(Math.abs(difference)), transactions: [{ ...payment, currency: "USD", amount }] });
+    const accepted = difference>0 && difference <= 100;
     assert.equal(result.paid, accepted ? 1 : 0);
     if (!accepted) { assert.deepEqual(result.allocations, []); continue; }
     assert.equal(result.allocations[0].amount, amount);
@@ -156,14 +169,14 @@ test("USD tolerance closes both sides of the $100 boundary, preserving bank cash
 test("foreign-currency tolerance is capped in USD, including stale and missing quotes", () => {
   const quote = { asset: "EUR", rateUsd: 2, provider: "yahoo" as const, asOf: context.now.toISOString() };
   for (const [difference, rates, paid] of [[50, [quote], 1], [50.01, [quote], 0], [49, [{ ...quote, stale: true }], 0], [49, [{ ...quote, asOf: "2026-09-01T00:00:00Z" }], 0], [49, [], 0]] as const) {
-    const result = reconcileExactInvoicePayments({ ...context, fxRates: [...rates], transactions: [{ ...payment, amount: 1000 - difference }] });
+    const result = reconcileExactInvoicePayments({ ...context, ...withFee(difference,"EUR"), fxRates: [...rates], transactions: [{ ...payment, amount: 1000 - difference }] });
     assert.equal(result.paid, paid);
     if (paid) assert.equal(result.allocations[0].settlementAdjustmentUsd, 100);
   }
 });
 test("a final partial payment can settle its remaining $100 difference exactly once", () => {
   const prior: PaymentAllocation = { id: "prior", invoiceId: invoice.id, amount: 400, currency: "USD", source: "cash", mode: "manual", paidAt: payment.date, createdAt: payment.date };
-  const result = reconcileExactInvoicePayments({ ...context, invoices: [{ ...invoice, currency: "USD" }], transactions: [{ ...payment, currency: "USD", amount: 550 }], allocations: [prior] });
+  const result = reconcileExactInvoicePayments({ ...context, ...withFee(50), transactions: [{ ...payment, currency: "USD", amount: 550 }], allocations: [prior] });
   assert.equal(result.paid, 1);
   assert.equal(result.allocations[1].amount, 550);
   assert.equal(result.allocations[1].settlementAdjustment, 50);
