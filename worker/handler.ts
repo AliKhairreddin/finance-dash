@@ -237,7 +237,7 @@ import {
   invoiceOutstanding,
   isClosedBillingPeriod,
   isLiquidAccountBalance,
-  isLebanonIncomeAutomationTime,
+  automationHour, isLebanonIncomeAutomationTime,
   mergeFxRates,
   openInvoiceReceivables,
   previousCalendarMonth,
@@ -4245,6 +4245,7 @@ export async function getTelegramSlashRejectedCardsReport(env: Env, asOf = Date.
 
 import {monday as closeMonday,advance as stepDate,beirutDay as localDay,type EventOf} from "../shared/financeClose";
 import {cognitiveLines,wagnerLines} from "../shared/fundingClose";
+import {coveredWagnerWeek} from "../shared/weeklyReview";
 async function archiveSpend(env:Env,time:number,team:"Wagner"|"Cognitive"){
  const local=new Date(time);
  if(localDay(local)===closeMonday(localDay(local)) && Number(new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Beirut",hour:"2-digit",hourCycle:"h23"}).format(local))<7)return;
@@ -4263,6 +4264,9 @@ async function archiveSpend(env:Env,time:number,team:"Wagner"|"Cognitive"){
    if(!response.ok)return;
    const data=await response.json() as import("../shared/wagnerSpend").WagnerSpendResponse;
    if(data.fromDate!==fromDate||data.toDate!==toDate)return;
+   if(!wagnerLines(data))return;
+   const byDay=await handleWagnerSpendApi(new URL("https://internal/api/media-spend/wagner?"+new URLSearchParams({fromDate,toDate,groupBy:"date"})),key,wagnerSpendStore(db,serviceToken));
+   if(!byDay.ok||!coveredWagnerWeek(data,await byDay.json() as typeof data))return;
    lines=wagnerLines(data);
  }
  if(lines)await db.mutation(api.financeBook.snapshot,{serviceToken,item:{kind:"week",team,date:fromDate,lines,note:team+" · through "+toDate}});
@@ -5890,7 +5894,11 @@ async function matchExpensePayment(
   if (state.expenses.some((item) => item.id !== expense.id && item.transactionId === transaction.id)) {
     throw new ApiError(409, "This bank transaction already has an expense record");
   }
-  if (expense.currency !== transaction.currency || Math.abs(expense.grossAmount - transaction.amount) > 0.01) {
+  if(!["posted","settled"].includes(transaction.status)||transaction.matchedInvoiceId||
+    (expense.transactionId&&expense.transactionId!==transaction.id)||
+    (expense.providerId&&transaction.matchedProviderId&&expense.providerId!==transaction.matchedProviderId))
+    throw new ApiError(409,"Verify posted debit, supplier and existing links before matching.");
+  if (expense.currency !== transaction.currency || Math.round(expense.grossAmount*100)!==Math.round(Math.abs(transaction.amount)*100)) {
     throw new ApiError(400, "Supplier bill currency and gross amount must match the bank transaction");
   }
   const updatedAt = new Date().toISOString();
@@ -7449,7 +7457,7 @@ async function handleApi(
       if (session.role !== "administrator" && session.role !== "finance-operator") throw new ApiError(403,"Finance access required");
       const client = getConvexClient(env);
       const auth = { serviceToken: getConvexServiceToken(env), financeOnly: session.role === "finance-operator" };
-      if(request.method === "GET") return json(await client.query(api.financeBook.list, {...auth,cursor:url.searchParams.get("cursor")}),{headers:{"Cache-Control":"private, no-store"}});
+      if(request.method === "GET") return json({...await client.query(api.financeBook.list, {...auth,cursor:url.searchParams.get("cursor")}),hour:automationHour((env as {INCOME_HOUR_BEIRUT?:string}).INCOME_HOUR_BEIRUT)},{headers:{"Cache-Control":"private, no-store"}});
       if(request.method !== "POST") throw new ApiError(405,"Use GET or POST");
       if(request.headers.get("origin")!==url.origin) throw new ApiError(403,"Same-origin request required.");
       if(!request.headers.get("content-type")?.startsWith("application/json")) throw new ApiError(400,"Expected JSON");
@@ -9753,10 +9761,20 @@ const handler = {
       }
     }
 
-    const shouldRunIncomeAutomation =
-      isLebanonIncomeAutomationTime(controller.scheduledTime) ||
-      (controller.cron === "17 * * * *" && canCatchUpLebanonIncomeAutomation(controller.scheduledTime));
-    if (shouldRunIncomeAutomation || (controller.cron === "*/5 * * * *" && canCatchUpLebanonIncomeAutomation(controller.scheduledTime))) {
+    let hour=automationHour((env as {INCOME_HOUR_BEIRUT?:string}).INCOME_HOUR_BEIRUT);
+    // Only the five-minute trigger owns the exact-hour release. Several other
+    // jobs share minute zero and must not run this batch a second time.
+    const revenueTick=controller.cron==="*/5 * * * *";
+    let knownSchedule=true;
+    const runDate=localDay(new Date(controller.scheduledTime));
+    if(runDate===closeMonday(runDate)&&(controller.cron==="17 * * * *"||revenueTick)){
+      try{hour=await getConvexClient(env).query(api.financeBook.incomeSchedule,{serviceToken:getConvexServiceToken(env)})??hour}
+      catch(e){knownSchedule=false;failures.push(e);console.error("Revenue schedule unavailable. Retry next interval.")}
+    }
+    const shouldRunIncomeAutomation = knownSchedule&&(
+      (revenueTick&&isLebanonIncomeAutomationTime(controller.scheduledTime,hour)) ||
+      (controller.cron === "17 * * * *" && canCatchUpLebanonIncomeAutomation(controller.scheduledTime,hour)));
+    if (shouldRunIncomeAutomation || knownSchedule&& (controller.cron === "*/5 * * * *" && canCatchUpLebanonIncomeAutomation(controller.scheduledTime,hour))) {
       try {
         const state = await loadPersisted(env);
         await syncQuinStreetMonthly(getConvexClient(env), getConvexServiceToken(env), state.revenuePartners,

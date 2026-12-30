@@ -290,3 +290,19 @@ test("Google profile verification, encrypted grants, incremental reply monitorin
   assert.equal(await get(), null);
   assert.equal(incomingHeader("m", { id: "m", labelIds: ["SENT"] }), null);
 });
+
+test("Unbilled deposits move once into the tracker and preserve the original balance on replay", async()=>{
+ const {db,stateId}=await setup();
+ await db.run(ctx=>ctx.db.patch(stateId,{manualReceivables:[{id:"old",balance:400,currency:"USD",source:"manual",name:"OLM"}]}));
+ const input={...auth,requestId:"manual-deposit-1",paidAt:"2026-04-04",reference:"review",bank:"Slash",lines:[{id:"old",amount:110,expected:400,currency:"USD",payer:"OLM"}]};
+ const ledger=async()=>db.run(async ctx=>(await ctx.db.get(stateId))!.manualReceivables);
+ await db.mutation(api.receivables.collectOpen,input);
+ await db.mutation(api.receivables.collectOpen,input);
+ assert.equal((await ledger()).length,1);
+ const [row]=await ledger();
+ assert.equal(row.balance,290);
+ assert.match(row.id,/^tracker:/);
+ await assert.rejects(db.mutation(api.receivables.collectOpen,{...input,requestId:"stale"}));
+ await db.mutation(api.receivables.collectOpen,{...input,requestId:"manual-deposit-2",lines:[{...input.lines[0],id:row.id,expected:290,amount:290}]});
+ assert.equal((await ledger()).length,0);
+});

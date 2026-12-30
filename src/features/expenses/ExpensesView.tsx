@@ -1,3 +1,4 @@
+import {Dialog,DialogContent,DialogTitle} from "@/components/ui/dialog";
 import { DocumentCreateMenu } from "./DocumentsView";
 import { PdfPreviewButton } from "@/components/PdfPreview";
 import { useUrlState } from "@/lib/url-state";
@@ -33,6 +34,7 @@ import type {
   Transaction,
   UploadedExpenseDocumentPayload
 } from "../../../shared/types";
+import {summarizeBills} from "../../../shared/weeklyReview";
 import { matchingUnpaidSupplierBills } from "../../../shared/expenses";
 import { transactionBusinessCategory, transactionCategoryOptionsForDirection } from "../../../shared/categories";
 
@@ -141,8 +143,9 @@ export function ExpensesView({
   onCreateExpense: (payload: CreateExpensePayload) => Promise<ExpenseRecord>;
   onMatchPayment: (expenseId: string, transactionId: string) => Promise<void>;
 }) {
+  const [settle,reviewBill]=useState<ExpenseRecord>(),[busySettlement,settling]=useState(false),[settleError,explain]=useState("");
   const [editorOpen, setEditorOpen] = useState(false);
-  const [filter, setFilter] = useUrlState<"all" | "unpaid" | "paid" | "missing" | "matched">("expenseFilter", "all", { allowedValues: ["all", "unpaid", "paid", "missing", "matched"] });
+  const [filter, setFilter] = useUrlState<"all" | "unpaid" | "paid" | "missing" | "matched" | "reconcile">("expenseFilter", "all", { allowedValues: ["all", "unpaid", "paid", "missing", "matched","reconcile"] });
   type ExpenseSortKey = "supplier" | "document" | "description" | "vat" | "status" | "amount";
   const [sort, setSort] = useUrlState<ExpenseSortKey>("expenseSort", "supplier", { allowedValues: ["supplier", "document", "description", "vat", "status", "amount"] });
   const [order, setOrder] = useUrlState<TableSortDirection>("expenseOrder", "asc", { allowedValues: ["asc", "desc"] });
@@ -150,8 +153,10 @@ export function ExpensesView({
   const onSort = (key: ExpenseSortKey) => { if (key === sort) setOrder(order === "asc" ? "desc" : "asc"); else { setSort(key); setOrder("asc"); } };
   const head = (key: ExpenseSortKey, label: string) => <SortableTableHead activeSortKey={sort} direction={order} onSort={onSort} sortKey={key} className={key === "amount" ? "amount" : undefined}>{label}</SortableTableHead>;
   const [query, setQuery] = useUrlState("expenseQuery", "");
+  const linked=summarizeBills(dashboard.expenses);
   const rows = dashboard.expenses
     .filter((expense) => {
+      if (filter==="reconcile"&&(!expense.transactionId||expense.paymentStatus!=="unpaid"))return false;
       if (filter === "matched" && !expense.transactionId) return false;
       if (filter === "unpaid" && expense.paymentStatus !== "unpaid") return false;
       if (filter === "paid" && expense.paymentStatus !== "paid") return false;
@@ -176,6 +181,13 @@ export function ExpensesView({
 
   return (
     <div className="expenses-stack">
+      {settle&&<Dialog open onOpenChange={v=>{if(!v&&!busySettlement)reviewBill(undefined)}}><DialogContent><DialogTitle>Verify supplier payment</DialogTitle>
+        <strong>{settle.supplierName} · {settle.grossAmount} {settle.currency}</strong>
+        <p>{settle.recordNumber} · {settle.documents.length} files · {settle.transactionId}</p>
+        <a target="_blank" rel="noreferrer" className="review-link" href={documentTransactionLink(settle.transactionId!)}>Inspect linked debit ↗</a>
+        <p>Confirm the existing debit only. No money will be sent.</p>
+        {settleError&&<span role="alert">{settleError}</span>}<Button disabled={busySettlement} onClick={async()=>{settling(true);try{await onMatchPayment(settle.id,settle.transactionId!);reviewBill(undefined)}catch(e){explain((e as Error).message)}finally{settling(false)}}}>Confirm exact debit</Button></DialogContent></Dialog>}
+      {!!linked.length&&<div className="review-tools review-warning"><b>{linked.length} linked debits still marked unpaid</b><span>{linked.filter(x=>x.reason==="Shared debit").length} shared debit links</span><button onClick={()=>{setFilter(filter==="reconcile"?"all":"reconcile");setQuery("")}}>{filter==="reconcile"?"All expenses":"Review matches"}</button></div>}
       <section className="expense-summary-grid" aria-label="Expense totals">
         <article>
           <InfoPopover label="unpaid supplier bills">Included in supplier payables.</InfoPopover>
@@ -211,7 +223,7 @@ export function ExpensesView({
             <NativeSelectOption value="unpaid">Unpaid bills</NativeSelectOption>
             <NativeSelectOption value="paid">Paid expenses</NativeSelectOption>
             <NativeSelectOption value="missing">Missing documents</NativeSelectOption>
-            <NativeSelectOption value="matched">Matched</NativeSelectOption>
+            <NativeSelectOption value="reconcile">Linked & unpaid</NativeSelectOption><NativeSelectOption value="matched">Matched</NativeSelectOption>
           </NativeSelect>
           <div className="expense-header-actions">
             <Button className="icon-text-button" nativeButton={false} aria-label="View expense documents" render={<a href="?page=documents&documentKind=expense" />}><Folder size={15} /><span className="compact-action-label">View documents</span></Button>
@@ -248,7 +260,7 @@ export function ExpensesView({
                   </td>
                   <td><div className="expense-cell-stack"><span>{expense.description}</span>{expense.businessPurpose && <span>{expense.businessPurpose}</span>}<small>{expense.category} · {dateLabel(expense.transactionDate ?? expense.issueDate)}</small></div></td>
                   <td><span>{vatTreatmentLabel(expense.vatTreatment)}</span><small>{money(expense.vatAmount, expense.currency)}{expense.vatRate !== undefined ? ` · ${expense.vatRate}%` : ""}</small></td>
-                  <td><div className="expense-cell-stack"><span className={`status-pill ${expense.paymentStatus === "paid" ? "good" : "warning"}`}>{expense.paymentStatus === "paid" ? "Paid" : "Unpaid"}</span><small>{expense.paymentStatus === "paid" ? `Paid ${dateLabel(expense.paidAt)}` : expense.dueDate ? `Due ${dateLabel(expense.dueDate)}` : "No due date"}</small>{expense.transactionId && <a href={documentTransactionLink(expense.transactionId)}>Matched transaction</a>}</div></td>
+                  <td><div className="expense-cell-stack"><span className={`status-pill ${expense.paymentStatus === "paid" ? "good" : "warning"}`}>{expense.paymentStatus === "paid" ? "Paid" : "Unpaid"}</span><small>{expense.paymentStatus === "paid" ? `Paid ${dateLabel(expense.paidAt)}` : expense.dueDate ? `Due ${dateLabel(expense.dueDate)}` : "No due date"}</small>{expense.transactionId && <a href={documentTransactionLink(expense.transactionId)}>{linked.find(l=>l.id===expense.id)?.reason??"Matched transaction"}</a>}{linked.find(l=>l.id===expense.id)?.reason==="Verify debit"&&<Button onClick={()=>{explain("");reviewBill(expense)}}>Review match</Button>}</div></td>
                   <td className="amount"><strong>{money(expense.grossAmount, expense.currency)}</strong><small>Net {money(expense.netAmount, expense.currency)}</small></td>
                 </tr>
               )) : <tr><td colSpan={6}>No expense records match this view</td></tr>}

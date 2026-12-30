@@ -25,6 +25,10 @@ export function identifyPartner(text: string) {
   if (/\b(kiss?terra)\b/.test(clean)) return "Kissterra";
   if (/\b(sf|smart\s*financial)\b/.test(clean)) return "SmartFinancial";
   if (/lead\s*pier/.test(clean)) return "LeadPier";
+  if (/buy[ -]?goods/.test(clean)) return "BuyGoods";
+  if (/healthy labs/.test(clean)) return "Healthy Labs";
+  if (/suco|suited45/.test(clean)) return "SuCo";
+  if (/click[ -]?dealer/.test(clean)) return "ClickDealer";
   if (/llama|cyclopps/.test(clean)) return "Llama | Cyclopps";
   if (/madrivo/.test(clean)) return "Madrivo";
   if (/motive interactive/.test(clean)) return "Motive Interactive";

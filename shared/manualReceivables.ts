@@ -19,7 +19,7 @@ export function manualReceivableFromPayload(payload: CreateManualReceivablePaylo
 
 /** Validate the complete batch before either list changes. */
 export function openItemDeletionBlockReason(invoice: Invoice, payments: PaymentAllocation[]): string | undefined {
-  return dashboardInvoiceDeletionBlockReason(invoice.status === "open" ? { ...invoice, status: "draft" } : invoice, payments);
+  return dashboardInvoiceDeletionBlockReason(invoice, payments);
 }
 
 export function validateOpenItemDeletion(ids: string[], invoices: Invoice[], manual: LedgerItem[], payments: PaymentAllocation[]): Set<string> {

@@ -1,8 +1,11 @@
+import { projectResult } from "../shared/financeClose";
+import { lockLedger } from "../shared/weeklyReview";
 import { v, ConvexError } from "convex/values";
 import { query } from "./_generated/server";
 import { mutation } from "./workflowMutations";
 import {
   archiveOperation,
+  monday,
   operation,
   validDay,
   validateEntry,
@@ -16,10 +19,32 @@ import {
 
 const access = { serviceToken: v.string(), financeOnly: v.boolean() };
 function guard(token: string) {
-  if (!process.env.CONVEX_SERVICE_TOKEN || token !== process.env.CONVEX_SERVICE_TOKEN)
+  if (
+    !process.env.CONVEX_SERVICE_TOKEN ||
+    token !== process.env.CONVEX_SERVICE_TOKEN
+  )
     throw new ConvexError("Unauthorized");
 }
-const allowed = (r: RecordRow) => ["expense", "month", "rule"].includes(r.item.kind);
+const allowed = (r: RecordRow) =>
+  [
+    "expense",
+    "month",
+    "rule",
+    "categoryRule",
+    "agencyFee",
+    "incomeSchedule",
+  ].includes(r.item.kind);
+export const incomeSchedule = query({
+  args: { serviceToken: v.string() },
+  handler: async (ctx, args) => {
+    guard(args.serviceToken);
+    const row = await ctx.db
+      .query("financeEntries")
+      .withIndex("by_key", (q) => q.eq("key", "incomeSchedule"))
+      .unique();
+    return row?.item.kind === "incomeSchedule" ? row.item.hour : null;
+  },
+});
 export const list = query({
   args: { ...access, cursor: v.union(v.null(), v.string()) },
   handler: async (ctx, a) => {
@@ -32,20 +57,50 @@ export const list = query({
       next: result.isDone ? null : result.continueCursor,
       rows: result.page
         .filter((r) => !a.financeOnly || allowed(r))
-        .map(({ key, version, by, at, item }) => ({ key, version, by, at, item })),
+        .map(({ key, version, by, at, item }) => ({
+          key,
+          version,
+          by,
+          at,
+          item,
+        })),
     };
   },
 });
 export const write = mutation({
-  args: { ...access, by: v.string(), id: v.string(), version: v.number(), item: operation },
+  args: {
+    ...access,
+    by: v.string(),
+    id: v.string(),
+    version: v.number(),
+    item: operation,
+  },
   handler: async (ctx, a) => {
     guard(a.serviceToken);
     const item = a.item;
-    if (item.kind === "treasury" || item.kind === "week") throw new ConvexError("Scheduled snapshots only");
-    if (a.financeOnly && !(item.kind === "expense" || (item.kind === "month" && item.status === "draft")))
+    if (item.kind === "treasury" || item.kind === "week")
+      throw new ConvexError("Scheduled snapshots only");
+    if (
+      a.financeOnly &&
+      !(
+        item.kind === "expense" ||
+        (item.kind === "month" && item.status === "draft")
+      )
+    )
       throw new ConvexError("Administrator required");
     if (!/^[\w-]{1,80}$/.test(a.id)) throw new ConvexError("Invalid reference");
+    if (item.kind === "agencyFee" && item.date < monday(beirutDay()))
+      throw new ConvexError(
+        "Earlier weeks are preserved. Use a dated fee adjustment.",
+      );
     if (item.kind === "month") {
+      if (item.status === "approved") {
+        const cp = item.projects.find((p) => p.project === "Cognitive");
+        if (cp?.mode === "inactive" && !item.inactiveSalary)
+          throw new ConvexError("Confirm salaries for inactive Cognitive.");
+        if (cp && projectResult(cp) < 0 && !item.negativeCP)
+          throw new ConvexError("Confirm operating cost on losses.");
+      }
       const rules = entries(
         await ctx.db
           .query("financeEntries")
@@ -63,10 +118,13 @@ export const write = mutation({
           splits.some(
             (s, i) =>
               s.project !== item.splits[i]?.project ||
-              JSON.stringify(s.shares) !== JSON.stringify(item.splits[i].shares),
+              JSON.stringify(s.shares) !==
+                JSON.stringify(item.splits[i].shares),
           ))
       )
-        throw new ConvexError("Close the completed month using the current project rules.");
+        throw new ConvexError(
+          "Close the completed month using the current project rules.",
+        );
       item.splits = splits;
     }
     try {
@@ -85,10 +143,12 @@ export const write = mutation({
       throw new ConvexError("Approved months are locked.");
     if (
       item.kind === "agency" &&
-      (item.date > beirutDay() || (old?.item.kind === "agency" && old.item.action === "Opening"))
+      (item.date > beirutDay() ||
+        (old?.item.kind === "agency" && old.item.action === "Opening"))
     )
       throw new ConvexError("Use a dated adjustment for a posted opening.");
-    if (old?.item.kind === "opening") throw new ConvexError("An opening balance has already been posted.");
+    if (old?.item.kind === "opening")
+      throw new ConvexError("An opening balance has already been posted.");
     if (
       old?.item.kind === "payment" &&
       item.kind === "payment" &&
@@ -98,7 +158,11 @@ export const write = mutation({
         old.item.currency !== item.currency)
     )
       throw new ConvexError("The paid amount and FX are locked.");
-    if (item.kind === "earning" && item.cycle === "weekly" && cycleFor(item.partner, item.account) === "monthly")
+    if (
+      item.kind === "earning" &&
+      item.cycle === "weekly" &&
+      cycleFor(item.partner, item.account) === "monthly"
+    )
       throw new ConvexError("Use monthly billing for this account.");
     if (item.kind === "earning" && old) {
       const state = await ctx.db
@@ -113,17 +177,24 @@ export const write = mutation({
         throw new ConvexError("Review the linked invoice or receivable first.");
     }
     if (item.kind === "expense") {
-      if (old?.item.kind === "expense" && old.item.date.slice(0, 7) !== item.date.slice(0, 7)) {
+      if (
+        old?.item.kind === "expense" &&
+        old.item.date.slice(0, 7) !== item.date.slice(0, 7)
+      ) {
         const prior = await ctx.db
           .query("financeEntries")
-          .withIndex("by_key", (q) => q.eq("key", "month:" + old.item.date.slice(0, 7)))
+          .withIndex("by_key", (q) =>
+            q.eq("key", "month:" + old.item.date.slice(0, 7)),
+          )
           .unique();
         if (prior?.item.kind === "month" && prior.item.status === "approved")
           throw new ConvexError("Closed expense.");
       }
       const month = await ctx.db
         .query("financeEntries")
-        .withIndex("by_key", (q) => q.eq("key", "month:" + item.date.slice(0, 7)))
+        .withIndex("by_key", (q) =>
+          q.eq("key", "month:" + item.date.slice(0, 7)),
+        )
         .unique();
       if (month?.item.kind === "month" && month.item.status === "approved")
         throw new ConvexError("Choose an open service month.");
@@ -145,9 +216,13 @@ export const write = mutation({
         .query("topUpRequests")
         .withIndex("by_bank", (q) => q.eq("matchedBankId", bankId))
         .first();
-      if (automated && (item.kind !== "allocation" || item.requestId !== automated._id))
+      if (
+        automated &&
+        (item.kind !== "allocation" || item.requestId !== automated._id)
+      )
         throw new ConvexError("Already linked to a top-up.");
-      if (other && other.key !== key) throw new ConvexError("This bank movement has already been allocated.");
+      if (other && other.key !== key)
+        throw new ConvexError("This bank movement has already been allocated.");
       const tx = await ctx.db
         .query("bankTransactions")
         .withIndex("by_transaction_id", (q) => q.eq("id", bankId))
@@ -173,7 +248,11 @@ export const write = mutation({
           Math.abs(tx.amount) !== item.amount)
       )
         throw new ConvexError("Payment differs from the bank transaction.");
-      if (item.kind === "expense" && tx.currency === "USD" && cents(Math.abs(tx.amount)) !== cents(item.usd))
+      if (
+        item.kind === "expense" &&
+        tx.currency === "USD" &&
+        cents(Math.abs(tx.amount)) !== cents(item.usd)
+      )
         throw new ConvexError("Use the posted bank amount.");
       if (item.kind === "allocation") {
         const rid = ctx.db.normalizeId("topUpRequests", item.requestId);
@@ -198,11 +277,20 @@ export const write = mutation({
         item.fee > t.amount * item.rate ||
         t.status !== "paid" ||
         (t.currency === "USD" && item.rate !== 1) ||
-        item.parts.reduce((s, p) => s + cents(p.amount), 0) !== cents(t.amount * item.rate)
+        item.parts.reduce((s, p) => s + cents(p.amount), 0) !==
+          cents(t.amount * item.rate)
       )
-        throw new ConvexError("Parts must equal the paid funding converted to USD.");
+        throw new ConvexError(
+          "Parts must equal the paid funding converted to USD.",
+        );
     }
-    const record = { key, version: a.version + 1, by: a.by, at: new Date().toISOString(), item };
+    const record = {
+      key,
+      version: a.version + 1,
+      by: a.by,
+      at: new Date().toISOString(),
+      item,
+    };
     if (old) await ctx.db.replace(old._id, { ...record, bankId });
     else await ctx.db.insert("financeEntries", { ...record, bankId });
     await ctx.db.insert("financeHistory", record);
@@ -234,7 +322,20 @@ export const snapshot = mutation({
         .unique()
     )
       return false;
-    const record = { key, item, version: 1, by: "Scheduled close", at: new Date().toISOString() };
+    if (item.kind === "treasury") {
+      const state = await ctx.db
+        .query("dashboardState")
+        .withIndex("by_key", (q) => q.eq("key", "default"))
+        .unique();
+      if (state) item.ledger = lockLedger(state);
+    }
+    const record = {
+      key,
+      item,
+      version: 1,
+      by: "Scheduled close",
+      at: new Date().toISOString(),
+    };
     await ctx.db.insert("financeEntries", record);
     await ctx.db.insert("financeHistory", record);
     return true;
@@ -296,7 +397,11 @@ export const settleMatched = internalMutation({
       .query("dashboardState")
       .withIndex("by_key", (q) => q.eq("key", "default"))
       .unique();
-    if (!state || state.expenses.filter((e) => e.transactionId === txid).length !== 1) return null;
+    if (
+      !state ||
+      state.expenses.filter((e) => e.transactionId === txid).length !== 1
+    )
+      return null;
     const bill = state.expenses.find((e) => e.id === d.expenseId);
     const amount = cents(Math.abs(tx.amount));
     if (
@@ -311,12 +416,21 @@ export const settleMatched = internalMutation({
     const now = new Date().toISOString(),
       day = tx.date.slice(0, 10);
     if (!validDay(day) || day > beirutDay()) return null;
-    if (bill.recordType === "supplier_bill" && bill.paymentStatus === "unpaid") {
+    if (
+      bill.recordType === "supplier_bill" &&
+      bill.paymentStatus === "unpaid"
+    ) {
       await ctx.db.patch(state._id, {
         updatedAt: now,
         expenses: state.expenses.map((e) =>
           e.id === bill.id
-            ? { ...e, paymentStatus: "paid" as const, transactionDate: day, paidAt: day, updatedAt: now }
+            ? {
+                ...e,
+                paymentStatus: "paid" as const,
+                transactionDate: day,
+                paidAt: day,
+                updatedAt: now,
+              }
             : e,
         ),
       });
@@ -346,7 +460,8 @@ export const settleMatched = internalMutation({
       !r.providerId ||
       r.providerId !== bill.providerId ||
       !tx.teamId ||
-      teamName(state.teams.find((t) => t.id === tx.teamId)?.name ?? "") !== teamName(r.team) ||
+      teamName(state.teams.find((t) => t.id === tx.teamId)?.name ?? "") !==
+        teamName(r.team) ||
       !r.team.trim()
     )
       return null;
@@ -361,12 +476,17 @@ export const settleMatched = internalMutation({
       .query("financeEntries")
       .withIndex("by_bank", (q) => q.eq("bankId", txid))
       .first();
-    if (link && (link.item.kind !== "allocation" || link.item.requestId !== r._id)) return null;
+    if (
+      link &&
+      (link.item.kind !== "allocation" || link.item.requestId !== r._id)
+    )
+      return null;
     if (r.status === "paid") {
       await ctx.db.patch(r._id, { matchedBankId: txid });
       return null;
     }
-    if (["queued", "creating", "uncertain"].includes(r.draftStatus)) return null;
+    if (["queued", "creating", "uncertain"].includes(r.draftStatus))
+      return null;
     const version = r.version + 1,
       actor = "Bank match";
     await ctx.db.patch(r._id, {
@@ -377,16 +497,32 @@ export const settleMatched = internalMutation({
       version,
       notificationError: undefined,
       ...(teamName(r.team) === "Wagner" ? { wagnerPaidVersion: version } : {}),
-      events: [...r.events, { at: day + "T12:00:00Z", action: "paid", actor, amount: r.amount }].slice(-200),
+      events: [
+        ...r.events,
+        { at: day + "T12:00:00Z", action: "paid", actor, amount: r.amount },
+      ].slice(-200),
     });
-    await ctx.db.insert("topUpDeliveries", { requestId: r._id, version, state: "pending", attempts: 0 });
-    await ctx.scheduler.runAfter(0, internal.topUpProcessing.deliver, { id: r._id, version });
+    await ctx.db.insert("topUpDeliveries", {
+      requestId: r._id,
+      version,
+      state: "pending",
+      attempts: 0,
+    });
+    await ctx.scheduler.runAfter(0, internal.topUpProcessing.deliver, {
+      id: r._id,
+      version,
+    });
     return null;
   },
 });
 
 import { nextMeritInvoiceNumber } from "../shared/invoiceNumbers";
-import { checkedLines, netEarning, identifyPartner, cycleFor } from "../shared/weeklyIncome";
+import {
+  checkedLines,
+  netEarning,
+  identifyPartner,
+  cycleFor,
+} from "../shared/weeklyIncome";
 import { advance, dollars } from "../shared/financeClose";
 import type { Invoice } from "../shared/types";
 
@@ -404,7 +540,9 @@ export const weeklyDraft = mutation({
       .query("dashboardState")
       .withIndex("by_key", (q) => q.eq("key", "default"))
       .unique();
-    const client = state?.providers.find((p) => p.id === a.providerId && p.type === "client");
+    const client = state?.providers.find(
+      (p) => p.id === a.providerId && p.type === "client",
+    );
     if (!state || !client || !a.lines.length || a.lines.length > 100)
       throw new ConvexError("Choose a client and up to 100 weekly accounts.");
     const keys = a.lines.map((l) => l.key);
@@ -440,19 +578,29 @@ export const weeklyDraft = mutation({
           throw new ConvexError("Use the existing receivable.");
         if (
           ![client.name, ...client.aliases].some(
-            (name) => identifyPartner(name).toLowerCase() === identifyPartner(e.payer).toLowerCase(),
+            (name) =>
+              identifyPartner(name).toLowerCase() ===
+              identifyPartner(e.payer).toLowerCase(),
           )
         )
-          throw new ConvexError("Confirm the payer name or alias in Companies.");
+          throw new ConvexError(
+            "Confirm the payer name or alias in Companies.",
+          );
         return e;
       }),
     );
     if (
       state.revenuePartners.some(
-        (p) => p.providerId === client.id && p.enabled && p.autoDraft && p.billingCadence === "weekly",
+        (p) =>
+          p.providerId === client.id &&
+          p.enabled &&
+          p.autoDraft &&
+          p.billingCadence === "weekly",
       )
     )
-      throw new ConvexError("This client uses connected weekly billing. Review Source reports before drafting.");
+      throw new ConvexError(
+        "This client uses connected weekly billing. Review Source reports before drafting.",
+      );
     const start = accounts[0].date,
       end = advance(start, 6);
     if (
@@ -468,10 +616,15 @@ export const weeklyDraft = mutation({
       throw new ConvexError("Review the existing period before drafting.");
     const amount = dollars(accounts.reduce((s, e) => s + netEarning(e), 0));
     const manualLines = checkedLines(
-      accounts.map((e) => ({ description: [e.partner, e.account, e.team].join(" · "), amount: netEarning(e) })),
+      accounts.map((e) => ({
+        description: [e.partner, e.account, e.team].join(" · "),
+        amount: netEarning(e),
+      })),
       amount,
     );
-    const now = new Date(Math.max(Date.now(), Date.parse(state.updatedAt) + 1)).toISOString();
+    const now = new Date(
+      Math.max(Date.now(), Date.parse(state.updatedAt) + 1),
+    ).toISOString();
     const invoiceNumber = nextMeritInvoiceNumber(state.invoices, today);
     const draft: Invoice = {
       id: "weekly-" + crypto.randomUUID(),
@@ -498,7 +651,10 @@ export const weeklyDraft = mutation({
       createdAt: now,
       updatedAt: now,
     };
-    await ctx.db.patch(state._id, { invoices: [draft, ...state.invoices], updatedAt: now });
+    await ctx.db.patch(state._id, {
+      invoices: [draft, ...state.invoices],
+      updatedAt: now,
+    });
     return invoiceNumber;
   },
 });

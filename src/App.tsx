@@ -1,4 +1,5 @@
 import "./features/operations/workspace.css";
+import {MondayComparison,BulkBankCategory,companyKey,useSimilarCompanies,SimilarCompanies} from "./features/operations/ReviewTools";
 import {FinanceBook, Grid as OperationGrid,Tabs as OperationTabs} from "@/features/operations/Book";
 import {WeeklyRevenue} from "@/features/operations/WeeklyRevenue";
 import {OpenBalance} from "@/features/operations/OpenBalance";
@@ -250,6 +251,9 @@ import { RedTrackView } from "@/features/redtrack/RedTrackView";
 import { SlashVirtualAccountFilter, slashVirtualAccountOptions, useSlashVirtualAccountFilter } from "./features/banking/SlashVirtualAccountFilter";
 
 import "./dashboard-toolbars.css";
+import "./features/operations/review.css";
+import {CategoryProjects} from "./features/operations/CategoryProjects";
+import {LedgerLayout} from "./features/operations/LedgerLayout";
 
 type ActiveTab = DashboardPage;
 type BankTab = "all" | BankSource | ManualBankSource | "holdings";
@@ -1670,7 +1674,7 @@ function App() {
   async function updateTransactionCategory(
     transaction: Transaction,
     category: string,
-    scope: TransactionOverrideScope = "transaction"
+    scope: TransactionOverrideScope = "transaction", strict=false
   ) {
     setError(null);
     const response = await fetch(`${apiBase}/transactions/${transaction.id}/category`, {
@@ -1679,7 +1683,8 @@ function App() {
       body: JSON.stringify({ category, scope })
     });
     if (!response.ok) {
-      setError(await apiErrorMessage(response, "Category update failed"));
+      const reason=await apiErrorMessage(response,"Category update failed"); if(strict)throw Error(reason);
+      setError(reason);
       return;
     }
     applyTransactionUpdate((await response.json()) as Transaction);
@@ -2224,6 +2229,7 @@ function App() {
   const sidebar = session && (
       <Sidebar
         activeTab={activeTab}
+        directory={session.role==="administrator"&&dashboard?dashboard:undefined}
         role={session.role}
         username={session.username}
         incomeAutomationUnreadCount={incomeAutomationUnreadCount}
@@ -2235,11 +2241,11 @@ function App() {
       />
   );
   if (session && (activeTab === "preview" || activeTab === "activity-log" || activeTab === "cash-flow-received")) {
-    return <main className="app-shell">{sidebar}<div className="main-column" id="dashboard-content" tabIndex={-1}><div className="route-stage" key={activeTab}>
+    return <main className="app-shell">{sidebar}<div className="main-column" id="dashboard-content" tabIndex={-1}><div className="route-stage" key={activeTab}><LedgerLayout page={activeTab}/>
       <ActionCenter session={session} compact />
       {activeTab === "preview" && <PreviewPage />}
       {activeTab === "activity-log" && <ActivityLog apiBase={apiBase} />}
-      {activeTab === "cash-flow-received" && <><OperationTabs items={["Cash flow","Report history"]} active={"Report history"} set={v=>{if(v==="Cash flow")setActiveTab("cash-flow")}}/><ReceivedCashFlow apiBase={apiBase} /></>}
+      {activeTab === "cash-flow-received" && <><OperationTabs items={["Cash flow","Report history"]} active={"Report history"} set={v=>{if(v==="Cash flow")setActiveTab("cash-flow")}}/><ReceivedCashFlow apiBase={apiBase} canViewDelivery={session?.role==="administrator"&&canSharePartnerUpdates(session.username)}/></>}
     </div></div></main>;
   }
 
@@ -2306,7 +2312,7 @@ function App() {
   }
 
   if (session?.role === "top-up-reviewer") {
-    return <main className="app-shell"><Sidebar activeTab={activeTab} role={session.role} username={session.username} incomeAutomationUnreadCount={0} topUpPendingCount={topUpPendingCount} themeMode={themeMode} onToggleTheme={toggleThemeMode} onSync={async () => {}} isSyncing={false} /><div className="main-column" id="dashboard-content" tabIndex={-1}><div className="route-stage" key={activeTab}>
+    return <main className="app-shell"><Sidebar activeTab={activeTab} role={session.role} username={session.username} incomeAutomationUnreadCount={0} topUpPendingCount={topUpPendingCount} themeMode={themeMode} onToggleTheme={toggleThemeMode} onSync={async () => {}} isSyncing={false} /><div className="main-column" id="dashboard-content" tabIndex={-1}><div className="route-stage" key={activeTab}><LedgerLayout page={activeTab}/>
       <ActionCenter session={session} compact={activeTab !== "top-ups"} />
       {activeTab === "documents" ? <DocumentsView apiBase={apiBase} /> : <TopUpsView apiBase={apiBase} />}
     </div></div></main>;
@@ -2398,11 +2404,12 @@ function App() {
           </div>
         )}
 
-        <FinanceBook dashboard={dashboard} admin={session.role==="administrator"} enabled={["distribution","management","banks","analytics","media-funding","revenue","cash-flow","cash-flow-invoices","contracts","top-ups","overview"].includes(activeTab)&&(session.role==="administrator"||session.role==="finance-operator")}>
-        <div className="route-stage" key={activeTab}>
-      <ActionCenter session={session} compact={activeTab !== dashboardHomePage(session.role)} />
+        <FinanceBook dashboard={dashboard} admin={session.role==="administrator"} enabled={["distribution","management","banks","analytics","media-funding","revenue","cash-flow","cash-flow-invoices","contracts","top-ups","overview","settings"].includes(activeTab)&&(session.role==="administrator"||session.role==="finance-operator")}>
+        <div className="route-stage" key={activeTab}><LedgerLayout page={activeTab}/>
+      {activeTab!=="overview"&&<ActionCenter session={session} compact={activeTab !== dashboardHomePage(session.role)} />}
       {activeTab === "overview" && (
         <>
+          <MondayComparison bank={dashboard.approximateUsdTotals.excludedAssets.length?NaN:dashboard.approximateUsdTotals.accountsUsd}/>
           <section className="liquidity-hero" aria-label="Available liquidity in US dollars">
             <div className="liquidity-hero-main">
               <InfoPopover label="available liquidity">
@@ -2420,7 +2427,7 @@ function App() {
               </article>
               <article>
                 <strong><AnimatedNumber animationKey="overview-cash-crypto" value={money(dashboard.approximateUsdTotals.holdingsUsd, "USD")} /></strong>
-                <span>Cash & wallets</span>
+                <span>Crypto &amp; other wallets</span>
                 <small>{groupedHoldingMoney(dashboard.holdings)}</small>
               </article>
               <article className="liability" data-has-debt={Object.values(cardLiabilities).some(amount => amount > 0)}>
@@ -2442,7 +2449,7 @@ function App() {
               </span>
             </div>
           )}
-          <section className="metric-grid" aria-label="Working capital summary">
+          <ActionCenter session={session}/><details className="capital-toggle"><summary>Working capital breakdown</summary><section className="metric-grid" aria-label="Working capital summary">
             <div className="metric-grid-heading">Working capital · converted to USD</div>
             <MetricCard
               icon={<BadgeDollarSign />}
@@ -2475,7 +2482,7 @@ function App() {
               good={netOperatingAssetsTone === "good"}
               danger={netOperatingAssetsTone === "danger"}
             />
-          </section>
+          </section></details>
           <Overview
             dashboard={dashboard}
             providersById={providersById}
@@ -2532,7 +2539,11 @@ function App() {
       {activeTab==="banks"&&bankTab!=="holdings"&&<section className="ops">
         <div className="op-head"><OperationTabs items={["Transactions","Categorize","Rules"]} active={rulePanel?"Rules":matchFilter==="needs-review"?"Categorize":"Transactions"} set={v=>{toggleRules(v==="Rules");if(v!=="Rules"){setMatchFilter(v==="Categorize"?"needs-review":"all");setBankActivityView("transactions")}}}/>
         {!rulePanel&&<button aria-pressed={cardVisibility==="1"} className={cardVisibility==="1"?"op-primary":""} onClick={()=>toggleCards(cardVisibility==="1"?"0":"1")}>{cardVisibility==="1"?"✓ Cards hidden":"Hide card payments"}</button>}</div>
-        {rulePanel&&<OperationGrid name="bankRules" caption="Merchant classification rules" rows={dashboard.transactionCategoryRules} id={r=>r.id} cols={[{label:"Merchant aliases",value:r=>r.aliases.join(", ")},{label:"Category",value:r=>r.category},{label:"Direction",value:r=>r.direction??"Both"},{label:"Updated",value:r=>r.updatedAt.slice(0,10)}]} empty="Choose a category and apply it to a merchant to save a rule."/>}
+        {!rulePanel&&transactionPageIsCurrent&&!!loadedBankTransactions.length&&<div className="review-tools bank-filter-totals"><b>{transactionPageState.totalCount??loadedBankTransactions.length} {transactionPageState.totalCount===undefined?"loaded":"matches"}</b><span>Visible {loadedBankTransactions.length} transactions</span>
+{(["in","out"] as const).map(dir=>{const sums:Record<string,number>={};for(const t of loadedBankTransactions)if(t.direction===dir)sums[t.currency]=(sums[t.currency]??0)+Math.abs(t.amount);
+return <span key={dir}>{dir==="in"?"In":"Out"} <strong>{Object.entries(sums).map(([c,a])=>money(a,c)).join(" · ")||"—"}</strong></span>})}</div>}
+        {!rulePanel&&transactionPageIsCurrent&&!isLoadingTransactionPage&&!transactionPageError&&<BulkBankCategory rows={loadedBankTransactions} categories={dashboard.transactionCategories} update={updateTransactionCategory}/>}
+        {rulePanel&&<OperationGrid name="bankRules" caption="Merchant classification rules" rows={dashboard.transactionCategoryRules} id={r=>r.id} cols={[{label:"Merchant aliases",value:r=>r.aliases.join(", "),show:r=><AliasSummary names={r.aliases}/>},{label:"Category",value:r=>r.category},{label:"Direction",value:r=>r.direction??"Both"},{label:"Updated",value:r=>r.updatedAt.slice(0,10)}]} empty="Choose a category and apply it to a merchant to save a rule."/>}
         </section>}
       {activeTab === "banks" && (!rulePanel||bankTab==="holdings") && (
         <BanksView
@@ -3244,6 +3255,8 @@ function Overview({
               const id=billById.get(r.id)?.transactionId;
               return id?<a className="op-pill wait" href={"/?page=banks&bankQuery="+encodeURIComponent(id)}>Check match</a>:"Unmatched"
             }},
+            {label:"Billed",value:r=>billById.get(r.id)?.grossAmount??null,show:r=>billById.get(r.id)?money(billById.get(r.id)!.grossAmount,r.currency):"—"},
+            {label:"Paid",value:r=>billById.has(r.id)?billById.get(r.id)!.grossAmount-r.balance:null,show:r=>billById.has(r.id)?money(billById.get(r.id)!.grossAmount-r.balance,r.currency):"—"},
             {label:"Amount due",value:r=>r.balance,show:r=><strong>{money(r.balance,r.currency)}</strong>}
           ]} empty="Nothing is currently due to suppliers"/>
         </div>
@@ -3415,6 +3428,7 @@ function BankDetailsAccountTable({
   );
 }
 
+type BankCategoryUpdate = (transaction: Transaction,category:string,scope:TransactionOverrideScope,strict?:boolean)=>Promise<void>;
 function BanksView({
   exportControl,
   dashboard,
@@ -3564,7 +3578,7 @@ function BanksView({
   onLoadSlashTransactions: (dateRange: SlashTransactionDateRange) => Promise<void>;
   onMatch: (transaction: Transaction, providerId?: string) => void;
   onAssignTeam: (transaction: Transaction, teamId?: string) => void;
-  onUpdateCategory: (transaction: Transaction, category: string) => void;
+  onUpdateCategory: BankCategoryUpdate;
   onOpenInvoice: (transaction: Transaction) => void;
   onMatchInvoice: (transaction: Transaction) => void;
   onCreateHolding: (payload: CreateHoldingPayload) => Promise<void>;
@@ -3760,7 +3774,7 @@ function BanksView({
         title={allTabPeriodActivity ? nativeCurrencyBreakdown(allTabPeriodActivity.moneyOut.volume) : undefined}
       />
       <BankHeadlineMetric
-        label="Transactions"
+        label="Full period · transactions"
         value={allTabPeriodTransactionCount === null ? periodMetricPlaceholder : String(allTabPeriodTransactionCount)}
       />
     </>
@@ -4422,7 +4436,7 @@ type BankReconciliationViewProps = {
   wiseEntityView?: WiseEntityView;
   onMatch: (transaction: Transaction, providerId: string | undefined, scope: TransactionOverrideScope) => void;
   onAssignTeam: (transaction: Transaction, teamId?: string) => void;
-  onUpdateCategory: (transaction: Transaction, category: string, scope: TransactionOverrideScope) => void;
+  onUpdateCategory: BankCategoryUpdate;
   onOpenInvoice: (transaction: Transaction) => void;
   onMatchInvoice: (transaction: Transaction) => void;
   wide?: boolean;
@@ -4670,6 +4684,7 @@ function BankReconciliationView({
           <span>Period totals could not be calculated: {periodMetricsError}</span>
         </div>
       )}
+
       {activityView === "transactions" ? <TransactionTable
         rows={rows}
         expenses={dashboard.expenses}
@@ -7216,8 +7231,9 @@ function ProvidersView({
       .filter((value): value is string => Boolean(value))
       .join(" ")
       .toLocaleLowerCase()
-      .includes(normalizedQuery);
+      .includes(normalizedQuery)||Boolean(companyKey(normalizedQuery)&&[provider.name,...provider.aliases].some(n=>companyKey(n).includes(companyKey(normalizedQuery))));
   });
+  const related=useSimilarCompanies(providers);
   const clientCount = providers.filter((provider) => provider.type === "client").length;
   const supplierCount = providers.filter((provider) => provider.type === "supplier").length;
   const taxesById = new Map(taxes.map((tax) => [tax.id, tax]));
@@ -7279,6 +7295,8 @@ function ProvidersView({
             {provider.tags.length > 0 && <div className="tag-list">
               {provider.tags.map(tag => <span key={tag}>{tag}</span>)}
             </div>}
+            <SimilarCompanies companies={related(provider)}/>
+            <details><summary>Company details · {provider.source==="merit"?"Merit":"Dashboard"} · {provider.aliases.length} aliases</summary>
             <div className="provider-detail-list">
               {provider.source === "merit" && <span className="provider-sync-label">Synced from Merit</span>}
               {provider.email && <span>{provider.email}</span>}
@@ -7297,12 +7315,7 @@ function ProvidersView({
               {provider.meritDetails?.phone && <span>{provider.meritDetails.phone}</span>}
               {provider.meritDetails?.bankAccount && <span>Bank: {provider.meritDetails.bankAccount}</span>}
             </div>
-            <div className="alias-list">
-              {provider.aliases
-                  .filter((alias) => alias.trim().toLowerCase() !== provider.name.trim().toLowerCase())
-                  .slice(0, 6)
-                  .map((alias) => <span key={alias}>{alias}</span>)}
-            </div>
+            </details><AliasSummary names={provider.aliases.filter(a=>a.trim().toLowerCase()!==provider.name.trim().toLowerCase())}/>
             {provider.type === "client" && (
               <div className="company-revenue-rules">
                 <div className="company-rule-heading">
@@ -7570,6 +7583,7 @@ function SettingsView({
                   {integration.mode}
                 </span>
               </div>
+              <small>{integration.id==="merit"?"Invoices · receipts · monthly close":/spend|lemon|wagner/i.test(integration.id)?"Media Spend · Open Balance":/redtrack|quinstreet|tune|kissterra/i.test(integration.id)?"Revenue · weekly coverage":/telegram/i.test(integration.id)?"Requests · reports":/wise|mercury|revolut|slash|amex|flex/i.test(integration.id)?"Banks · collection matching · Monday balances":"Workspace connection"}</small>
               <p className={integration.issue ? "integration-issue" : undefined}>{integration.message}</p>
               {integration.id === "wise" && integration.issue && <Button className="secondary-button" onClick={onOpenWise}>Open Wise</Button>}
               {integration.needs.length > 0 && <details className="connection-fields">
@@ -7592,6 +7606,7 @@ function SettingsView({
           </span>
         </div>
       </section>}
+      {section === "categories"&&<CategoryProjects/>}
       {section === "categories" && <Categories categories={dashboard.transactionCategories} usage={categoryUsage}
         onEdit={setCategoryEditor} onDelete={setCategoryDeleteTarget} />}
 
@@ -8648,4 +8663,9 @@ export default function DashboardWorkspace() {
     </header>
     <App />
   </>;
+}
+
+function AliasSummary({names}:{names:string[]}) {
+ const all=[...new Set(names.map(s=>s.trim()).filter(Boolean))].sort((a,b)=>a.length-b.length);
+ return <div className="alias-compact">{all.slice(0,2).map(s=><span key={s} title={s}>{s}</span>)}{all.length>2&&<details><summary>+{all.length-2} aliases</summary>{all.slice(2).map(s=><div key={s}>{s}</div>)}</details>}</div>
 }

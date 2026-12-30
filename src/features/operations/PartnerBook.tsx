@@ -19,15 +19,48 @@ import {
   type RecordRow,
 } from "../../../shared/financeClose";
 import type { Transaction, FxRate } from "../../../shared/types";
-import { Day, Field, Grid, Modal, Money, Tabs, num, usd, useBook, useOptionalBook } from "./Book";
+import {
+  Day,
+  Field,
+  Grid,
+  Modal,
+  Money,
+  Tabs,
+  num,
+  usd,
+  useBook,
+  useOptionalBook,
+} from "./Book";
 
 type Payment = EventOf<"payment">;
-const methods = ["Trust", "Kraken", "Revolut", "Wise", "Slash", "Mercury", "Flex", "Other"];
+const methods = [
+  "Trust",
+  "Kraken",
+  "Revolut",
+  "Wise",
+  "Slash",
+  "Mercury",
+  "Flex",
+  "Other",
+];
 export function datedRate(asset: string, day: string, rates: FxRate[]) {
   if (asset === "USD") return 1;
-  return rates.find((r) => r.asset === asset && !r.stale && beirutDay(new Date(r.asOf)) === day)?.rateUsd ?? NaN;
+  return (
+    rates.find(
+      (r) =>
+        r.asset === asset && !r.stale && beirutDay(new Date(r.asOf)) === day,
+    )?.rateUsd ?? NaN
+  );
 }
-export function PayDialog({ close, tx, row }: { close: () => void; tx?: Transaction; row?: RecordRow }) {
+export function PayDialog({
+  close,
+  tx,
+  row,
+}: {
+  close: () => void;
+  tx?: Transaction;
+  row?: RecordRow;
+}) {
   const { dashboard, post, ready } = useBook();
   const id = useRef(crypto.randomUUID());
   const prior = row?.item.kind === "payment" ? row.item : null;
@@ -54,7 +87,13 @@ export function PayDialog({ close, tx, row }: { close: () => void; tx?: Transact
       label={prior ? "Save details" : "Record payment"}
       close={close}
       disabled={!ready}
-      save={() => post(p, prior && !prior.bankId ? row!.key.slice(8) : id.current, row?.version ?? 0)}
+      save={() =>
+        post(
+          p,
+          prior && !prior.bankId ? row!.key.slice(8) : id.current,
+          row?.version ?? 0,
+        )
+      }
     >
       <Field
         label="Partner"
@@ -68,7 +107,11 @@ export function PayDialog({ close, tx, row }: { close: () => void; tx?: Transact
         options={["", "Distribution", "Salary", "CP operation cost"]}
         set={(v) => update({ purpose: v as Payment["purpose"] })}
       />
-      <Field label="Paid to" value={p.recipient} set={(v) => update({ recipient: v })} />
+      <Field
+        label="Paid to"
+        value={p.recipient}
+        set={(v) => update({ recipient: v })}
+      />
       <Field
         label="Paid from"
         value={p.method}
@@ -83,14 +126,22 @@ export function PayDialog({ close, tx, row }: { close: () => void; tx?: Transact
           label="Payment date"
           value={p.date}
           max={beirutDay()}
-          onChange={(date) => update({ date, rate: datedRate(p.currency, date, dashboard.fxRates) })}
+          onChange={(date) =>
+            update({
+              date,
+              rate: datedRate(p.currency, date, dashboard.fxRates),
+            })
+          }
         />
       )}
       <Field
         label="Currency"
         value={p.currency}
         set={(s) =>
-          update({ currency: s.toUpperCase(), rate: datedRate(s.toUpperCase(), p.date, dashboard.fxRates) })
+          update({
+            currency: s.toUpperCase(),
+            rate: datedRate(s.toUpperCase(), p.date, dashboard.fxRates),
+          })
         }
         disabled={!!tx || !!prior}
       />
@@ -125,7 +176,9 @@ export function PayDialog({ close, tx, row }: { close: () => void; tx?: Transact
           required={false}
         />
       </div>
-      <small className="wide">Records a completed payment. No money will be sent.</small>
+      <small className="wide">
+        Records a completed payment. No money will be sent.
+      </small>
     </Modal>
   );
 }
@@ -140,9 +193,17 @@ export function CodeMovement({ tx }: { tx: Transaction }) {
     !["posted", "settled"].includes(tx.status)
   )
     return null;
-  const expense = book.rows.find((r) => r.item.kind === "expense" && r.item.transactionId === tx.id);
-  const pay = book.rows.find((r) => r.item.kind === "payment" && r.item.bankId === tx.id);
-  if (book.rows.some((r) => r.item.kind === "allocation" && r.item.bankId === tx.id))
+  const expense = book.rows.find(
+    (r) => r.item.kind === "expense" && r.item.transactionId === tx.id,
+  );
+  const pay = book.rows.find(
+    (r) => r.item.kind === "payment" && r.item.bankId === tx.id,
+  );
+  if (
+    book.rows.some(
+      (r) => r.item.kind === "allocation" && r.item.bankId === tx.id,
+    )
+  )
     return <FundingButton tx={tx} />;
   if (pay?.item.kind === "payment")
     return (
@@ -158,7 +219,9 @@ export function CodeMovement({ tx }: { tx: Transaction }) {
   return (
     <details className="op-assignment">
       <summary>
-        {expense?.item.kind === "expense" ? expense.item.project + " · " + expense.item.category : "Allocate"}
+        {expense?.item.kind === "expense"
+          ? expense.item.project + " · " + expense.item.category
+          : "Allocate"}
       </summary>
       <div className="op-actions">
         {!expense && book.admin && <FundingButton tx={tx} />}
@@ -173,12 +236,22 @@ export function CodeMovement({ tx }: { tx: Transaction }) {
             : "Operating cost"}
         </button>
         {open === "pay" && <PayDialog tx={tx} close={() => set("")} />}
-        {open === "expense" && <ExpenseCode row={expense} tx={tx} close={() => set("")} />}
+        {open === "expense" && (
+          <ExpenseCode row={expense} tx={tx} close={() => set("")} />
+        )}
       </div>
     </details>
   );
 }
-function ExpenseCode({ row, tx, close }: { row?: RecordRow; tx: Transaction; close: () => void }) {
+function ExpenseCode({
+  row,
+  tx,
+  close,
+}: {
+  row?: RecordRow;
+  tx: Transaction;
+  close: () => void;
+}) {
   const { dashboard, post, rows } = useBook();
   const date = tx.date.slice(0, 10);
   const [e, set] = useState<EventOf<"expense">>(
@@ -189,23 +262,53 @@ function ExpenseCode({ row, tx, close }: { row?: RecordRow; tx: Transaction; clo
           date,
           transactionId: tx.id,
           entity: tx.accountName,
-          project: "",
+          project:
+            entries(rows, "categoryRule").find(
+              (r) =>
+                r.enabled &&
+                r.category.toLowerCase() === tx.category?.toLowerCase(),
+            )?.project ?? "",
           category: tx.category || "",
-          usd: dollars(Math.abs(tx.amount) * datedRate(tx.currency, date, dashboard.fxRates)),
+          usd: dollars(
+            Math.abs(tx.amount) *
+              datedRate(tx.currency, date, dashboard.fxRates),
+          ),
           note: "",
         },
   );
   return (
-    <Modal title="Assign operating cost" close={close} save={() => post(e, undefined, row?.version ?? 0)}>
-      <Day label="Service date" value={e.date} onChange={(date) => set({ ...e, date })} />
-      <Field label="Company" value={e.entity} set={(entity) => set({ ...e, entity })} />
+    <Modal
+      title="Assign operating cost"
+      close={close}
+      save={() => post(e, undefined, row?.version ?? 0)}
+    >
+      <Day
+        label="Service date"
+        value={e.date}
+        onChange={(date) => set({ ...e, date })}
+      />
+      <Field
+        label="Company"
+        value={e.entity}
+        set={(entity) => set({ ...e, entity })}
+      />
       <Field
         label="Project"
         value={e.project}
-        options={["", ...new Set([...coreProjects, ...entries(rows, "rule").map((rule) => rule.project)])]}
+        options={[
+          "",
+          ...new Set([
+            ...coreProjects,
+            ...entries(rows, "rule").map((rule) => rule.project),
+          ]),
+        ]}
         set={(project) => set({ ...e, project })}
       />
-      <Field label="Expense category" value={e.category} set={(category) => set({ ...e, category })} />
+      <Field
+        label="Expense category"
+        value={e.category}
+        set={(category) => set({ ...e, category })}
+      />
       <Field
         label="USD value"
         value={e.usd}
@@ -213,14 +316,23 @@ function ExpenseCode({ row, tx, close }: { row?: RecordRow; tx: Transaction; clo
         disabled={tx.currency === "USD"}
         set={(s) => set({ ...e, usd: num(s) })}
       />
-      <Field label="Note" required={false} value={e.note} set={(note) => set({ ...e, note })} />
+      <Field
+        label="Note"
+        required={false}
+        value={e.note}
+        set={(note) => set({ ...e, note })}
+      />
     </Modal>
   );
 }
 function Basis({ mode, close }: { mode: string; close: () => void }) {
   const { post, ready } = useBook(),
     [date, day] = useState(
-      mode === "rule" ? beirutDay().slice(0, 7) + "-01" : mode === "opening" ? "2026-12-31" : monday(beirutDay()),
+      mode === "rule"
+        ? beirutDay().slice(0, 7) + "-01"
+        : mode === "opening"
+          ? "2026-12-31"
+          : monday(beirutDay()),
     );
   const [values, set] = useState<number[]>(partners.map(() => NaN)),
     [note, annotate] = useState(""),
@@ -238,30 +350,75 @@ function Basis({ mode, close }: { mode: string; close: () => void }) {
       disabled={!ready}
       save={() =>
         mode === "opening"
-          ? post({ kind: "opening", date, balances: values, note }, undefined, 0)
+          ? post(
+              { kind: "opening", date, balances: values, note },
+              undefined,
+              0,
+            )
           : mode === "crypto"
             ? post({ kind: "crypto", date, usd: values[0], note }, undefined, 0)
-            : post({ kind: "rule", date, shares: values, project: project.trim(), note }, undefined, 0)
+            : post(
+                {
+                  kind: "rule",
+                  date,
+                  shares: values,
+                  project: project.trim(),
+                  note,
+                },
+                undefined,
+                0,
+              )
       }
     >
-      <Day label={mode === "rule" ? "Effective from · first day" : "As of"} value={date} onChange={day} />
+      <Day
+        label={mode === "rule" ? "Effective from · first day" : "As of"}
+        value={date}
+        onChange={day}
+      />
       {mode === "rule" && <Field label="Project" value={project} set={name} />}
       {partners.map((p, i) =>
         mode === "crypto" && i > 0 ? null : (
           <Field
             key={p}
-            label={mode === "crypto" ? "Revolut Crypto · USD" : p + (mode === "rule" ? " %" : " · USD")}
+            label={
+              mode === "crypto"
+                ? "Revolut Crypto · USD"
+                : p + (mode === "rule" ? " %" : " · USD")
+            }
             type="number"
             value={values[i]}
             set={(s) => set(values.map((x, j) => (i === j ? num(s) : x)))}
           />
         ),
       )}
-      <Field label="Note" required={false} value={note} set={annotate} />
+      <Field
+        label={mode === "opening" ? "Opening source or reference" : "Note"}
+        required={mode === "opening"}
+        value={note}
+        set={annotate}
+      />
+      {mode === "rule" && (
+        <strong className="wide">
+          Allocated · {values.reduce((s, n) => s + (n || 0), 0)}%
+        </strong>
+      )}
+      {mode === "opening" && (
+        <div className="wide op-box">
+          <b>Without crypto · {date}</b>
+          {partners.map((p, i) => (
+            <div className="op-line" key={p}>
+              {p}
+              <strong>
+                {usd(Number.isFinite(values[i]) ? values[i] : null)}
+              </strong>
+            </div>
+          ))}
+        </div>
+      )}
       {mode === "opening" && (
         <p className="wide ops-banner">
-          Include everything through this date. Only subsequent movements will count. This opening is locked on
-          save.
+          Include everything through this date. Only subsequent movements will
+          count. This opening is locked on save.
         </p>
       )}
     </Modal>
@@ -269,12 +426,16 @@ function Basis({ mode, close }: { mode: string; close: () => void }) {
 }
 export function PartnerBook({ children }: { children: ReactNode }) {
   const { ready, rows, admin } = useBook(),
-    [day, choose] = useUrlState("positionDate", beirutDay(), { isValid: validDay });
+    [day, choose] = useUrlState("positionDate", beirutDay(), {
+      isValid: validDay,
+    });
   const [panel, set] = useState(""),
     [person, who] = useUrlState("holder", "All"),
     [edit, select] = useState<RecordRow>();
   const [view, show] = useUrlState("balanceView", "Balances"),
-    [missing, filter] = useState(false);
+    [missing, filter] = useState(false),
+    [purpose, byType] = useUrlState("paymentPurpose", "All"),
+    [breakdown, inspect] = useState<string>();
   const { lines, start, quote } = partnerPosition(rows, day),
     close = () => {
       set("");
@@ -287,13 +448,21 @@ export function PartnerBook({ children }: { children: ReactNode }) {
         r.item.kind === "payment" &&
         r.item.date <= day &&
         (person === "All" || person === r.item.who) &&
+        (purpose === "All" || r.item.purpose === purpose) &&
         (!missing || !r.item.note.trim()),
     )
     .sort((a, b) => b.item.date.localeCompare(a.item.date));
   const total = (k: "rest" | "total" | "crypto", part = lines) =>
-    part.some((r) => r[k] === null) ? null : dollars(part.reduce((s, p) => s + p[k]!, 0));
+    part.some((r) => r[k] === null)
+      ? null
+      : dollars(part.reduce((s, p) => s + p[k]!, 0));
   const periods = entries(rows, "month")
-    .filter((m) => m.status === "approved" && m.date <= day && m.date > (start?.date ?? ""))
+    .filter(
+      (m) =>
+        m.status === "approved" &&
+        m.date <= day &&
+        m.date > (start?.date ?? ""),
+    )
     .sort((a, b) => b.date.localeCompare(a.date));
   return (
     <section className="ops">
@@ -301,12 +470,26 @@ export function PartnerBook({ children }: { children: ReactNode }) {
         <h2>Partner balance</h2>
         <Day value={day} onChange={choose} label="Through" />
         {admin && (
-          <button className="op-primary" disabled={!ready} onClick={() => set("payment")}>
+          <button
+            className="op-primary"
+            disabled={!ready}
+            onClick={() => set("payment")}
+          >
             Record payment
           </button>
         )}
       </div>
-      <Tabs items={["Balances", "Payable", "Paid", "Project rules", "Sheet history"]} active={view} set={show} />
+      <Tabs
+        items={[
+          "Balances",
+          "Payable",
+          "Paid",
+          "Project rules",
+          "Sheet history",
+        ]}
+        active={view}
+        set={show}
+      />
       {!ready ? (
         <p>Waiting for the finance ledger…</p>
       ) : view === "Sheet history" ? (
@@ -315,16 +498,58 @@ export function PartnerBook({ children }: { children: ReactNode }) {
         <>
           {view === "Balances" && (
             <>
+              {quote && quote.date < monday(day) && (
+                <p className="review-warning">
+                  Crypto last valued {quote.date} · awaiting this Monday’s quote
+                </p>
+              )}
+              {breakdown && (
+                <div className="op-box">
+                  {lines
+                    .filter((r) => r.who === breakdown)
+                    .map((r) => (
+                      <div key={r.who}>
+                        <div className="review-tools">
+                          <b>
+                            {r.who} · {day}
+                          </b>
+                          <button onClick={() => inspect(undefined)}>
+                            Close
+                          </button>
+                        </div>
+                        <p>
+                          {start
+                            ? "Opening " + start.date + " · " + usd(r.opening)
+                            : "Opening pending"}{" "}
+                          + {usd(r.due)} payable − {usd(r.paid)} paid ={" "}
+                          {usd(r.rest)}
+                        </p>
+                        <p>
+                          ¼ Revolut · {quote?.date ?? "pending"} ·{" "}
+                          {usd(r.crypto)} · including crypto {usd(r.total)}
+                        </p>
+                        <small>{start?.note}</small>
+                      </div>
+                    ))}
+                </div>
+              )}
               {!start && (
                 <div className="ops-banner">
-                  Opening balances pending. See Sheet history for the imported position.
-                  {admin && <button onClick={() => set("opening")}>Set opening</button>}
+                  Opening balances pending. See Sheet history for the imported
+                  position.
+                  {admin && (
+                    <button onClick={() => set("opening")}>Set opening</button>
+                  )}
                 </div>
               )}
               <div className="op-stats">
                 <div className="op-highlight">
                   Rest without crypto<strong>{usd(total("rest"))}</strong>
-                  <small>{start ? "Opening through " + start.date : "Awaiting opening"}</small>
+                  <small>
+                    {start
+                      ? "Opening through " + start.date
+                      : "Awaiting opening"}
+                  </small>
                 </div>
                 <div>
                   Revolut crypto<strong>{usd(total("crypto"))}</strong>
@@ -356,7 +581,18 @@ export function PartnerBook({ children }: { children: ReactNode }) {
                       </button>
                     ),
                   },
-                  Money<(typeof lines)[number]>("Opening", (r) => (start ? r.opening : null)),
+                  {
+                    label: "Opening",
+                    value: (r) => (start ? r.opening : null),
+                    show: (r) => (
+                      <button
+                        className="op-text"
+                        onClick={() => inspect(r.who)}
+                      >
+                        {usd(start ? r.opening : null)}
+                      </button>
+                    ),
+                  },
                   {
                     label: "Payable",
                     value: (r) => r.due,
@@ -387,23 +623,76 @@ export function PartnerBook({ children }: { children: ReactNode }) {
                       </button>
                     ),
                   },
-                  Money<(typeof lines)[number]>("Without crypto", (r) => r.rest),
-                  Money<(typeof lines)[number]>("Crypto", (r) => r.crypto),
-                  Money<(typeof lines)[number]>("Rest", (r) => r.total),
+                  {
+                    label: "Without crypto",
+                    value: (r) => r.rest,
+                    show: (r) => (
+                      <button
+                        className="op-text"
+                        onClick={() => inspect(r.who)}
+                      >
+                        {usd(r.rest)}
+                      </button>
+                    ),
+                  },
+                  {
+                    label: "Crypto",
+                    value: (r) => r.crypto,
+                    show: (r) => (
+                      <button
+                        className="op-text"
+                        onClick={() => inspect(r.who)}
+                      >
+                        {usd(r.crypto)}
+                      </button>
+                    ),
+                  },
+                  {
+                    label: "Rest",
+                    value: (r) => r.total,
+                    show: (r) => (
+                      <button
+                        className="op-text"
+                        onClick={() => inspect(r.who)}
+                      >
+                        {usd(r.total)}
+                      </button>
+                    ),
+                  },
                 ]}
               />
               <div className="op-head">
                 <strong>East · {usd(total("total", lines.slice(0, 1)))}</strong>
                 <strong>West · {usd(total("total", lines.slice(1)))}</strong>
-                {admin && <button onClick={() => set("crypto")}>Add valuation</button>}
+                {admin && (
+                  <button onClick={() => set("crypto")}>Add valuation</button>
+                )}
               </div>
             </>
           )}
-          {["Payable", "Paid"].includes(view) && <Tabs items={["All", ...partners]} active={person} set={who} />}
+          {["Payable", "Paid"].includes(view) && (
+            <Tabs items={["All", ...partners]} active={person} set={who} />
+          )}
           {view === "Paid" && (
             <>
               <label>
-                <input type="checkbox" checked={missing} onChange={(e) => filter(e.target.checked)} /> Missing note
+                <select
+                  aria-label="Payment type"
+                  value={purpose}
+                  onChange={(e) => byType(e.target.value)}
+                >
+                  {["All", "Salary", "Distribution", "CP operation cost"].map(
+                    (v) => (
+                      <option key={v}>{v}</option>
+                    ),
+                  )}
+                </select>{" "}
+                <input
+                  type="checkbox"
+                  checked={missing}
+                  onChange={(e) => filter(e.target.checked)}
+                />{" "}
+                Missing note
               </label>
               <Grid
                 name="postedPayments"
@@ -422,11 +711,16 @@ export function PartnerBook({ children }: { children: ReactNode }) {
                     show: (r) => r.item.amount + " " + r.item.currency,
                   },
                   { label: "FX", value: (r) => r.item.rate },
-                  Money<(typeof activity)[number]>("USD", (r) => dollars(r.item.amount * r.item.rate)),
+                  Money<(typeof activity)[number]>("USD", (r) =>
+                    dollars(r.item.amount * r.item.rate),
+                  ),
                   {
                     label: "Note",
                     value: (r) => r.item.note,
-                    show: (r) => r.item.note || <span className="op-pill wait">Add note</span>,
+                    show: (r) =>
+                      r.item.note || (
+                        <span className="op-pill wait">Add note</span>
+                      ),
                   },
                 ]}
                 actions={(r) => (
@@ -452,7 +746,9 @@ export function PartnerBook({ children }: { children: ReactNode }) {
                   return res.payable.map((p, i) => ({
                     ...p,
                     date: m.date,
-                    from: res.detail.map((d) => d.project + " " + usd(d.portions[i])).join(" · "),
+                    from: res.detail
+                      .map((d) => d.project + " " + usd(d.portions[i]))
+                      .join(" · "),
                   }));
                 })
                 .filter((r) => person === "All" || r.who === person)}
@@ -460,7 +756,10 @@ export function PartnerBook({ children }: { children: ReactNode }) {
               cols={[
                 { label: "Month", value: (r) => r.date },
                 { label: "Partner", value: (r) => r.who },
-                Money<ReturnType<typeof monthResult>["payable"][number]>("Salary / CP cost", (r) => r.fixed),
+                Money<ReturnType<typeof monthResult>["payable"][number]>(
+                  "Salary / CP cost",
+                  (r) => r.fixed,
+                ),
                 {
                   label: "Distribution",
                   value: (r) => r.distribution,
@@ -471,7 +770,10 @@ export function PartnerBook({ children }: { children: ReactNode }) {
                     </details>
                   ),
                 },
-                Money<ReturnType<typeof monthResult>["payable"][number]>("Total", (r) => r.total),
+                Money<ReturnType<typeof monthResult>["payable"][number]>(
+                  "Total",
+                  (r) => r.total,
+                ),
               ]}
               empty="No approved close in this period."
             />
@@ -480,12 +782,19 @@ export function PartnerBook({ children }: { children: ReactNode }) {
             <>
               <div className="op-head">
                 <h3>Effective on {day}</h3>
-                {admin && <button onClick={() => set("rule")}>Add dated rule</button>}
+                {admin && (
+                  <button onClick={() => set("rule")}>Add dated rule</button>
+                )}
               </div>
               <Grid
                 name="projectRules"
                 caption="Partner allocation"
-                rows={[...new Set([...coreProjects, ...ruleList.map((r) => r.project)])].map((project) => ({
+                rows={[
+                  ...new Set([
+                    ...coreProjects,
+                    ...ruleList.map((r) => r.project),
+                  ]),
+                ].map((project) => ({
                   project,
                   w: sharesFor(project, day, ruleList),
                 }))}
@@ -495,9 +804,18 @@ export function PartnerBook({ children }: { children: ReactNode }) {
                   ...partners.map((p, i) => ({
                     label: p,
                     value: (r: { w: number[] }) =>
-                      r.w.length ? Math.round((10000 * r.w[i]) / r.w.reduce((a, b) => a + b, 0)) / 100 : null,
+                      r.w.length
+                        ? Math.round(
+                            (10000 * r.w[i]) / r.w.reduce((a, b) => a + b, 0),
+                          ) / 100
+                        : null,
                     show: (r: { w: number[] }) =>
-                      r.w.length ? ((100 * r.w[i]) / r.w.reduce((a, b) => a + b, 0)).toFixed(2) + "%" : "Unset",
+                      r.w.length
+                        ? (
+                            (100 * r.w[i]) /
+                            r.w.reduce((a, b) => a + b, 0)
+                          ).toFixed(2) + "%"
+                        : "Unset",
                   })),
                 ]}
               />

@@ -1,6 +1,27 @@
+import type { ManagementReportDashboard } from "../../../shared/managementReport";
+import { spendCommission } from "../../../shared/fundingClose";
+import { datedProjectTotals } from "../../../shared/weeklyReview";
+import { dashboardApiBase } from "@/lib/dashboard-preview";
+import {
+  sourceTotals,
+  sourceLabels,
+  coverageProjects,
+  approvedCoverage,
+  type Sheet,
+} from "../../../shared/projectWorksheet";
 import { useState, type ReactNode } from "react";
 import { useUrlState } from "@/lib/url-state";
-import { Field, Modal, num, Tabs, useBook, usd, Grid, Money, Day } from "./Book";
+import {
+  Field,
+  Modal,
+  num,
+  Tabs,
+  useBook,
+  usd,
+  Grid,
+  Money,
+  Day,
+} from "./Book";
 import {
   validDay,
   advance,
@@ -26,7 +47,10 @@ const empty = (project: string): Project => ({
   expenses: 0,
   note: "",
 });
-const monthEnd = (s: string) => new Date(Date.UTC(+s.slice(0, 4), +s.slice(5, 7), 0)).toISOString().slice(0, 10);
+const monthEnd = (s: string) =>
+  new Date(Date.UTC(+s.slice(0, 4), +s.slice(5, 7), 0))
+    .toISOString()
+    .slice(0, 10);
 const value = (p: Project) => (p.mode === "pending" ? null : projectResult(p));
 function Editor({
   project,
@@ -43,10 +67,26 @@ function Editor({
 }) {
   const [p, set] = useState(project),
     { rows } = useBook();
+  const [sheet, change] = useState<Sheet | undefined>(project.worksheet);
+  const [msg, report] = useState("");
+  const first = date.slice(0, 7) + "-01";
+  const spendReview = datedProjectTotals(
+    first,
+    date,
+    entries(rows, "week")
+      .filter((w) => w.team === p.project)
+      .map((w) => ({
+        from: w.date,
+        to: advance(w.date, 6),
+        amount: w.lines.reduce((t, l) => t + l.spend, 0),
+      })),
+  );
+  const boundary = spendReview.boundary.map((w) => ({ date: w.from }));
   const costs = entries(rows, "expense").filter(
     (e) => e.project === p.project && e.date.slice(0, 7) === date.slice(0, 7),
   );
-  const inside = (start: string) => start >= date.slice(0, 7) + "-01" && advance(start, 6) <= date;
+  const inside = (start: string) =>
+    start >= date.slice(0, 7) + "-01" && advance(start, 6) <= date;
   const earnings = entries(rows, "earning").filter(
     (e) =>
       inside(e.date) &&
@@ -55,12 +95,22 @@ function Editor({
           e.team === p.project &&
           !["ACP", "HCP", "DATA GRANDE"].includes(e.partner.toUpperCase()))),
   );
-  const periods = entries(rows, "week").filter((w) => w.team === p.project && inside(w.date));
-  const spend = dollars(periods.reduce((s, w) => s + w.lines.reduce((t, l) => t + l.spend, 0), 0));
+  const periods = entries(rows, "week").filter(
+    (w) => w.team === p.project && inside(w.date),
+  );
+  const spend = spendReview.value;
   const revenue = dollars(earnings.reduce((s, e) => s + e.leads + e.clicks, 0));
   const fees = dollars(
     earnings.reduce((s, e) => s + e.fee, 0) +
-      periods.reduce((s, w) => s + w.lines.reduce((t, l) => t + l.commission, 0), 0),
+      periods.reduce(
+        (s, w) =>
+          s +
+          w.lines.reduce(
+            (t, l) => t + spendCommission(rows, w.team, l, w.date),
+            0,
+          ),
+        0,
+      ),
   );
   const amount = dollars(costs.reduce((s, e) => s + e.usd, 0));
   const detail = [
@@ -76,15 +126,46 @@ function Editor({
       close={close}
       disabled={p.mode === "pending"}
       save={async () => {
-        if (!project.project && projects.some((r) => r.project.toLowerCase() === p.project.trim().toLowerCase()))
+        if (
+          !project.project &&
+          projects.some(
+            (r) => r.project.toLowerCase() === p.project.trim().toLowerCase(),
+          )
+        )
           throw Error("Project already exists.");
-        save({ ...p, project: p.project.trim() });
+        if (sheet && p.mode === "detail") {
+          if (
+            !validDay(sheet.through) ||
+            sheet.through < first ||
+            sheet.through > date
+          )
+            throw Error("Choose a date in this month.");
+          save({
+            ...p,
+            ...sourceTotals(p.project, sheet.values),
+            worksheet: sheet,
+          });
+        } else {
+          const { worksheet, ...next } = p;
+          save({ ...next, project: p.project.trim() });
+        }
       }}
     >
-      {!project.project && <Field label="Project" value={p.project} set={(project) => set({ ...p, project })} />}
+      {!project.project && (
+        <Field
+          label="Project"
+          value={p.project}
+          set={(project) => set({ ...p, project })}
+        />
+      )}
       <label className="op-field">
         <span>Source</span>
-        <select value={p.mode} onChange={(e) => set({ ...p, mode: e.target.value as Project["mode"] })}>
+        <select
+          value={p.mode}
+          onChange={(e) =>
+            set({ ...p, mode: e.target.value as Project["mode"] })
+          }
+        >
           <option disabled value="pending">
             Choose…
           </option>
@@ -94,37 +175,154 @@ function Editor({
         </select>
       </label>
       {p.mode === "net" && (
-        <Field label="Net after costs · USD" type="number" value={p.net} set={(v) => set({ ...p, net: num(v) })} />
+        <Field
+          label="Net after costs · USD"
+          type="number"
+          value={p.net}
+          set={(v) => set({ ...p, net: num(v) })}
+        />
       )}
-      {p.mode === "detail" &&
-        detail.map(([k, l]) => (
-          <Field key={k} label={l + " · USD"} type="number" value={p[k]} set={(v) => set({ ...p, [k]: num(v) })} />
-        ))}
-      {p.mode === "detail" && (earnings.length > 0 || periods.length > 0) && (
+      {p.mode === "net" && (
+        <small className="wide">
+          Includes payroll, bonuses and expenses. Coded costs will stay
+          separate.
+        </small>
+      )}
+      {p.mode === "detail" && coverageProjects.includes(p.project) && (
         <div className="wide op-box">
-          <h3>Full weeks inside this month</h3>
-          <small>
-            {earnings.length} account rows · {periods.length} archived spend weeks. Review boundary days and
-            missing sources separately.
-          </small>
-          <div className="op-actions">
-            {!!earnings.length && (
-              <button type="button" onClick={() => set({ ...p, revenue })}>
-                Use revenue {usd(revenue)}
-              </button>
-            )}
-            {!!periods.length && (
-              <button type="button" onClick={() => set({ ...p, spend })}>
-                Use spend {usd(spend)}
-              </button>
-            )}
-            <button type="button" onClick={() => set({ ...p, fees })}>
-              Use recorded fees {usd(fees)}
+          <div className="review-tools">
+            <b>
+              {p.project === "ACP"
+                ? "Auto"
+                : p.project === "HCP"
+                  ? "Home"
+                  : "Data Grande"}{" "}
+              · {first}
+            </b>
+            <button
+              type="button"
+              onClick={() =>
+                change(
+                  sheet
+                    ? undefined
+                    : {
+                        through: date,
+                        values: sourceLabels(p.project).map(() => 0),
+                        checked: false,
+                      },
+                )
+              }
+            >
+              {sheet ? "Use manual totals" : "Build from sources"}
             </button>
           </div>
+          {sheet && (
+            <>
+              <Day
+                label="Cumulative through"
+                max={date}
+                value={sheet.through}
+                onChange={(through) =>
+                  change({ ...sheet, through, checked: false })
+                }
+              />
+              <small>
+                {p.project === "Data Grande"
+                  ? "Include paused campaigns. Exclude Postback."
+                  : "Enter each buyer once. Minerva and YAN are included at half share. Keep MediaAlpha’s reporting timezone."}
+              </small>
+              <div className="review-sheet">
+                {sourceLabels(p.project).map((label, i) => (
+                  <Field
+                    key={label}
+                    label={label}
+                    type="number"
+                    value={sheet.values[i]}
+                    set={(v) =>
+                      change({
+                        ...sheet,
+                        checked: false,
+                        values: sheet.values.map((n, j) =>
+                          i === j ? num(v) : n,
+                        ),
+                      })
+                    }
+                  />
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    set({ ...p, ...sourceTotals(p.project, sheet.values) });
+                    report("");
+                  } catch (e) {
+                    report((e as Error).message);
+                  }
+                }}
+              >
+                Preview totals
+              </button>
+              {msg && <span role="alert">{msg}</span>}
+              <label>
+                <input
+                  type="checkbox"
+                  checked={sheet.checked}
+                  onChange={(e) =>
+                    change({ ...sheet, checked: e.target.checked })
+                  }
+                />{" "}
+                Sources, returns, overlaps and zero amounts verified
+              </label>
+            </>
+          )}
         </div>
       )}
-      {costs.length > 0 && p.mode === "detail" && (
+      {p.mode === "detail" &&
+        !sheet &&
+        detail.map(([k, l]) => (
+          <Field
+            key={k}
+            label={l + " · USD"}
+            type="number"
+            value={p[k]}
+            set={(v) => set({ ...p, [k]: num(v) })}
+          />
+        ))}
+      {boundary.map((w) => (
+        <small className="wide review-warning" key={w.date}>
+          Cross-month week · include only {w.date < first ? first : w.date}{" "}
+          through {advance(w.date, 6) > date ? date : advance(w.date, 6)} from
+          daily reports. Excluded from weekly totals.
+        </small>
+      ))}
+      {p.mode === "detail" &&
+        !sheet &&
+        (earnings.length > 0 || periods.length > 0) && (
+          <div className="wide op-box">
+            <h3>Full weeks inside this month</h3>
+            <small>
+              {earnings.length} account rows · {periods.length} archived spend
+              weeks. Review boundary days and missing sources separately.
+            </small>
+            <div className="op-actions">
+              {!!earnings.length && (
+                <button type="button" onClick={() => set({ ...p, revenue })}>
+                  Use revenue {usd(revenue)}
+                </button>
+              )}
+              {!!periods.length && (
+                <button type="button" onClick={() => set({ ...p, spend })}>
+                  Use spend {usd(spend)}
+                </button>
+              )}
+              <button type="button" onClick={() => set({ ...p, fees })}>
+                Use recorded fees {usd(fees)}
+              </button>
+            </div>
+          </div>
+        )}
+      {costs.length > 0 && !sheet && p.mode === "detail" && (
         <div className="wide">
           <button type="button" onClick={() => set({ ...p, expenses: amount })}>
             Use {costs.length} coded bank costs · {usd(amount)}
@@ -132,10 +330,18 @@ function Editor({
         </div>
       )}
       <div className="wide">
-        <Field label="Source or note" value={p.note} required={false} set={(note) => set({ ...p, note })} />
+        <Field
+          label="Source or note"
+          value={p.note}
+          required={false}
+          set={(note) => set({ ...p, note })}
+        />
       </div>
       <div className="op-line wide">
-        Project result <b>{usd(value(p))}</b>
+        {sheet && p.mode === "detail"
+          ? "Calculated preview · refresh after edits"
+          : "Project result"}{" "}
+        <b>{usd(value(p))}</b>
       </div>
     </Modal>
   );
@@ -143,18 +349,33 @@ function Editor({
 export function CloseWorkspace({ children }: { children: ReactNode }) {
   const [view, select] = useUrlState(
     "closeView",
-    new URLSearchParams(location.search).has("managementPeriod") ? "Workbooks" : "Monthly close",
+    new URLSearchParams(location.search).has("managementPeriod")
+      ? "Workbooks"
+      : "Monthly close",
   );
-  const [date, set] = useUrlState("closeDay", advance(beirutDay().slice(0, 7) + "-01", -1), { isValid: validDay });
+  const [date, set] = useUrlState(
+    "closeDay",
+    advance(beirutDay().slice(0, 7) + "-01", -1),
+    { isValid: validDay },
+  );
   const [dirty, mark] = useState(false);
   return (
     <section className="ops">
       <div className="op-head">
         <h2>Management</h2>
-        <Tabs items={["Monthly close", "Workbooks"]} active={view} set={select} />
+        <Tabs
+          items={["Monthly close", "Workbooks"]}
+          active={view}
+          set={select}
+        />
       </div>
       <div hidden={view !== "Monthly close"}>
-        <Close key={monthEnd(date)} date={monthEnd(date)} mark={mark} dirty={dirty}>
+        <Close
+          key={monthEnd(date)}
+          date={monthEnd(date)}
+          mark={mark}
+          dirty={dirty}
+        >
           <Day
             value={monthEnd(date)}
             label="Month ending"
@@ -189,7 +410,9 @@ function Close({
     [review, ask] = useState(false),
     [error, fail] = useState(""),
     [busy, wait] = useState(false);
-  const saved = rows.find((r) => r.item.kind === "month" && r.item.date === date);
+  const saved = rows.find(
+    (r) => r.item.kind === "month" && r.item.date === date,
+  );
   const rules = entries(rows, "rule");
   const initial: Month = {
     kind: "month",
@@ -199,31 +422,102 @@ function Close({
     rate: NaN,
     cpPct: 25,
     note: "",
-    projects: [...new Set([...coreProjects, ...rules.filter((r) => r.date <= date).map((r) => r.project)])].map(
-      empty,
-    ),
+    projects: [
+      ...new Set([
+        ...coreProjects,
+        ...rules.filter((r) => r.date <= date).map((r) => r.project),
+      ]),
+    ].map(empty),
     splits: [],
   };
   const m = local?.m ?? (saved?.item.kind === "month" ? saved.item : initial);
+  const [report, setReport] = useState<ManagementReportDashboard>();
+  const [loading, loadingReport] = useState(false);
+  async function importPreview() {
+    loadingReport(true);
+    fail("");
+    try {
+      const res = await fetch(dashboardApiBase + "/management-report");
+      if (!res.ok) throw Error("Workbook unavailable");
+      const data = (await res.json()).dashboard as ManagementReportDashboard;
+      if (!data?.businessUnits || data.status === "invalid")
+        throw Error("No validated workbook available");
+      setReport(data);
+    } catch (e) {
+      fail((e as Error).message);
+    } finally {
+      loadingReport(false);
+    }
+  }
+  const names: Record<string, string> = {
+    "vb-cp": "Cognitive",
+    "vb-wag": "Wagner",
+    "vb-acp": "ACP",
+    "vb-hcp": "HCP",
+    "vb-dg": "Data Grande",
+    "vb-rest": "Other",
+  };
+  const preview =
+    report?.businessUnits.flatMap((u) =>
+      u.monthly
+        .filter(
+          (v) =>
+            v.period === date &&
+            Number.isFinite(v.netProfit) &&
+            names[u.sourceSheet] &&
+            report.metadata.asOf >= date,
+        )
+        .map((v) => ({
+          ...v,
+          project: names[u.sourceSheet],
+          sheet: u.sourceSheet,
+        })),
+    ) ?? [];
   const locked = m.status === "approved";
   const splits = locked
     ? m.splits
-    : m.projects.map((p) => ({ project: p.project, shares: sharesFor(p.project, date, rules) }));
+    : m.projects.map((p) => ({
+        project: p.project,
+        shares: sharesFor(p.project, date, rules),
+      }));
   const update = (patch: Partial<Month>) => {
-    set({ m: { ...m, ...patch }, version: local?.version ?? saved?.version ?? 0 });
+    set({
+      m: { ...m, ...patch },
+      version: local?.version ?? saved?.version ?? 0,
+    });
     mark(true);
   };
   const missing = m.projects.filter(
-    (p, i) => p.mode === "pending" || (!splits[i]?.shares.length && projectResult(p) !== 0),
+    (p, i) =>
+      !!(
+        p.worksheet &&
+        (!p.worksheet.checked || p.worksheet.through !== date || !p.note.trim())
+      ) ||
+      p.mode === "pending" ||
+      (!splits[i]?.shares.length && projectResult(p) !== 0),
   );
-  const canReview = !missing.length && m.rate > 0 && m.cpPct >= 0 && m.cpPct <= 100 && m.salaryEUR >= 0;
+  const cp = m.projects.find((p) => p.project === "Cognitive");
+  const loss = !!cp && cp.mode !== "pending" && projectResult(cp) < 0;
+  const inactive = cp?.mode === "inactive";
+  const canReview =
+    (locked || ((!loss || m.negativeCP) && (!inactive || m.inactiveSalary))) &&
+    !missing.length &&
+    m.rate > 0 &&
+    m.cpPct >= 0 &&
+    m.cpPct <= 100 &&
+    m.salaryEUR >= 0;
   const result = canReview ? monthResult({ ...m, splits }) : null;
   async function submit(status: Month["status"]) {
     wait(true);
     fail("");
     try {
       await post(
-        { ...m, rate: status === "draft" && Number.isNaN(m.rate) ? 0 : m.rate, status, splits },
+        {
+          ...m,
+          rate: status === "draft" && Number.isNaN(m.rate) ? 0 : m.rate,
+          status,
+          splits,
+        },
         undefined,
         local?.version ?? saved?.version ?? 0,
       );
@@ -233,19 +527,31 @@ function Close({
       wait(false);
     }
   }
-  const costs = entries(rows, "expense").filter((e) => e.date.slice(0, 7) === date.slice(0, 7));
+  const costs = entries(rows, "expense").filter(
+    (e) => e.date.slice(0, 7) === date.slice(0, 7),
+  );
   if (!ready) return <p>Waiting for finance records…</p>;
   return (
     <div className="ops">
       <div className="op-head close-head">
         {children}
         <span className={"op-pill " + (locked ? "ready" : "wait")}>
-          {locked ? "Approved · " + saved?.by : missing.length ? missing.length + " to review" : "Draft"}
+          {locked
+            ? "Approved · " + saved?.by
+            : missing.length
+              ? missing.length + " to review"
+              : "Draft"}
         </span>
         {!locked && (
           <div className="op-actions">
             <button onClick={() => open(empty(""))}>Add project</button>
-            <button disabled={busy || !dirty} onClick={() => submit("draft").catch((e) => fail(e.message))}>
+            <button disabled={loading} onClick={importPreview}>
+              {loading ? "Checking…" : "Preview workbook"}
+            </button>
+            <button
+              disabled={busy || !dirty}
+              onClick={() => submit("draft").catch((e) => fail(e.message))}
+            >
               Save draft
             </button>
             {admin && (
@@ -274,7 +580,8 @@ function Close({
           CP operations<strong>{usd(result?.cpCost)}</strong>
         </div>
         <div>
-          Three salaries<strong>{usd(result ? 3 * result.salary : null)}</strong>
+          Three salaries
+          <strong>{usd(result ? 3 * result.salary : null)}</strong>
         </div>
       </div>
       <Grid
@@ -297,27 +604,111 @@ function Close({
             label: "Source",
             value: (r) => r.mode,
             show: (r) => (
-              <span className={"op-pill " + (missing.includes(r) ? "wait" : "ready")}>
+              <span
+                className={
+                  "op-pill " + (missing.includes(r) ? "wait" : "ready")
+                }
+              >
                 {missing.includes(r) && r.mode !== "pending"
-                  ? "Set allocation"
-                  : { pending: "Pending", inactive: "No activity", net: "Team net", detail: "Detailed" }[r.mode]}
+                  ? r.worksheet &&
+                    (!r.worksheet.checked ||
+                      r.worksheet.through !== date ||
+                      !r.note.trim())
+                    ? "Verify sources, date & note"
+                    : "Set allocation"
+                  : {
+                      pending: "Pending",
+                      inactive: "No activity",
+                      net: "Team net",
+                      detail: "Detailed",
+                    }[r.mode]}
               </span>
             ),
           },
-          Money<Project>("Revenue", (r) => (r.mode === "detail" ? r.revenue : null)),
-          Money<Project>("Spend", (r) => (r.mode === "detail" ? r.spend : null)),
+          Money<Project>("Revenue", (r) =>
+            r.mode === "detail" ? r.revenue : null,
+          ),
+          Money<Project>("Spend", (r) =>
+            r.mode === "detail" ? r.spend : null,
+          ),
           Money<Project>("Fees", (r) => (r.mode === "detail" ? r.fees : null)),
-          Money<Project>("Expenses", (r) => (r.mode === "detail" ? r.expenses : null)),
+          Money<Project>("Expenses", (r) =>
+            r.mode === "detail" ? r.expenses : null,
+          ),
           Money<Project>("Result", value),
-          Money<Project>("Distributable", (r) => result?.detail.find((x) => x.project === r.project)?.net ?? null),
+          Money<Project>(
+            "Distributable",
+            (r) =>
+              result?.detail.find((x) => x.project === r.project)?.net ?? null,
+          ),
         ]}
         actions={
           locked
             ? undefined
-            : (r) => <button onClick={() => open(r)}>{r.mode === "pending" ? "Enter" : "Edit"}</button>
+            : (r) => (
+                <button onClick={() => open(r)}>
+                  {r.mode === "pending" ? "Enter" : "Edit"}
+                </button>
+              )
         }
       />
+      {m.projects.some((p) => p.note || p.worksheet) && (
+        <details className="op-box">
+          <summary>Sources & calculations</summary>
+          {m.projects
+            .filter((p) => p.note || p.worksheet)
+            .map((p) => (
+              <details key={p.project}>
+                <summary>
+                  {p.project} · {p.note || "Source reference missing"} ·{" "}
+                  {p.worksheet?.through || date}
+                </summary>
+                {p.worksheet &&
+                  sourceLabels(p.project).map((k, i) => (
+                    <div className="op-line" key={k}>
+                      {k}
+                      <b>{usd(p.worksheet!.values[i])}</b>
+                    </div>
+                  ))}
+                <strong>
+                  {p.mode === "net"
+                    ? "Final result"
+                    : p.mode === "detail"
+                      ? [p.revenue, p.spend, p.fees, p.expenses]
+                          .map((x) => usd(x))
+                          .join(" − ")
+                      : p.mode}{" "}
+                  = {usd(value(p))}
+                </strong>
+              </details>
+            ))}
+        </details>
+      )}
       <div className="op-grid">
+        {loss && (
+          <Field
+            label="CP on negative result"
+            disabled={locked}
+            options={["", "signed", "zero"]}
+            value={m.negativeCP ?? ""}
+            set={(s) =>
+              update({ negativeCP: (s || undefined) as Month["negativeCP"] })
+            }
+          />
+        )}
+        {inactive && (
+          <Field
+            label="West salaries while CP inactive"
+            disabled={locked}
+            options={["", "include", "skip"]}
+            value={m.inactiveSalary ?? ""}
+            set={(s) =>
+              update({
+                inactiveSalary: (s || undefined) as Month["inactiveSalary"],
+              })
+            }
+          />
+        )}
         <Field
           label="CP operations · %"
           type="number"
@@ -348,6 +739,60 @@ function Close({
           disabled={locked}
         />
       </div>
+      {!locked && report && (
+        <details className="op-box" open>
+          <summary>
+            {report.metadata.sourceLabel} · through {report.metadata.asOf} ·{" "}
+            {report.status}
+          </summary>
+          <Grid
+            name="workbookPreview"
+            caption="Exact period · use final net once"
+            rows={preview}
+            empty="No complete matching month in this workbook."
+            id={(r) => r.sheet}
+            cols={[
+              { label: "Project", value: (r) => r.project },
+              { label: "Month", value: (r) => r.period },
+              Money<(typeof preview)[number]>("Revenue", (r) => r.revenue),
+              Money<(typeof preview)[number]>(
+                "Marketing",
+                (r) => r.marketingSpend,
+              ),
+              Money<(typeof preview)[number]>(
+                "Operations",
+                (r) => r.operatingSpend,
+              ),
+              Money<(typeof preview)[number]>("Final net", (r) => r.netProfit),
+            ]}
+            actions={(r) => (
+              <button
+                disabled={
+                  preview.filter((x) => x.project === r.project).length !== 1 ||
+                  m.projects.find((p) => p.project === r.project)?.mode !==
+                    "pending"
+                }
+                onClick={() =>
+                  open({
+                    ...empty(r.project),
+                    mode: "net",
+                    net: dollars(r.netProfit),
+                    note:
+                      report.metadata.importId +
+                      " · " +
+                      r.sheet +
+                      " · " +
+                      r.period +
+                      " · costs included",
+                  })
+                }
+              >
+                Review net
+              </button>
+            )}
+          />
+        </details>
+      )}
       {costs.length > 0 && (
         <details>
           <summary>Coded bank expenses · {costs.length}</summary>
@@ -376,8 +821,14 @@ function Close({
             id={(r) => r.who}
             cols={[
               { label: "Partner", value: (r) => r.who },
-              Money<(typeof result.payable)[number]>("CP / salary", (r) => r.fixed),
-              Money<(typeof result.payable)[number]>("Distribution", (r) => r.distribution),
+              Money<(typeof result.payable)[number]>(
+                "CP / salary",
+                (r) => r.fixed,
+              ),
+              Money<(typeof result.payable)[number]>(
+                "Distribution",
+                (r) => r.distribution,
+              ),
               Money<(typeof result.payable)[number]>("Payable", (r) => r.total),
             ]}
           />
@@ -406,7 +857,8 @@ function Close({
           save={() => submit("approved")}
         >
           <p className="wide">
-            This locks the project amounts, FX and partner shares and publishes the month to Analytics.
+            This locks the project amounts, FX and partner shares and publishes
+            the month to Analytics.
           </p>
           {result.payable.map((r) => (
             <div key={r.who} className="op-line wide">
@@ -428,11 +880,19 @@ export function MonthlyAnalytics() {
     [period, set] = useUrlState("reportPeriod", "YTD");
   const years = [...new Set(approved.map((m) => m.date.slice(0, 4)))],
     y = year || years[0];
+  const coverage = approvedCoverage(
+    y || "",
+    period,
+    approved.map((m) => m.date),
+  );
   const months = approved
     .filter(
       (m) =>
         m.date.startsWith(y) &&
-        (period === "YTD" || period === "Q" + Math.ceil(+m.date.slice(5, 7) / 3) || period === m.date.slice(5, 7)),
+        coverage.included.includes(+m.date.slice(5, 7)) &&
+        (period === "YTD" ||
+          period === "Q" + Math.ceil(+m.date.slice(5, 7) / 3) ||
+          period === m.date.slice(5, 7)),
     )
     .map((m) => ({ month: m.date.slice(0, 7), ...monthResult(m) }));
   const biggest = Math.max(1, ...months.map((m) => Math.abs(m.profit)));
@@ -444,6 +904,15 @@ export function MonthlyAnalytics() {
     <div className="ops">
       <div className="op-head">
         <h2>Analytics</h2>
+        {!!coverage.missing.length && (
+          <a href="/?page=management" className="review-warning">
+            Incomplete · missing{" "}
+            {coverage.missing
+              .map((n) => y + "-" + String(n).padStart(2, "0"))
+              .join(", ")}{" "}
+            · totals stop at the first gap ↗
+          </a>
+        )}
         {years.length > 0 && (
           <div className="op-actions">
             <Field label="Year" value={y} options={years} set={setYear} />
@@ -455,7 +924,9 @@ export function MonthlyAnalytics() {
                 "Q2",
                 "Q3",
                 "Q4",
-                ...Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, "0")),
+                ...Array.from({ length: 12 }, (_, i) =>
+                  String(i + 1).padStart(2, "0"),
+                ),
               ]}
               value={period}
               set={set}
@@ -466,7 +937,9 @@ export function MonthlyAnalytics() {
       {!ready ? (
         <p>Loading approved months…</p>
       ) : !months.length ? (
-        <p>No approved month in this period. Review monthly closes in Management.</p>
+        <p>
+          No approved month in this period. Review monthly closes in Management.
+        </p>
       ) : (
         <>
           <div className="op-stats">
@@ -479,14 +952,18 @@ export function MonthlyAnalytics() {
             </div>
             <div>
               CP operations & salaries
-              <strong>{usd(months.reduce((s, r) => s + r.cpCost + 3 * r.salary, 0))}</strong>
+              <strong>
+                {usd(months.reduce((s, r) => s + r.cpCost + 3 * r.salary, 0))}
+              </strong>
             </div>
           </div>
           <section className="op-box">
             <h3>Distributable profit by month</h3>
             {[...months].reverse().map((m) => (
               <div key={m.month} className="trend-row">
-                <a href={"/?page=management&closeDay=" + m.month + "-01"}>{m.month}</a>
+                <a href={"/?page=management&closeDay=" + m.month + "-01"}>
+                  {m.month}
+                </a>
                 <div className="track">
                   <span
                     className={"fill" + (m.profit < 0 ? " loss" : "")}
@@ -496,7 +973,9 @@ export function MonthlyAnalytics() {
                     }}
                   />
                 </div>
-                <strong className={m.profit < 0 ? "op-loss" : ""}>{usd(m.profit)}</strong>
+                <strong className={m.profit < 0 ? "op-loss" : ""}>
+                  {usd(m.profit)}
+                </strong>
               </div>
             ))}
           </section>
@@ -510,13 +989,25 @@ export function MonthlyAnalytics() {
               Money<(typeof months)[number]>("Revenue", (r) =>
                 r.detail.some((p) => p.mode === "net")
                   ? null
-                  : dollars(r.detail.reduce((s, p) => s + (p.mode === "detail" ? p.revenue : 0), 0)),
+                  : dollars(
+                      r.detail.reduce(
+                        (s, p) => s + (p.mode === "detail" ? p.revenue : 0),
+                        0,
+                      ),
+                    ),
               ),
               Money<(typeof months)[number]>("Costs", (r) =>
                 r.detail.some((p) => p.mode === "net")
                   ? null
                   : dollars(
-                      r.detail.reduce((s, p) => s + (p.mode === "detail" ? p.spend + p.fees + p.expenses : 0), 0),
+                      r.detail.reduce(
+                        (s, p) =>
+                          s +
+                          (p.mode === "detail"
+                            ? p.spend + p.fees + p.expenses
+                            : 0),
+                        0,
+                      ),
                     ),
               ),
               Money<(typeof months)[number]>("Team result", (r) =>
@@ -529,8 +1020,8 @@ export function MonthlyAnalytics() {
           />
           {data.some((r) => r.mode === "net") && (
             <small>
-              Net-only submissions are included in results. Combined revenue and costs are unavailable for those
-              months.
+              Net-only submissions are included in results. Combined revenue and
+              costs are unavailable for those months.
             </small>
           )}
           <Grid
@@ -541,7 +1032,9 @@ export function MonthlyAnalytics() {
             cols={[
               { label: "Month", value: (r) => r.month },
               { label: "Project", value: (r) => r.project },
-              Money<(typeof data)[number]>("Revenue", (r) => (r.mode === "detail" ? r.revenue : null)),
+              Money<(typeof data)[number]>("Revenue", (r) =>
+                r.mode === "detail" ? r.revenue : null,
+              ),
               Money<(typeof data)[number]>("Costs", (r) =>
                 r.mode === "detail" ? r.spend + r.fees + r.expenses : null,
               ),
@@ -550,9 +1043,13 @@ export function MonthlyAnalytics() {
               {
                 label: "Margin",
                 value: (r) =>
-                  r.mode === "detail" && r.revenue ? Math.round((r.result / r.revenue) * 1000) / 10 : null,
+                  r.mode === "detail" && r.revenue
+                    ? Math.round((r.result / r.revenue) * 1000) / 10
+                    : null,
                 show: (r) =>
-                  r.mode === "detail" && r.revenue ? ((r.result / r.revenue) * 100).toFixed(1) + "%" : "—",
+                  r.mode === "detail" && r.revenue
+                    ? ((r.result / r.revenue) * 100).toFixed(1) + "%"
+                    : "—",
               },
             ]}
           />

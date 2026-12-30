@@ -119,12 +119,12 @@ export async function reconcileTrackerInvoices(ctx: MutationCtx, state: Doc<"das
     if (task.sent !== sent) await ctx.db.patch(task._id, { sent, updatedAt: now });
   }
   // Tasks are operational reminders only. They never create an accounting balance.
-  for (const payer of ["SF Ishan", "Madrivo Makar", "Llama | Cyclopps Global Ltd.", "Healthy Labs"]) {
+  for (const payer of ["SF Ishan", "Madrivo Makar", "Llama | Cyclopps Global Ltd.", "Motive Interactive","SF OLM","LeadPier OLM"]) {
     const period = trackerClock().date.slice(0, 7), key = `monthly:${trackerPayer(payer)}:${payer}:${period}`;
     if (await trackerItemByKey(ctx, key)) continue;
     const matches = state.invoices.filter(i => i.documentType === "sales_invoice" && trackerPayer(i.customerName) === trackerPayer(payer) && i.issueDate.startsWith(period));
     // Channel-specific tasks require an explicit stream match, never just a shared payer.
-    const match = matches.length === 1 && !/Ishan|Makar/.test(payer) ? matches[0] : undefined;
+    const match = matches.length === 1 && !/Ishan|Makar|OLM/.test(payer) ? matches[0] : undefined;
     await ctx.db.insert("receivableItems", { key, payer, currency: match?.currency ?? "", amount: 0, kind: "monthly", stream: payer, period, week, invoiceId: match?.id, sent: Boolean(match?.sentAt || match?.meritDeliveryStatus === "delivered"), payerSent: false, archived: false, revision: 1, createdAt: now, updatedAt: now });
   }
 }
@@ -137,10 +137,23 @@ export async function trackerReminderEvents(ctx: MutationCtx) {
   const open = items.filter(i => !i.review && trackerAmounts(i, receipts, state.invoices, state.paymentAllocations).outstanding > 0);
   const weekday = new Date(date + "T12:00:00Z").getUTCDay();
   const tariq = open.filter(i => i.kind === "tariq" && i.checkedDate !== date &&
-    (i.key.startsWith("weekly:") ? weekday === 2 : [1, 3, 5].includes(weekday)));
+    weekday === 2);
   if (tariq.length) await queueTrackerEvent(ctx, `tariq:${date}`, `Ask Tariq if he received any payment\n${tariq.map(i => i.stream || i.payer).join(" · ")}`, now);
   const overdue = open.filter(i => trackerTiming(i, 1, date) === "Overdue");
-  for (const item of overdue) await queueTrackerEvent(ctx, `overdue:${item.key}:${item.expectedDate}`, `Expected overdue · ${item.payer} · ${item.currency} ${trackerAmounts(item, receipts, state.invoices, state.paymentAllocations).outstanding}\nExpected ${item.expectedDate}`, now);
-  for (const item of items.filter(i => i.kind === "monthly" && !i.sent)) await queueTrackerEvent(ctx, `invoice-task:${item.key}`, `Invoice to send · ${item.payer} · ${item.period}`, now);
+  const blocked:string[]=[];
+  if(overdue.length){
+    const bindings=await ctx.db.query("bankConnectionBindings").take(20);
+    const rails=new Set(["revolut","mercury","slash",...bindings.filter(b=>b.source!=="amex"&&b.source!=="wise").map(b=>b.source)]);
+    for(const source of rails){
+      const binding=bindings.find(b=>b.source===source);
+      if(!binding){blocked.push(source);continue}
+      const health=await ctx.db.query("bankSyncHealth").withIndex("by_source_connection",q=>q.eq("source",binding.source).eq("connectionKey",binding.connectionKey)).unique();
+      const sync=await ctx.db.query("bankSyncState").withIndex("by_source_connection",q=>q.eq("source",binding.source).eq("connectionKey",binding.connectionKey)).unique();
+      if(!health||health.status==="failed"||!(Date.parse(health.lastSuccessAt||"")>=Date.now()-15*60_000)||!sync?.coveredRanges.some(r=>r.fromDate<=date&&r.toDate>=date)||!(Date.parse(sync.lastSyncedAt)>=Date.now()-15*60_000))blocked.push(source)
+    }
+  }
+  if(blocked.length)await queueTrackerEvent(ctx,"bank-coverage:"+date,"Check bank coverage before overdue review · "+blocked.join(", "),now);
+  else for (const item of overdue) await queueTrackerEvent(ctx, `overdue:${item.key}:${item.expectedDate}`, `Expected overdue · ${item.payer} · ${item.currency} ${trackerAmounts(item, receipts, state.invoices, state.paymentAllocations).outstanding}\nExpected ${item.expectedDate}`, now);
+  for (const item of items.filter(i => i.kind === "monthly" && !i.sent && !i.archived && i.stream!=="Healthy Labs")) await queueTrackerEvent(ctx, `invoice-task:${item.key}`, `Invoice to send · ${item.payer} · ${item.period}`, now);
 }
 export { applyPaymentState, trackerShift };

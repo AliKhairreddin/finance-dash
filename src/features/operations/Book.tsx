@@ -8,16 +8,28 @@ import {
   type ReactNode,
   type FormEvent,
 } from "react";
-import { dashboardApiBase as api, activePreview } from "@/lib/dashboard-preview";
+import {
+  dashboardApiBase as api,
+  activePreview,
+} from "@/lib/dashboard-preview";
 import { useUrlState } from "@/lib/url-state";
 import { Dialog, DialogTitle, DialogContent } from "@/components/ui/dialog";
 import { CalendarDatePicker } from "@/components/ui/calendar-period-picker";
-import { SortableTableHead, compareTableValues } from "@/components/ui/sortable-table-head";
-import { keyOf, validateEntry, type RecordRow, type Entry } from "../../../shared/financeClose";
+import {
+  SortableTableHead,
+  compareTableValues,
+} from "@/components/ui/sortable-table-head";
+import {
+  keyOf,
+  validateEntry,
+  type RecordRow,
+  type Entry,
+} from "../../../shared/financeClose";
 import type { DashboardSnapshot } from "../../../shared/types";
 import "./operations.css";
 
 type Book = {
+  hour?: number;
   rows: RecordRow[];
   ready: boolean;
   admin: boolean;
@@ -45,6 +57,7 @@ export function FinanceBook({
   const [rows, set] = useState<RecordRow[]>([]),
     [ready, mark] = useState(false),
     [error, fail] = useState("");
+  const [hour, setHour] = useState<number>();
   const gen = useRef(0);
   const refresh = useCallback(async () => {
     const seq = ++gen.current;
@@ -52,13 +65,20 @@ export function FinanceBook({
     try {
       let cursor: string | null = null;
       do {
-        const r = await fetch(api + "/finance-book" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""), {
-          cache: "no-store",
-        });
+        const r = await fetch(
+          api +
+            "/finance-book" +
+            (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""),
+          {
+            cache: "no-store",
+          },
+        );
         if (!r.ok) throw Error("Finance records unavailable");
-        const page: { rows: RecordRow[]; next: string | null } = await r.json();
+        const page: { hour?: number; rows: RecordRow[]; next: string | null } =
+          await r.json();
         if (!Array.isArray(page.rows)) throw Error("Missing entries");
         for (const row of page.rows) validateEntry(row.item);
+        if (seq === gen.current) setHour(page.hour);
         result.push(...page.rows);
         cursor = page.next;
       } while (cursor && seq === gen.current);
@@ -84,29 +104,51 @@ export function FinanceBook({
     const focus = () => {
       if (!document.hidden) void refresh();
     };
+    const poll = window.setInterval(focus, 5 * 60_000);
     window.addEventListener("focus", focus);
     return () => {
       gen.current++;
+      window.clearInterval(poll);
       window.removeEventListener("focus", focus);
     };
   }, [enabled, refresh]);
-  async function post(item: Entry, id: string = crypto.randomUUID(), expected?: number) {
+  async function post(
+    item: Entry,
+    id: string = crypto.randomUUID(),
+    expected?: number,
+  ) {
     if (!ready || activePreview) throw Error("Finance records are read-only.");
     validateEntry(item);
     const key = keyOf(item, id);
     const r = await fetch(api + "/finance-book", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ item, id, version: expected ?? rows.find((r) => r.key === key)?.version ?? 0 }),
+      body: JSON.stringify({
+        item,
+        id,
+        version: expected ?? rows.find((r) => r.key === key)?.version ?? 0,
+      }),
     });
-    if (!r.ok) throw Error((await r.json().catch(() => null))?.message || "Entry not saved.");
+    if (!r.ok)
+      throw Error(
+        (await r.json().catch(() => null))?.message || "Entry not saved.",
+      );
     const entry: RecordRow = await r.json();
     gen.current++;
     set((old) => [...old.filter((r) => r.key !== key), entry]);
     return entry;
   }
   return (
-    <Context.Provider value={{ rows, admin: admin && !activePreview, dashboard, ready, post }}>
+    <Context.Provider
+      value={{
+        rows,
+        hour,
+        admin: admin && !activePreview,
+        dashboard,
+        ready,
+        post,
+      }}
+    >
       {enabled && error && (
         <div role="alert" className="ops-banner">
           {error}
@@ -137,7 +179,12 @@ export function Day({
   return (
     <div className="op-field">
       <span>{label}</span>
-      <CalendarDatePicker value={value} onChange={onChange} ariaLabel={label} max={max} />
+      <CalendarDatePicker
+        value={value}
+        onChange={onChange}
+        ariaLabel={label}
+        max={max}
+      />
     </div>
   );
 }
@@ -166,7 +213,12 @@ export function Field({
     <label className="op-field">
       <span>{label}</span>
       {options ? (
-        <select disabled={disabled} value={value} onChange={(e) => set(e.target.value)} required={required}>
+        <select
+          disabled={disabled}
+          value={value}
+          onChange={(e) => set(e.target.value)}
+          required={required}
+        >
           {options.map((s) => (
             <option key={s} value={s}>
               {s || "Choose…"}
@@ -240,7 +292,11 @@ export function Modal({
               {save ? "Cancel" : "Close"}
             </button>
             {save && (
-              <button className="op-primary" type="submit" disabled={disabled || busy}>
+              <button
+                className="op-primary"
+                type="submit"
+                disabled={disabled || busy}
+              >
                 {busy ? "Saving…" : label}
               </button>
             )}
@@ -250,7 +306,11 @@ export function Modal({
     </Dialog>
   );
 }
-type Column<T> = { label: string; value: (r: T) => number | string | null; show?: (r: T) => ReactNode };
+type Column<T> = {
+  label: string;
+  value: (r: T) => number | string | null;
+  show?: (r: T) => ReactNode;
+};
 export function Grid<T>({
   name,
   caption,
@@ -269,9 +329,13 @@ export function Grid<T>({
   empty?: string;
 }) {
   const [sort, choose] = useUrlState(name + "Sort", ""),
-    [dir, order] = useUrlState<"asc" | "desc">(name + "Dir", "asc", { allowedValues: ["asc", "desc"] });
+    [dir, order] = useUrlState<"asc" | "desc">(name + "Dir", "asc", {
+      allowedValues: ["asc", "desc"],
+    });
   const c = cols.find((k) => k.label === sort);
-  const sorted = c ? [...rows].sort((a, b) => compareTableValues(c.value(a), c.value(b), dir)) : rows;
+  const sorted = c
+    ? [...rows].sort((a, b) => compareTableValues(c.value(a), c.value(b), dir))
+    : rows;
   return (
     <div className="op-table">
       <table aria-label={caption}>
@@ -279,7 +343,11 @@ export function Grid<T>({
           <tr>
             {cols.map((k) => (
               <SortableTableHead
-                className={rows.some((r) => typeof k.value(r) === "number") ? "numeric" : undefined}
+                className={
+                  rows.some((r) => typeof k.value(r) === "number")
+                    ? "numeric"
+                    : undefined
+                }
                 key={k.label}
                 activeSortKey={sort}
                 direction={dir}
@@ -299,7 +367,11 @@ export function Grid<T>({
           {sorted.map((r) => (
             <tr key={id(r)}>
               {cols.map((k) => (
-                <td key={k.label} data-col={k.label} className={typeof k.value(r) === "number" ? "op-number" : ""}>
+                <td
+                  key={k.label}
+                  data-col={k.label}
+                  className={typeof k.value(r) === "number" ? "op-number" : ""}
+                >
                   {k.show ? k.show(r) : (k.value(r) ?? "—")}
                 </td>
               ))}
@@ -324,17 +396,29 @@ export function Tabs<T extends string>({
   return (
     <div className="op-tabs">
       {items.map((s) => (
-        <button type="button" key={s} aria-pressed={active === s} onClick={() => set(s)}>
+        <button
+          type="button"
+          key={s}
+          aria-pressed={active === s}
+          onClick={() => set(s)}
+        >
           {s}
         </button>
       ))}
     </div>
   );
 }
-export function Money<T>(label: string, value: (x: T) => number | null): Column<T> {
+export function Money<T>(
+  label: string,
+  value: (x: T) => number | null,
+): Column<T> {
   return {
     label,
     value,
-    show: (x: T) => <span className={(value(x) ?? 0) < 0 ? "op-loss" : ""}>{usd(value(x))}</span>,
+    show: (x: T) => (
+      <span className={(value(x) ?? 0) < 0 ? "op-loss" : ""}>
+        {usd(value(x))}
+      </span>
+    ),
   };
 }

@@ -14,24 +14,28 @@ type SavedReport = { days: { date: string; savedAt: number; rows: RedTrackRow[] 
 type ReportResult = { rows: RedTrackRow[]; sources: RedTrackSource[]; fromDate: string; toDate: string; currency: string; timezone: string; fetchedAt: string; savedAt: string; syncedDates: string[] };
 
 export const report = action({
-  args: { serviceToken: v.string(), fromDate: v.string(), toDate: v.string(), force: v.optional(v.boolean()) },
+  args: { team:v.optional(v.union(v.literal("Cognitive"),v.literal("Wagner"))), serviceToken: v.string(), fromDate: v.string(), toDate: v.string(), force: v.optional(v.boolean()) },
   returns: v.object({ rows: v.array(redtrackRow), sources: v.array(redtrackSource),
     fromDate: v.string(), toDate: v.string(), currency: v.string(), timezone: v.string(), fetchedAt: v.string(), savedAt: v.string(), syncedDates: v.array(v.string()) }),
   handler: async (ctx, args): Promise<ReportResult> => {
     authorize(args.serviceToken);
     try { validateRedTrackDates(args.fromDate, args.toDate); } catch (error) { throw new ConvexError({ status: 400, message: (error as Error).message }); }
     const range = { fromDate: args.fromDate, toDate: args.toDate }, dates = redTrackDates(args.fromDate, args.toDate);
-    let saved: SavedReport = await ctx.runQuery(internal.redtrackCache.read, range);
+    const account=args.team?{team:args.team}:{};
+    const apiKey=(args.team==="Wagner"?process.env.REDTRACK_WAGNER_API_KEY:args.team==="Cognitive"?process.env.REDTRACK_COGNITIVE_API_KEY:process.env.REDTRACK_API_KEY)?.trim()??"";
+    if(args.team&&!apiKey)throw new ConvexError({status:409,message:args.team+" connection not set up."});
+    if(args.team && process.env.REDTRACK_WAGNER_API_KEY?.trim()===process.env.REDTRACK_COGNITIVE_API_KEY?.trim())throw new ConvexError({status:409,message:"Verify separate team accounts."});
+    let saved: SavedReport = await ctx.runQuery(internal.redtrackCache.read, {...account,...range});
     const needed = () => dates.filter(date => args.force || redTrackNeedsSync(date, saved.days.find(day => day.date === date)?.savedAt, Date.now()));
     const syncedDates: string[] = [];
     if (needed().length) {
       const attemptId = crypto.randomUUID();
-      if (!await ctx.runMutation(internal.redtrackCache.claim, { attemptId })) throw new ConvexError({ status: 409, message: "RedTrack is already syncing. Wait a few seconds and refresh." });
+      if (!await ctx.runMutation(internal.redtrackCache.claim, { ...account, attemptId })) throw new ConvexError({ status: 409, message: "RedTrack is already syncing. Wait a few seconds and refresh." });
       try {
-        saved = await ctx.runQuery(internal.redtrackCache.read, range);
-        const apiKey = process.env.REDTRACK_API_KEY ?? "";
+        saved = await ctx.runQuery(internal.redtrackCache.read, {...account,...range});
+
         const pacedFetch: typeof fetch = async (input, init) => {
-          const wait: number = await ctx.runMutation(internal.redtrackCache.reserveRequest, { attemptId });
+          const wait: number = await ctx.runMutation(internal.redtrackCache.reserveRequest, { ...account, attemptId });
           if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
           return fetch(input, init);
         };
@@ -39,18 +43,18 @@ export const report = action({
         if (!saved.sourcesSavedAt || args.force || Date.now() - saved.sourcesSavedAt > 86_400_000) sources = await fetchRedTrackSources(apiKey, pacedFetch);
         for (const interval of redTrackSyncRanges(needed())) {
           const rows = await fetchRedTrackRows(apiKey, interval.fromDate, interval.toDate, pacedFetch);
-          await ctx.runMutation(internal.redtrackCache.save, { attemptId, ...interval, rows, savedAt: Date.now(), ...(sources ? { sources } : {}) });
+          await ctx.runMutation(internal.redtrackCache.save, { ...account, attemptId, ...interval, rows, savedAt: Date.now(), ...(sources ? { sources } : {}) });
           sources = undefined;
           syncedDates.push(...redTrackDates(interval.fromDate, interval.toDate));
         }
-        await ctx.runMutation(internal.redtrackCache.finish, { attemptId });
+        await ctx.runMutation(internal.redtrackCache.finish, { ...account, attemptId });
       } catch (error) {
-        await ctx.runMutation(internal.redtrackCache.finish, { attemptId, error: error instanceof Error ? error.message : "RedTrack sync failed.",
+        await ctx.runMutation(internal.redtrackCache.finish, { ...account, attemptId, error: error instanceof Error ? error.message : "RedTrack sync failed.",
           ...(error instanceof RedTrackRateLimitError ? { retryAt: error.retryAt } : {}) });
         if (error instanceof ConvexError) throw error;
         throw new ConvexError({ status: error instanceof RedTrackRateLimitError ? 429 : 502, message: error instanceof Error ? error.message : "RedTrack sync failed. Saved data was not replaced." });
       }
-      saved = await ctx.runQuery(internal.redtrackCache.read, range);
+      saved = await ctx.runQuery(internal.redtrackCache.read, {...account,...range});
     }
     if (saved.days.length !== dates.length) throw new ConvexError({ status: 502, message: "RedTrack coverage is incomplete. Retry the sync." });
     const rows = saved.days.flatMap(day => day.rows), sources = [...saved.sources];

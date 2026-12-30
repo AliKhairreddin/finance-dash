@@ -96,6 +96,16 @@ function InboxView({ session, compact }: { session: DashboardSession; compact: b
   const [failure, setFailure] = useState(false);
   const history = view === "history";
   const [section,choose]=useState("review");
+  const [picked,pick]=useState<string[]>([]);
+  useEffect(()=>pick([]),[section,view,pages]);
+  async function markPicked(){
+   if(!picked.length||busy)return;
+   setBusy(true);setFailure(false);
+   try{
+    if(!(await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ids:picked})})).ok)throw Error();
+    pick([]);setRefresh(n=>n+1)
+   }catch{setFailure(true)}finally{setBusy(false)}
+  }
   const { data, error } = useInbox(history, pages.at(-1) ?? "", refresh,section);
   useEffect(()=>{if(data?.topUps!==undefined)window.dispatchEvent(new CustomEvent("finance:top-count",{detail:data.topUps}))},[data]);
   async function readAll(){
@@ -138,6 +148,12 @@ function InboxView({ session, compact }: { session: DashboardSession; compact: b
   const bankDays=bankItems.map(i=>i.period).filter((s):s is string=>!!s).sort();
   const bankLink="/?"+new URLSearchParams({page:"banks",bankMatch:"needs-review",allBankFrom:bankDays[0]||"",allBankTo:bankDays.at(-1)||""});
   const count=section==="top-ups"?data?.topUps:data?.pending;
+  const groups=new Map<string,Notice[]>();
+  for(const item of items){
+    const key=item.department==="Banking"&&item.status==="Needs category"?"Categorize bank transactions":item.status==="Waiting Finance Review"?"Monthly reports":item.status||item.title;
+    groups.set(key,[...(groups.get(key)??[]),item]);
+  }
+  const unread=items.filter(i=>!i.read).map(i=>i.id);
   const entries = (modal: boolean) => <>
     {!history&&<div className="op-head">
     <div className="op-tabs">{["review",...(session.role==="administrator"?["top-ups"]:[])].map(s=><button key={s} disabled={busy} aria-pressed={s===section} onClick={()=>{choose(s);setPages([])}}>{s==="review"?"Finance review · "+(data?.pending??"…"):"Top-ups · "+(data?.topUps??"…")}</button>)}</div>
@@ -148,23 +164,28 @@ function InboxView({ session, compact }: { session: DashboardSession; compact: b
     {data && data.indexing && <div className="notice-feedback" role="status">Indexing existing items…</div>}
     {data && !error && !data.indexing && !items.length && <div className="notice-feedback" role="status">
       <CircleCheck size={16} />{pages.length ? "End of list" : history ? "No notifications yet" : "No pending actions"}</div>}
-    {!!bankItems.length&&<article className="notice-entry"><div className="notice-body"><div className="notice-heading">
+    {!modal&&items.length>0&&<div className="review-groups">{Array.from(groups).slice(0,3).map(([label,group])=><button type="button" key={label} onClick={()=>show("pending")}>
+      <span className="v2-dot" data-new={group.some(i=>!i.read)}/><b>{label}</b><small>{group[0].company||group[0].department} · {group[0].period||group[0].title}</small>
+      <span>{group.length} in view ↗</span></button>)}</div>}
+    {modal&&!history&&!!unread.length&&<div className="review-tools"><button onClick={()=>pick(picked.length===unread.length?[]:unread)}>{picked.length===unread.length?"Clear selection":"Select all unread on page"}</button>
+    <button disabled={!picked.length||busy} onClick={markPicked}>{section==="top-ups"?"Dismiss":"Mark read"} ({picked.length})</button></div>}
+    {modal&&!!bankItems.length&&<article className="notice-entry"><div className="notice-body"><div className="notice-heading">
       {bankItems.some(r=>!r.read)&&<span className="notice-dot" role="img" aria-label="Unread"/>}<strong>Categorize bank transactions</strong></div>
       <p>{bankDays[0]}{bankDays.at(-1)!==bankDays[0]?" – "+bankDays.at(-1):""}</p></div>
       <a className="op-mini" href={bankLink}>Open queue <ArrowUpRight size={15}/></a></article>}
-    {visible.slice(0, modal ? visible.length : bankItems.length?4:5).map(item => <Entry key={item.id} item={item} mark={mark} history={history} busy={busy} />)}
+    {modal&&visible.map(item => <div key={item.id} className="review-notice">{!history&&!item.read&&<input type="checkbox" aria-label={"Select "+item.title} checked={picked.includes(item.id)} onChange={()=>pick(picked.includes(item.id)?picked.filter(id=>id!==item.id):[...picked,item.id])}/>}<Entry item={item} mark={mark} history={history} busy={busy} /></div>)}
   </>;
   return <section className={"action-center" + (compact ? " compact" : " panel")} aria-label="Action Required">
     <header className="notice-toolbar">
       <Button variant="ghost" onClick={() => show("pending")}><Inbox />Action Required
-        <span className="notice-count">{data ? data.pending+(data.topUps??0):"…"}</span></Button>
+        <span className="notice-count">{data ? (data.pending+(data.topUps??0)).toLocaleString()+" records":"…"}</span></Button>
       <Button variant="ghost" onClick={() => show("history")} aria-label={"Notifications" + (data ? ", " + data.unread + " unread" : "")}>
         <Bell /><span className="notice-label">Notifications</span>
         {!!data?.unread && <span className="notice-count unread">{data.unread}</span>}
       </Button>
     </header>
     {!compact && !view && <>{entries(false)}
-      {(count ?? 0) > 5 && <Button variant="ghost" className="notice-more" onClick={() => show("pending")}>View all {count} actions</Button>}</>}
+      {(count ?? 0) > 5 && <Button variant="ghost" className="notice-more" onClick={() => show("pending")}>View all {count} records</Button>}</>}
     <Dialog open={!!view} onOpenChange={open => { if (!open) show(null); }}>
       <DialogContent className="notice-dialog">
         <DialogTitle>Notifications</DialogTitle>

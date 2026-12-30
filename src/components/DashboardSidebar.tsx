@@ -121,6 +121,7 @@ function SidebarActions({
 }
 
 export function DashboardSidebar({
+  directory,
   activeTab,
   role,
   username,
@@ -131,6 +132,7 @@ export function DashboardSidebar({
   onSync,
   isSyncing
 }: {
+  directory?:import("../../shared/types").DashboardSnapshot;
   activeTab: DashboardPage;
   role: DashboardSession["role"];
   username: string;
@@ -153,6 +155,13 @@ export function DashboardSidebar({
   const current = sections.flatMap(s => s.pages).find(page => page.id === activeTab);
   const CurrentIcon = current?.icon;
   const terms = query.trim().toLowerCase().split(/\s+/);
+  const matches=(name:string)=>terms.every(t=>name.toLowerCase().includes(t));
+  const results=directory&&query.trim().length>1?[
+    ...directory.providers.filter(p=>matches([p.name,...p.aliases].join(" "))).slice(0,4).map(p=>({label:p.name,url:"providers&companyQuery="+encodeURIComponent(p.name),type:"Company"})),
+    ...directory.invoices.filter(i=>matches(i.customerName+" "+i.invoiceNumber)).slice(0,4).map(i=>({label:i.invoiceNumber+" · "+i.customerName,url:"invoices&invoiceTab=all&invoiceQuery="+encodeURIComponent(i.invoiceNumber),type:"Invoice"})),
+    ...directory.cashFlowSnapshots.filter(s=>matches(s.asOfDate)).slice(0,3).map(s=>({label:s.asOfDate,url:"cash-flow&cashFlowSnapshot="+encodeURIComponent(s.id),type:"Cash Flow"})),
+    {label:query,url:"top-ups&topUpSearch="+encodeURIComponent(query.replace(/^#/,"")),type:"Search top-ups"}
+  ]:[];
   const groups = sections.map(({ title, pages }) => ({
     title,
     pages: pages.filter(({ id, label }) => {
@@ -304,7 +313,7 @@ export function DashboardSidebar({
         <SidebarActions {...account} mobile id="mobile-account-actions" />
       </div>
       <div className="sidebar-brand">
-        {searching ? <input ref={searchRef} autoFocus type="text" aria-label="Find a page" placeholder="Find a page"
+        {searching ? <input ref={searchRef} autoFocus type="text" aria-label="Find a page" placeholder={directory?"Find anything":"Find a page"}
           value={query} onChange={e => setQuery(e.target.value)} /> : <><Banknote size={19} /><strong>Finance</strong></>}
         <Button ref={searchButton} variant="ghost" size="icon-sm" aria-label={searching ? "Close page search" : "Find a page"}
           aria-keyshortcuts="Control+k Meta+k" title={searching ? "Close (Esc)" : "Find a page (⌘K / Ctrl+K)"}
@@ -314,7 +323,7 @@ export function DashboardSidebar({
       </div>
       <nav className="sidebar-nav" aria-label="Pages" ref={navRef}>
         {navigation(false)}
-        {!groups.length && <p role="status">No matching pages</p>}
+        {results.map(r=><a key={r.url} href={"/?page="+r.url} className="search-match"><small>{r.type}</small><span>{r.label}</span></a>)}{!groups.length&&!results.length&& <p role="status">No matching pages</p>}
       </nav>
       <div className="sidebar-footer">
         <SidebarActions {...account} id="desktop-account-actions" />

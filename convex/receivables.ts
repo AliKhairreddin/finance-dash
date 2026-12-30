@@ -303,3 +303,51 @@ export const intake = mutation({ args: { ...actor, week: v.optional(v.string()),
 export const reportFile = query({ args: { ...actor, key: v.string(), storageId: v.id("_storage") }, returns: v.object({ url: v.string(), name: v.string(), contentType: v.string() }), handler: async (ctx, args) => { trackerAuth(args.serviceToken); const report = await ctx.db.query("receivableReports").withIndex("by_key", q => q.eq("key", args.key)).unique(); if (!report || (report.actor !== args.actor && !report.accepted.length)) trackerReject("Report is private to its author until saved"); const file = report.files.find(f => f.storageId === args.storageId); if (!file) trackerReject("File not found"); const url = await ctx.storage.getUrl(file.storageId); if (!url) trackerReject("File unavailable"); return { url, name: file.name, contentType: file.contentType }; } });
 export const reminders = mutation({ args: auth, returns: v.null(), handler: async (ctx, args) => { trackerAuth(args.serviceToken); await trackerReminderEvents(ctx); return null; } });
 export const rejectCandidate = mutation({ args: { ...actor, key: v.string(), transactionId: v.string(), reason: v.string() }, returns: v.null(), handler: async (ctx, args) => { trackerAuth(args.serviceToken); bounded(args.reason, 2000); const item = await trackerItemByKey(ctx, args.key); if (!item) trackerReject("Item not found"); const rejectedTransactions = [...new Set([...(item.rejectedTransactions ?? []), args.transactionId])]; if (rejectedTransactions.length > 200) trackerReject("Candidate rejection limit exceeded"); await ctx.db.patch(item._id, { rejectedTransactions, revision: item.revision + 1, updatedAt: trackerNow() }); await trackerAudit(ctx, item.key, args.actor, "Candidate rejected", JSON.stringify({ transactionId: args.transactionId, reason: args.reason })); return null; } });
+
+// Apply one actual deposit atomically. Legacy manual balances enter the existing
+// tracker on first collection so partial payments, reversals and history agree.
+export const collectOpen = mutation({
+  args:{...actor,requestId:v.string(),paidAt:v.string(),bank:v.string(),reference:v.string(),
+    lines:v.array(v.object({id:v.string(),currency:v.string(),expected:v.number(),amount:v.number(),payer:v.string()}))},
+  returns:v.null(),
+  handler:async(ctx,a)=>{
+    trackerAuth(a.serviceToken);
+    bounded(a.bank,80); bounded(a.requestId,80);
+    if(!validTrackerDate(a.paidAt)||a.paidAt>trackerClock().date||a.reference.length>900||
+       a.lines.length<1||a.lines.length>25||new Set(a.lines.map(l=>l.id)).size!==a.lines.length||
+       new Set(a.lines.map(l=>l.currency)).size!==1)trackerReject("Check the date, currency and selected items.");
+    const state=await trackerState(ctx);
+    const moved=new Set<string>();
+    for(const [index,line] of a.lines.entries()){
+      const amount=trackerCents(line.amount);
+      if(!Number.isSafeInteger(amount)||amount<=0||amount/100!==line.amount||amount>trackerCents(line.expected)) trackerReject("Check the receipt amount.");
+      const key="collect:"+a.requestId+":"+index;
+      const itemKey=line.id.startsWith("tracker:")?line.id.slice(8):"manual:"+line.id;
+      const prior=await ctx.db.query("receivableReceipts").withIndex("by_key",q=>q.eq("key",key)).unique();
+      if(prior){
+        if(prior.itemKey!==itemKey||prior.amount!==line.amount||prior.currency!==line.currency||prior.bank!==a.bank||prior.paidAt!==a.paidAt||prior.state!=="active")trackerReject("This receipt has already been processed.");
+        continue;
+      }
+      const ledger=state.manualReceivables.find(r=>r.id===line.id);
+      if(!ledger||ledger.balance!==line.expected||ledger.currency!==line.currency||ledger.name!==line.payer)trackerReject("Balance changed. Refresh before recording a payment.");
+      let item=await trackerItemByKey(ctx,itemKey);
+      if(!line.id.startsWith("tracker:")){
+        if(item)trackerReject("Already tracked. Review the existing ledger.");
+        const stamp=trackerNow();
+        const id=await ctx.db.insert("receivableItems",{key:itemKey,payer:ledger.name,currency:ledger.currency,amount:ledger.balance,
+          week:trackerWeek(a.paidAt),kind:"manual",stream:ledger.notes,reference:ledger.id,expectedDate:ledger.dueDate,dateOverride:!!ledger.dueDate,
+          payerSent:false,sent:false,archived:false,createdAt:stamp,updatedAt:stamp,revision:1});
+        item=await ctx.db.get(id);
+        moved.add(ledger.id);
+        await trackerAudit(ctx,itemKey,a.actor,"Manual balance linked",JSON.stringify(ledger));
+      }
+      if(!item||item.payer!==ledger.name||trackerAmounts(item,await trackerReceipts(ctx),state.invoices,state.paymentAllocations).outstanding!==line.expected)
+        trackerReject("Review the current receivable before recording this receipt.");
+      await recordTrackerReceipt(ctx,item,{key,itemKey,amount:line.amount,bankAmount:line.amount,currency:line.currency,bankCurrency:line.currency,bank:a.bank,
+        account:a.bank,paidAt:a.paidAt,reference:a.reference,evidence:a.reference.trim()||"Confirmed in Open invoices · "+a.bank,
+        actor:a.actor,state:"active",createdAt:trackerNow()},state,false);
+    }
+    await updateTrackerMirror(ctx,{...state,manualReceivables:state.manualReceivables.filter(r=>!moved.has(r.id))});
+    return null;
+  }
+});

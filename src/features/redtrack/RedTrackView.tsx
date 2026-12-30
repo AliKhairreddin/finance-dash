@@ -46,7 +46,8 @@ export function RedTrackView({ apiBase }: { apiBase: string }) {
   const [sortKey, setSortKey] = useUrlState<SortKey>("rtSort", "revenue", { allowedValues: sortKeys });
   const [direction, setDirection] = useUrlState<TableSortDirection>("rtOrder", "desc", { allowedValues: ["asc", "desc"] });
   const [showZero, setShowZero] = useUrlState("rtZero", "hide", { allowedValues: ["hide", "show"] });
-  const query = new URLSearchParams(dateRange).toString();
+  const [team,setTeam]=useUrlState("rtTeam","Current",{allowedValues:["Current","Cognitive","Wagner"]});
+  const query = new URLSearchParams({...dateRange,...(team==="Current"?{}:{team})}).toString();
   const [result, setResult] = useState<{ query: string; data: RedTrackReport } | null>(null);
   const [refresh, setRefresh] = useState(0);
   const syncRequest = useRef<string | null>(null);
@@ -144,10 +145,11 @@ export function RedTrackView({ apiBase }: { apiBase: string }) {
   }
 
   return <section className="media-spend-page redtrack-page">
+    <div className="review-tools"><div className="review-chips">{["Current","Cognitive","Wagner"].map(t=><button type="button" key={t} aria-pressed={t===team} onClick={()=>{clearFilters();setTeam(t as typeof team);setPage(0)}}>{t==="Current"?"Original connection":t}</button>)}</div>{data&&<small>Coverage · {Math.round((Date.parse(dateRange.toDate)-Date.parse(dateRange.fromDate))/86400000)+1} days · {data.rows.length} signals · saved {new Date(data.savedAt).toLocaleString()}</small>}</div>
     <header className="media-spend-page-header">
       <div>
         <div className="media-spend-eyebrow"><span>Revenue</span><Badge variant="outline">RedTrack</Badge>{data && <Badge variant="outline">Saved data</Badge>}{dateRange.toDate === redTrackToday() && <Badge variant="outline">Today is partial</Badge>}</div>
-        <div className="media-spend-title-row"><h2>RedTrack revenue</h2><InfoPopover label="About RedTrack revenue">
+        <div className="media-spend-title-row"><h2>Partner activity</h2><InfoPopover label="About RedTrack revenue">
           <span>Tracked revenue in USD, reported by conversion date in America/New_York. Primary conversions use the conversion types included in RedTrack’s main reports. All conversion types can include multiple events for the same sale.</span>
           <span>These figures are separate from received payments and invoice revenue. Filters and totals apply to the complete selected period. Counts in each row are distinct; the same offer or campaign can appear in several rows.</span>
           <span>Requested days are saved with all report dimensions. Filters reuse those saved days. Today refreshes after 15 minutes, the previous 3 days after an hour, and the rest of the past 30 days after a day. Older dates are retained after a final check. Use Sync from RedTrack to reconcile older corrections.</span>

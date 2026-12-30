@@ -121,9 +121,9 @@ test("maintenance enrolls open invoices once without inventing dates or changing
   await call(tracker.maintain, ctx, { ...auth, forecasts: [] });
   assert.equal(ctx.tables.receivableItems.filter(i => i.kind === "invoice").length, 1);
   assert.equal(ctx.tables.receivableItems.find(i => i.invoiceId === invoice.id)?.expectedDate, undefined);
-  assert.equal(ctx.tables.receivableItems.filter(i => i.kind === "monthly").length, 4);
+  assert.deepEqual(ctx.tables.receivableItems.filter(i=>i.kind==="monthly").map(i=>i.stream).sort(),["SF Ishan","SF OLM","LeadPier OLM","Llama | Cyclopps Global Ltd.","Madrivo Makar","Motive Interactive"].sort());
   await call(tracker.maintain, ctx, { ...auth, forecasts: [{ invoiceId: invoice.id, date, basis: "Matched invoice history" }] });
-  assert.equal(ctx.tables.receivableItems.length, 5);
+  assert.equal(ctx.tables.receivableItems.length, 7);
   assert.equal(ctx.tables.receivableItems.find(i => i.invoiceId === invoice.id)?.expectedDate, date);
   assert.equal(JSON.stringify(ctx.tables.dashboardState[0]), before);
 });

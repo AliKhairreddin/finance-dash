@@ -453,16 +453,29 @@ export function CashFlowPositionView({
     createdAt: selectedSnapshot?.createdAt ?? new Date().toISOString(),
     updatedAt: new Date().toISOString()
   };
-  const ledger=useOptionalBook(),{requests}=usePaidRequests(ledger?.admin===true);
+  const ledger=useOptionalBook(),{requests,error:paymentError,retry:retryPayments}=usePaidRequests(ledger?.admin===true);
   const [weekly,stage]=useState(false);
   const thisMonday=monday(beirutDay());
   const bankReport=entries(ledger?.rows??[],"treasury").find(t=>t.date===thisMonday);
   const weeklyLines=["Cognitive","Wagner"].map(team=>({team,total:requests&&ledger?.ready?fundingClose(ledger.rows,requests,team,advance(thisMonday,-1)).total:null}));
-  function beginWeek(){
+  const sourceLedger=bankReport?.ledger;
+  const missingFx=[...new Set([...(sourceLedger?.receivables??[]),...(sourceLedger?.payables??[])].map(l=>l.currency).filter(c=>c!=="USD"&&!bankReport?.quotes.some(q=>q.asset===c&&q.rate>0)))];
+  const savedMonday=dashboard.cashFlowSnapshots.find(s=>s.asOfDate===thisMonday);
+  const initialDraft=useRef(selectedSnapshotId==="live");
+  function beginWeek(automatic=false){
    if(!bankReport||!ledger?.ready)return;
    if(dashboard.cashFlowSnapshots.some(s=>s.asOfDate===thisMonday)){setSaveError("That week is already saved. Select the dated snapshot.");return}
-   if(!confirm("Start a draft with the Monday bank report? Unsaved edits will be discarded."))return;
+   if(!automatic&&!confirm("Start a draft with the Monday bank report? Unsaved edits will be discarded."))return;
    const base=liveCashFlowDraft(dashboard,null);
+   if(!bankReport.ledger){setSaveError("Receivable and payable cut-off missing. Review historical balances before creating a snapshot.");return}
+   if(missingFx.length){setSaveError("Missing Monday FX · "+missingFx.join(", "));return}
+   const lockUsd=(l:CashFlowLine)=>{
+     if(l.currency==="USD")return l;
+     const quote=bankReport.quotes.find(q=>q.asset===l.currency)!;
+     return line(l.id,l.name,l.amount*quote.rate,"USD",`${l.currency} ${l.amount} × ${quote.rate} · ${quote.at} · ${l.notes??""}`,l.dueDate)
+   };
+   base.receivables=bankReport.ledger.receivables.map(l=>({...l,dueDate:l.dueDate||undefined})).map(lockUsd);
+   base.payables=bankReport.ledger.payables.map(lockUsd);
    const accounts=bankReport.accounts.map((a,i)=>line("weekly-bank-"+i,a.name,a.usd,"USD",bankReport.at));
    for(const n of ["Trust","Kraken","Relay"])accounts.push({...line("manual-"+n,n,0,"USD"),formula:""});
    const balances=weeklyLines.map(l=>({...line("weekly-"+l.team,l.team,l.total??0,"USD"),...(l.total===null?{formula:""}:{})}));
@@ -470,14 +483,45 @@ export function CashFlowPositionView({
    dirtySections.current=new Set(sectionDefinitions.map(s=>s.key));
    setDraft({...base,asOfDate:thisMonday,cashAccounts:accounts,openBalances:balances,investments:[...base.investments.filter(l=>!/revolut/i.test(l.name)),{...line("weekly-revolut","Revolut Crypto",bankReport.crypto??0,"USD"),...(bankReport.crypto===null?{formula:""}:{})}],notes:"Bank cut-off "+bankReport.at+" · spend through "+advance(thisMonday,-1)});
   }
+  useEffect(()=>{
+    if(!initialDraft.current||!ledger?.admin||!ledger.ready||selectedSnapshotId!=="live"||weekly||dirtySections.current.size)return;
+    initialDraft.current=false;
+    if(savedMonday)setSelectedSnapshotId(savedMonday.id);
+    else if(sourceLedger&&!missingFx.length)beginWeek(true);
+  },[ledger?.admin,ledger?.ready,selectedSnapshotId,sourceLedger,savedMonday,weekly]);
+  const weekLocked=ledger?.admin&&weekly;
+  useEffect(()=>{
+    if(!weekLocked||!ledger?.ready||!requests)return;
+    setDraft(old=>{
+     let changed=false;
+     const openBalances=old.openBalances.map(l=>{
+       const item=weeklyLines.find(t=>"weekly-"+t.team===l.id);
+       if(item?.total==null||l.formula!==""||l.amount!==0)return l;
+       changed=true;
+       return line(l.id,l.name,item.total,"USD","Spend through "+advance(thisMonday,-1))
+     });
+     return changed?{...old,openBalances}:old
+    });
+  },[weekLocked,ledger?.rows,ledger?.ready,requests,thisMonday]);
   const usesProviderBalances = selectedSnapshotId === "live" && !dirtySections.current.has("openBalances");
   const providerIssue = usesProviderBalances ? fundingError || (fundingLoading || !funding ? "Loading provider balances…"
-    : funding.providers.some(provider => provider.estimatedBalance === null) ? "Some provider balances await reconciliation. Review Provider balances before saving or exporting this snapshot." : null) : null;
-  const invalidAmounts = Boolean(providerIssue) || sectionDefinitions.some(section => draft[section.key].some(invalidCashFlowLine));
-  const totals = invalidAmounts
-    ? { cash: NaN, receivables: NaN, openBalances: NaN, payables: NaN, investments: NaN, approximateCash: NaN, profit: NaN, assets: NaN }
-    : snapshotTotals(preview, dashboard.fxRates);
-
+    : !funding.providers.length ? "No current provider balances. Check the weekly close or Open Balance." : funding.providers.some(provider => provider.estimatedBalance === null) ? "Some provider balances await reconciliation. Review Provider balances before saving or exporting this snapshot." : null) : null;
+  const unavailable=new Set<string>();
+  const subtotal=(lines:CashFlowLine[])=>{
+   if(lines.some(invalidCashFlowLine))return NaN;
+   const included=lines.filter(l=>!l.excludedFromTotals);
+   if(included.some(l=>!l.currency.trim())){unavailable.add("Missing currency");return NaN}
+   const result=convertCurrencyTotalsToUsd(sumCurrencyTotals(included,l=>l.amount),dashboard.fxRates);
+   const missing=[...result.excludedCurrencies,...result.staleCurrencies];
+   missing.forEach(c=>unavailable.add(c));
+   return missing.length?NaN:result.totalUsd;
+  };
+  const cash=subtotal(preview.cashAccounts),receivables=subtotal(preview.receivables),openBalances=providerIssue?NaN:subtotal(preview.openBalances),payables=subtotal(preview.payables),investments=subtotal(preview.investments);
+  const approximateCash=cash+receivables+openBalances,profit=approximateCash-payables;
+  const totals={cash,receivables,openBalances,payables,investments,approximateCash,profit,assets:profit+investments};
+  const invalidAmounts=!Number.isFinite(totals.assets);
+  const previous=dashboard.cashFlowSnapshots.filter(s=>s.asOfDate<preview.asOfDate).sort((a,b)=>b.asOfDate.localeCompare(a.asOfDate))[0];
+  const before=previous?snapshotTotals(previous,dashboard.fxRates):null;
   function setSection(key: CashFlowSectionKey, lines: CashFlowLine[]) {
     dirtySections.current.add(key);
     setDraft((current) => ({ ...current, [key]: lines }));
@@ -486,6 +530,7 @@ export function CashFlowPositionView({
   }
 
   async function save(section?: CashFlowSectionKey) {
+    if(unavailable.size){setSaveError("Check exchange rates before saving.");return}
     if(weekly&&draft.asOfDate!==thisMonday){setSaveError("Use the bank report date.");return}
     if (providerIssue && (!selectedSnapshot || !section || section === "openBalances")) { setSaveError(providerIssue); return; }
     if ((section ? draft[section] : sectionDefinitions.flatMap(item => draft[item.key])).some(invalidCashFlowLine)) { setSaveError("Enter valid amounts for every row before saving."); return; }
@@ -530,44 +575,56 @@ export function CashFlowPositionView({
       <section className="cash-flow-topbar position-toolbar">
         <div><p className="eyebrow">Weekly position</p><h1>Cash Flow</h1></div>
         <div className="cash-flow-topbar-actions">
-          <NativeSelect disabled={saving} aria-label="Cash flow snapshot" value={selectedSnapshotId} onValueChange={v=>{stage(false);setSelectedSnapshotId(v)}}>
-            <NativeSelectOption value="live">New from live data</NativeSelectOption>
+          <NativeSelect disabled={saving} aria-label="Cash flow snapshot" value={selectedSnapshotId} onValueChange={v=>{initialDraft.current=false;stage(false);setSelectedSnapshotId(v)}}>
+            <NativeSelectOption value="live">{weekly?"Monday draft · "+thisMonday:"Live estimate · "+draft.asOfDate}</NativeSelectOption>
             {dashboard.cashFlowSnapshots.map((snapshot) => <NativeSelectOption key={snapshot.id} value={snapshot.id}>{dateLabel(snapshot.asOfDate)}</NativeSelectOption>)}
           </NativeSelect>
           <CalendarDatePicker disabled={saving||weekly} ariaLabel="Cash flow date" value={draft.asOfDate} max={financeOperatingDate()} onChange={asOfDate => setDraft(current => ({ ...current, asOfDate }))} />
           <ResponsiveToolbarGroup label="Position actions" compactBelow={1050}>
-            <Button type="button" disabled={saving||!bankReport||!ledger?.ready} title={bankReport?"Monday report · "+bankReport.at:"Awaiting the Monday bank report"} onClick={beginWeek}>New week · {thisMonday}</Button>
-            <Button className="icon-text-button" type="button" disabled={saving || fundingLoading} onClick={() => { stage(false);void loadFunding(); dirtySections.current.clear(); setSelectedSnapshotId("live"); setDraft(liveCashFlowDraft(dashboard, funding)); }}><RefreshCw size={15} /> Use live values</Button>
-            <Button className="icon-text-button" type="button" title="Download portrait PNG" disabled={exporting || !draft.asOfDate || Boolean(providerIssue) || sectionDefinitions.some(section => draft[section.key].some(invalidCashFlowLine))} onClick={() => void exportPng()}>{exporting ? <Loader2 className="spin" size={15} /> : <Download size={15} />} Export PNG</Button>
+            <Button type="button" disabled={saving||weekly||(!savedMonday&&(!bankReport||!ledger?.ready))} title={bankReport?"Monday report · "+bankReport.at:"Awaiting the Monday bank report"} onClick={()=>savedMonday?setSelectedSnapshotId(savedMonday.id):beginWeek()}>{weekly?"Week loaded":savedMonday?"View week":"New week"} · {thisMonday}</Button>
+            <Button className="icon-text-button" type="button" disabled={saving || fundingLoading} onClick={() => { initialDraft.current=false;stage(false);void loadFunding(); dirtySections.current.clear(); setSelectedSnapshotId("live"); setDraft(liveCashFlowDraft(dashboard, funding)); }}><RefreshCw size={15} /> Use live values</Button>
+            <Button className="icon-text-button" type="button" title="Download portrait PNG" disabled={exporting || !draft.asOfDate || invalidAmounts} onClick={() => void exportPng()}>{exporting ? <Loader2 className="spin" size={15} /> : <Download size={15} />} Export PNG</Button>
           </ResponsiveToolbarGroup>
-          {canShareUpdates && <SharePartnerUpdate reportKind="cash-flow" />}
-          <Button className="primary-button" type="button" disabled={saving || !draft.asOfDate || Boolean(providerIssue) || sectionDefinitions.some(section => draft[section.key].some(invalidCashFlowLine))} onClick={() => void save()}>{saving ? <Loader2 className="spin" size={15} /> : <Save size={15} />} Save all</Button>
+          {canShareUpdates && !invalidAmounts && !!selectedSnapshot && <SharePartnerUpdate reportKind="cash-flow" />}
+          <Button className="primary-button" type="button" disabled={saving || !draft.asOfDate || invalidAmounts} onClick={() => void save()}>{saving ? <Loader2 className="spin" size={15} /> : <Save size={15} />} Save all</Button>
         </div>
       </section>
+      {unavailable.size>0&&<div className="inline-error">Check currency or exchange rates · {Array.from(unavailable).join(", ")}</div>}
+      {missingFx.length>0&&<div className="inline-error" role="status">Missing Monday FX · {missingFx.join(", ")}. Weekly draft unavailable.</div>}
       {weekly&&<div className="ops-banner">Monday bank balances frozen · Check Trust, Kraken, Relay and pending balances. Review receivables and payables before saving.</div>}
-      {providerIssue && <div className="inline-error" role="status">{providerIssue}</div>}
+      {providerIssue && <div className="inline-error" role="status">{providerIssue} <a href="/?page=media-funding">Open Balance →</a></div>}
       {notice && <div className="cash-flow-save-notice" role="status">{notice}</div>}
       {saveError && <div className="inline-error" role="alert">{saveError}</div>}
       {exportError && <div className="inline-error" role="alert">{exportError}</div>}
-      {ledger?.admin&&<details className="ops op-box monday-close" open={weekly||undefined}>
-        <summary>Monday review · {advance(thisMonday,-7)} – {advance(thisMonday,-1)}
-          <span className={"op-pill "+(bankReport&&weeklyLines.every(l=>l.total!==null)?"ready":"wait")}>
-           {!bankReport?"Waiting for banks":weeklyLines.some(l=>l.total===null)?"Check balances":"Balances available"}
+      {ledger?.admin&&<details className="ops op-box monday-close" open={true}>
+        <summary>Weekly close · {advance(thisMonday,-7)} – {advance(thisMonday,-1)}
+          <span className={"op-pill "+(sourceLedger&&!missingFx.length&&weeklyLines.every(l=>l.total!==null)?"ready":"wait")}>
+           {!bankReport?"Missing 07:00 bank snapshot":!bankReport.ledger?"Missing ledger cut-off":missingFx.length?"Awaiting FX":paymentError?"Check paid requests":weeklyLines.some(l=>l.total===null)?"Check balances":"Balances available"}
           </span>
         </summary>
         <div className="op-actions">
           <a className="op-link" href={"/?page=banks&hideCards=1&allBankFrom="+advance(thisMonday,-7)+"&allBankTo="+advance(thisMonday,-1)}>Transfers</a>
           <a className="op-link" href="/?page=revenue">Revenue</a>
           <a className="op-link" href="/?page=cash-flow-invoices">Open invoices</a>
-          <a className="op-link" href="/?page=media-spend">Spend coverage</a>
+          <a className="op-link" href={"/?page=media-spend&mediaFrom="+advance(thisMonday,-7)+"&mediaTo="+advance(thisMonday,-1)}>Spend coverage</a>
         </div>
         <WeekGrid caption="Monday balance sources" name="mondayReview" rows={[
           {name:"Bank snapshot",amount:bankReport?.accounts.reduce((s,a)=>s+a.usd,0)??null,source:bankReport?.at??"Pending",href:"banks"},
           ...weeklyLines.map(l=>({name:l.team,amount:l.total,source:l.total===null?"Check opening, FX or spend":"Through Sunday",href:"media-funding&balanceTeam="+l.team})),
           {name:"Revolut Crypto",amount:bankReport?.crypto??null,source:bankReport?.crypto==null?"Awaiting quote":"Investment",href:"distribution"}
         ]} id={r=>r.name} cols={[{label:"Source",value:r=>r.name,show:r=><a href={"/?page="+r.href}>{r.name}</a>},{label:"Coverage",value:r=>r.source},{label:"USD",value:r=>r.amount,show:r=>r.amount===null?"—":money(r.amount)}]}/>
-        {weekly&&<small>Check Trust, Kraken and Relay. Receivables and payables reflect the time the draft was opened.</small>}
+        <div className="review-tools"><strong>Monday {thisMonday} · 07:00 Beirut</strong><a href="/?page=top-ups">Funding requests</a><a href="/?page=expenses&expenseFilter=reconcile">Check linked bills</a>
+      {paymentError&&<button onClick={retryPayments}>Retry payments</button>}</div>
+      {weekly&&<div className="review-wallets">{draft.cashAccounts.filter(l=>l.id.startsWith("manual-")).map(wallet=><label key={wallet.id}>{wallet.name} · USD
+        <Input disabled={saving} inputMode="decimal" aria-label={wallet.name+" Monday USD"} placeholder="Enter balance" value={wallet.formula??String(wallet.amount)}
+        onChange={event=>{const value=event.currentTarget.value;let amount=0;
+        try{amount=evaluateCashFlowAmount(value)}catch{/* Invalid fields keep the snapshot unsaved. */}
+        setSection("cashAccounts",draft.cashAccounts.map(l=>l.id!==wallet.id?l:{...l,amount,formula:value}))}}
+        onBlur={()=>{if(!invalidCashFlowLine(wallet)&&!wallet.formula?.startsWith("="))setSection("cashAccounts",draft.cashAccounts.map(l=>l.id===wallet.id?{...l,formula:undefined}:l))}}/>
+      </label>)}</div>}
+      {bankReport?.ledger?<small>Receivables and supplier bills frozen with bank report · Review Trust, Kraken and Relay.</small>:<small>Missing cut-off. Check Report history before using live balances.</small>}
       </details>}
+      {before&&previous&&Number.isFinite(totals.assets)&&Number.isFinite(before.assets)&&<details className="op-box"><summary>Change in net position · {previous.asOfDate} → {preview.asOfDate} · {money(totals.assets-before.assets)}</summary>{(["cash","receivables","openBalances","payables","investments","assets"] as const).map(k=><div className="review-tools" key={k}><b>{k==="assets"?"Net assets":k==="openBalances"?"Open balance":k}</b><span>{money(before[k])} → {money(totals[k])}</span><b>{money(totals[k]-before[k])}</b></div>)}</details>}
       <section className="cash-flow-metric-grid" aria-label="Cash flow totals">
         <CashFlowMetric label="Cash" value={totals.cash} tone="cash" />
         <CashFlowMetric label="Receivables" value={totals.receivables} tone="receivable" />
@@ -590,7 +647,7 @@ export function CashFlowPositionView({
       <fieldset disabled={saving} className="cash-flow-editor-fieldset">
       <div className="cash-flow-editor-grid">
         {sectionDefinitions.map((section) => <EditableCashFlowSection key={section.key} sectionKey={section.key} title={section.label} lines={draft[section.key]} rates={dashboard.fxRates} saving={saving || (section.key === "openBalances" && fundingLoading)} onSave={() => void save(section.key)} onLive={() => {
-          if(weekly&&["cashAccounts","investments","openBalances"].includes(section.key)){
+          if(weekly){
             if(section.key==="openBalances"){
               setSection(section.key,weeklyLines.map(l=>({...line("weekly-"+l.team,l.team,l.total??0,"USD"),...(l.total===null?{formula:""}:{})})));
             }else setSaveError("Monday balances are fixed. Use Edit for a documented correction.");
@@ -643,7 +700,7 @@ export function CashFlowOpenInvoicesView(props: Omit<Parameters<typeof LegacyOpe
 }
 
 function LegacyOpenInvoicesView({
-  viewPicker, dashboard,onReceive,
+  viewPicker, dashboard,onReceive,onTrackerChanged,
   canShareUpdates,
   onCreateManualReceivable,
   onUpdateManualReceivable,
@@ -652,6 +709,7 @@ function LegacyOpenInvoicesView({
   onUpdateInvoice
 }: {
   viewPicker: ReactNode;
+  onTrackerChanged:()=>Promise<void>;
   onReceive:(id:string,payload:import("../../../shared/types").RecordInvoicePaymentPayload)=>Promise<void>;
   dashboard: DashboardSnapshot;
   canShareUpdates: boolean;
@@ -663,6 +721,17 @@ function LegacyOpenInvoicesView({
 }) {
   const [query, setQuery] = useUrlState("cashFlowOpenQuery", "");
   const [receive,select]=useState<OpenReceivableRow>();
+  const canCollect=useOptionalBook()?.admin;
+  const [unbilled,collect]=useState<OpenReceivableRow[]>([]);
+  const [receiptInfo,setReceiptInfo]=useState<Record<string,number>>({});
+  useEffect(()=>{
+    const ctl=new AbortController();
+    if(canCollect) void fetch(apiBase+"/receivables-tracker",{signal:ctl.signal}).then(r=>r.ok?r.json():null).then(d=>{
+      if(!d?.items ||ctl.signal.aborted)return;
+      setReceiptInfo(Object.fromEntries(d.items.map((item:{key:string,amount:number})=>["tracker:"+item.key,item.amount])));
+    }).catch(()=>{});
+    return ()=>ctl.abort()
+  },[canCollect,dashboard.receivables]);
   const [bucket,filter]=useUrlState("collectionFilter","All");
   const [, setReceivablesView] = useUrlState("receivablesView", "invoices");
   const [, setTrackerCreate] = useUrlState("trackerCreate", "closed");
@@ -703,16 +772,16 @@ function LegacyOpenInvoicesView({
       id: item.id,
       name: item.name,
       source: item.id.startsWith("tracker:") ? "Tracked receivable" : item.notes?.toLowerCase().includes("commission") ? "Commission" : "Manual receivable",
-      status: "Open",
+      status: receiptInfo[item.id]>item.balance?"Partial":"Open",
       amount: item.balance,
       currency: item.currency,
       expectedDate: item.dueDate,
       notes: item.notes,
       manual: item
     }))
-  ], [dashboard.invoices, dashboard.paymentAllocations, dashboard.providers, dashboard.receivables, dashboard.invoicePredictions]);
+  ], [dashboard.invoices, dashboard.paymentAllocations, dashboard.providers, dashboard.receivables, dashboard.invoicePredictions,receiptInfo]);
   const visibleRows = rows
-    .filter(r=>bucket==="All"||bucket==="Invoiced"&&r.invoice||bucket==="Without invoice"&&r.manual||bucket==="Partial"&&r.invoice&&r.amount<r.invoice.amount||bucket==="Overdue"&&(r.expectedDate||r.dueDate||"9999")<beirutDay())
+    .filter(r=>bucket==="All"||bucket==="Invoiced"&&r.invoice||bucket==="Without invoice"&&r.manual||bucket==="Partial"&&r.status.startsWith("Partial")||bucket==="ACP + HCP"&&/\b(?:ACP|HCP|Auto Coverage Pro|Home Coverage Pro)\b/i.test([r.name,r.notes].join(" "))||bucket==="Overdue"&&(r.expectedDate||r.dueDate||"9999")<beirutDay())
     .filter(row => matchFilter === "all" || (matchFilter === "matched" ? Boolean(row.invoice?.transactionId) : !row.invoice?.transactionId))
     .filter((row) => `${row.name} ${row.source} ${row.status} ${row.currency} ${row.notes ?? ""}`.toLowerCase().includes(query.trim().toLowerCase()))
     .sort((left, right) => compareTableValues(left[sortKey], right[sortKey], sortDirection) || left.id.localeCompare(right.id));
@@ -790,8 +859,13 @@ function LegacyOpenInvoicesView({
   }
 
   return (
-    <div className="cash-flow-page-stack">
-      <QuickTabs items={["All","Invoiced","Without invoice","Partial","Overdue"]} active={bucket} set={filter}/>
+    <div className="cash-flow-page-stack open-work">
+      <div className="ops review-tools"><QuickTabs items={["All","Invoiced","Without invoice","ACP + HCP","Partial","Overdue"]} active={bucket} set={filter}/>
+{["Received","Needs review","Tariq follow-ups"].map(name=><a key={name} href={"/?page=cash-flow-invoices&receivablesView=tracker&trackerView="+encodeURIComponent(name)}>{name}</a>)}</div>
+{canCollect&&selectedRows.length>0&&<div className="ops review-tools"><strong>{selectedRows.length} selected</strong>
+{selectedRows.every(r=>r.manual)&&new Set(selectedRows.map(r=>r.currency)).size===1&&selectedRows.length<=25?<button className="op-primary" onClick={()=>collect(selectedRows)}>Record receipt</button>:<span>Group up to 25 unbilled items in one currency. Record invoices individually.</span>}
+<button onClick={()=>setSelectedIds(new Set())}>Clear selection</button></div>}
+{unbilled.length>0&&<CollectManual rows={unbilled} close={()=>collect([])} refresh={async()=>{setSelectedIds(new Set());await onTrackerChanged()}}/>}
       {receive&&<QuickReceive r={receive} close={()=>select(undefined)} save={onReceive}/>}
       <header className="cash-flow-topbar open-items-toolbar">
         <h1 className="screen-reader-only">Open invoices</h1>
@@ -840,6 +914,7 @@ function LegacyOpenInvoicesView({
               <td>{row.currency}</td>
               <td><div className="open-invoice-notes"><span>{row.notes || "—"}</span>{row.notes && row.notes.length > 60 && <InfoPopover label={`notes for ${row.source}`}>{row.notes}</InfoPopover>}</div></td>
               <td><div className="row-actions">
+                {row.manual&&canCollect&&<Button className="icon-text-button" onClick={()=>collect([row])}>Received</Button>}
                 {row.manual && <Button className="icon-text-button" type="button" onClick={() => row.id.startsWith("tracker:") ? window.location.assign("/?page=cash-flow-invoices&receivablesView=tracker") : setEditingManual(row.manual!)}><Edit3 size={14} /> Edit</Button>}
                 {row.invoice && <>
                   <Button className="icon-text-button" disabled={!!row.invoice.meritReplacementId} onClick={()=>select(row)}>Received</Button>
@@ -930,5 +1005,26 @@ function QuickReceive({r,close,save}:{r:OpenReceivableRow,close:()=>void,save:(i
  <QuickField label="Reference or note" value={note} set={add} required={false}/>
  <div className="wide op-line"><span>Remaining</span><b>{money(r.amount-amount,r.currency)}</b></div>
  <small className="wide">Updates the dashboard. Merit payment confirmation is separate.</small>
+ </QuickModal>
+}
+
+function CollectManual({rows,close,refresh}:{rows:OpenReceivableRow[],close:()=>void,refresh:()=>Promise<void>}){
+ const [requestId]=useState(()=>crypto.randomUUID());
+ const [paidAt,date]=useState(beirutDay()),[amounts,change]=useState(rows.map(r=>r.amount)),[bank,pick]=useState(""),[reference,add]=useState("");
+ const currency=rows[0].currency;
+ const lines=rows.map((r,i)=>({id:r.id,amount:amounts[i],expected:r.amount,payer:r.name,currency:r.currency}));
+ const amount=amounts.reduce((sum,n)=>sum+n,0);
+ return <QuickModal title={rows.length===1?"Received · "+rows[0].name:"Allocate deposit"} label="Record receipt" close={close}
+   disabled={!bank||lines.some(l=>!(l.amount>0)||l.amount>l.expected||l.currency!==currency)}
+   save={async()=>{
+    const r=await fetch(apiBase+"/receivables-tracker/collect",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({lines,paidAt,bank,reference,requestId})});
+    if(!r.ok)throw Error((await r.json().catch(()=>null))?.message||"Receipt unavailable. Refresh the balance.");
+    await refresh()
+   }}>
+ <QuickField label="Received via" value={bank} options={["","Revolut","Slash","Mercury","Flex","Wise","Amex","Kraken","Trust","Cash","Other"]} set={pick}/>
+ <Day label="Received on" value={paidAt} max={beirutDay()} onChange={date}/>
+ {rows.map((r,i)=><QuickField key={r.id} label={r.name+" · "+money(r.amount,currency)} type="number" value={amounts[i]} set={v=>change(old=>old.map((n,j)=>i===j?num(v):n))}/>)}
+ <QuickField label="Note or bank reference" value={reference} set={add} required={false}/>
+ <div className="wide op-line"><span>Received {money(amount,currency)}</span><b>Remaining {money(rows.reduce((s,r)=>s+r.amount,0)-amount,currency)}</b></div>
  </QuickModal>
 }

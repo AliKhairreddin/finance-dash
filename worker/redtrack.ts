@@ -15,7 +15,9 @@ export async function handleRedTrackApi(request: Request, env: { CONVEX_URL: str
       if (force && request.headers.get("Origin") !== url.origin) return json({ message: "Sync RedTrack from this website." }, 403);
       const fromDate = url.searchParams.get("fromDate") ?? "", toDate = url.searchParams.get("toDate") ?? "";
       try { validateRedTrackDates(fromDate, toDate); } catch (error) { return json({ message: (error as Error).message }, 400); }
-      const [report, links] = await Promise.all([client.action(api.redtrack.report, { ...auth, fromDate, toDate, force }), client.query(api.redtrack.links, auth)]);
+      const team=url.searchParams.get("team");
+      if(team && team!=="Cognitive" && team!=="Wagner")return json({message:"Unknown team."},400);
+      const [report, links] = await Promise.all([client.action(api.redtrack.report, { ...auth, fromDate, toDate, force, ...(team?{team:team as "Cognitive"|"Wagner"}: {}) }), client.query(api.redtrack.links, auth)]);
       return json({ ...report, links });
     }
     if (url.pathname === "/api/redtrack/links" && request.method === "PUT") {

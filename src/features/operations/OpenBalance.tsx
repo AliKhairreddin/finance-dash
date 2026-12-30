@@ -1,7 +1,18 @@
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import { useUrlState } from "@/lib/url-state";
 import { dashboardApiBase as api } from "@/lib/dashboard-preview";
-import { Day, Field, Grid, Modal, Money, Tabs, num, usd, useBook, useOptionalBook } from "./Book";
+import {
+  Day,
+  Field,
+  Grid,
+  Modal,
+  Money,
+  Tabs,
+  num,
+  usd,
+  useBook,
+  useOptionalBook,
+} from "./Book";
 import {
   beirutDay,
   entries,
@@ -14,6 +25,7 @@ import {
 import {
   fundingClose,
   fundingFee,
+  feePolicy,
   paidOn,
   teamName,
   cognitiveLines,
@@ -48,11 +60,18 @@ export function usePaidRequests(enabled = true) {
         do {
           if (seen.has(cursor)) throw Error();
           seen.add(cursor);
-          const page: { page: TopUpRequest[]; isDone: boolean; continueCursor: string } = await get(
-            "/top-ups?deleted=false&cursor=" + encodeURIComponent(cursor),
+          const page: {
+            page: TopUpRequest[];
+            isDone: boolean;
+            continueCursor: string;
+          } = await get(
+            "/top-ups?deleted=false" +
+              (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""),
             signal,
           );
-          result.push(...page.page.filter((r) => r.status === "paid" && !r.deletedAt));
+          result.push(
+            ...page.page.filter((r) => r.status === "paid" && !r.deletedAt),
+          );
           if (!page.isDone && !page.continueCursor) throw Error();
           cursor = page.isDone ? "" : page.continueCursor;
         } while (cursor);
@@ -68,36 +87,72 @@ export function usePaidRequests(enabled = true) {
     }
     void load();
     const timer = setInterval(load, 30000);
+    document.addEventListener("visibilitychange", load);
     window.addEventListener("finance:top-ups-changed", load);
     return () => {
       controller.abort();
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", load);
       window.removeEventListener("finance:top-ups-changed", load);
     };
   }, [enabled]);
-  return { requests: error ? null : list, error };
+  return {
+    requests: error ? null : list,
+    error,
+    lastCount: list?.length,
+    retry: () => window.dispatchEvent(new Event("finance:top-ups-changed")),
+  };
 }
 type Allocation = EventOf<"allocation">;
-function Allocate({ r, close, tx }: { r: TopUpRequest; close: () => void; tx?: Transaction }) {
+function Allocate({
+  r,
+  close,
+  tx,
+}: {
+  r: TopUpRequest;
+  close: () => void;
+  tx?: Transaction;
+}) {
   const { rows, post } = useBook();
-  const prior = rows.find((x) => x.item.kind === "allocation" && x.item.requestId === r._id);
+  const prior = rows.find(
+    (x) => x.item.kind === "allocation" && x.item.requestId === r._id,
+  );
   const old = prior?.item.kind === "allocation" ? prior.item : null;
+  const sourceFee = feePolicy(
+    rows,
+    teamName(r.team),
+    r.companyName,
+    paidOn(r) ?? beirutDay(),
+  );
   const [method, pay] = useState(old?.method || r.paymentMethod),
     [rate, quote] = useState(old?.rate ?? (r.currency === "USD" ? 1 : NaN)),
     [fee, charge] = useState(
       old?.fee ??
-        (teamName(r.team) === "Cognitive" && r.currency === "USD"
-          ? (fundingFee(r.commission, r.amount) ?? NaN)
-          : 0),
+        (sourceFee && sourceFee.basis !== "Source"
+          ? sourceFee.basis === "Funding"
+            ? r.currency === "USD"
+              ? dollars((r.amount * sourceFee.percent) / 100)
+              : NaN
+            : 0
+          : teamName(r.team) === "Cognitive" && r.currency === "USD"
+            ? (fundingFee(r.commission, r.amount) ?? NaN)
+            : 0),
     ),
     [note, annotate] = useState(old?.note ?? "");
-  const [exclude, skip] = useState(old?.exclude ?? false);
+  const [purpose, selectPurpose] = useState(
+    old?.purpose ?? (old?.exclude ? "Other payment" : "Ad funding"),
+  );
+  const exclude = purpose !== "Ad funding";
   const [team, select] = useState(old?.parts[0]?.team || teamName(r.team)),
     [second, also] = useState(old?.parts[1]?.team || ""),
     [first, split] = useState(old?.parts[0]?.amount ?? NaN);
   const [unit, setUnit] = useState("USD");
   const total = dollars(rate * r.amount),
-    amount = second ? (unit === "%" ? dollars((first * total) / 100) : first) : total;
+    amount = second
+      ? unit === "%"
+        ? dollars((first * total) / 100)
+        : first
+      : total;
   const parts = second
     ? [
         { team, amount },
@@ -105,7 +160,12 @@ function Allocate({ r, close, tx }: { r: TopUpRequest; close: () => void; tx?: T
       ]
     : [{ team, amount }];
   const teams = [
-    ...new Set(["Cognitive", "Wagner", teamName(r.team), ...entries(rows, "agency").map((x) => x.team)]),
+    ...new Set([
+      "Cognitive",
+      "Wagner",
+      teamName(r.team),
+      ...entries(rows, "agency").map((x) => x.team),
+    ]),
   ];
   const bankId = tx?.id || old?.bankId || r.matchedBankId || "";
   return (
@@ -125,6 +185,7 @@ function Allocate({ r, close, tx }: { r: TopUpRequest; close: () => void; tx?: T
             note,
             date: paidOn(r)!,
             exclude,
+            purpose,
           },
           undefined,
           prior?.version ?? 0,
@@ -136,13 +197,24 @@ function Allocate({ r, close, tx }: { r: TopUpRequest; close: () => void; tx?: T
       </div>
       <Field
         label="Purpose"
-        options={["Ad funding", "Other payment"]}
-        value={exclude ? "Other payment" : "Ad funding"}
-        set={(v) => skip(v === "Other payment")}
+        options={[
+          "Ad funding",
+          "Commission only",
+          "Asset purchase",
+          "Other payment",
+        ]}
+        value={purpose}
+        set={(v) => selectPurpose(v as typeof purpose)}
       />
       <Field label="Paid with" value={method} required={false} set={pay} />
       {r.currency !== "USD" && (
-        <Field type="number" step="any" label={"USD per " + r.currency} value={rate} set={(v) => quote(num(v))} />
+        <Field
+          type="number"
+          step="any"
+          label={"USD per " + r.currency}
+          value={rate}
+          set={(v) => quote(num(v))}
+        />
       )}
       <Field label="Team" options={teams} value={team} set={select} />
       <Field
@@ -154,18 +226,49 @@ function Allocate({ r, close, tx }: { r: TopUpRequest; close: () => void; tx?: T
       />
       {second && (
         <>
-          <Field label={team + " share"} type="number" value={first} set={(v) => split(num(v))} />
-          <Field label="Unit" options={["USD", "%"]} value={unit} set={setUnit} />
-          <p className="wide">{parts.map((p) => p.team + " " + usd(p.amount)).join(" · ")}</p>
+          <Field
+            label={team + " share"}
+            type="number"
+            value={first}
+            set={(v) => split(num(v))}
+          />
+          <Field
+            label="Unit"
+            options={["USD", "%"]}
+            value={unit}
+            set={setUnit}
+          />
+          <p className="wide">
+            {parts.map((p) => p.team + " " + usd(p.amount)).join(" · ")}
+          </p>
         </>
       )}
-      <Field label="Funding fee · USD" type="number" value={fee} set={(v) => charge(num(v))} />
+      {sourceFee && (
+        <small className="wide">
+          Rule · {sourceFee.basis} {sourceFee.percent}% since {sourceFee.date}.
+          The fee below overrides it for this transfer. Review before splitting.
+        </small>
+      )}
+      <Field
+        label="Funding fee · USD"
+        type="number"
+        value={fee}
+        set={(v) => charge(num(v))}
+      />
       <Field label="Note" value={note} set={annotate} required={false} />
-      {r.commission && <small className="wide">Request commission · {r.commission}</small>}
+      {r.commission && (
+        <small className="wide">Request commission · {r.commission}</small>
+      )}
     </Modal>
   );
 }
-export function FundingButton({ request, tx }: { request?: TopUpRequest; tx?: Transaction }) {
+export function FundingButton({
+  request,
+  tx,
+}: {
+  request?: TopUpRequest;
+  tx?: Transaction;
+}) {
   const book = useOptionalBook(),
     [open, toggle] = useState(false);
   const { requests, error } = usePaidRequests(open && !!tx);
@@ -180,12 +283,18 @@ export function FundingButton({ request, tx }: { request?: TopUpRequest; tx?: Tr
         r.amount === Math.abs(tx.amount) &&
         r.currency === tx.currency &&
         paidOn(r) &&
-        !used.some((a) => a.requestId === r._id && a.bankId && a.bankId !== tx.id),
+        !used.some(
+          (a) => a.requestId === r._id && a.bankId && a.bankId !== tx.id,
+        ),
     ) ?? [];
   const linked = tx && used.find((a) => a.bankId === tx.id);
   const r =
     request ??
-    options.find((r) => r._id === (id || linked?.requestId) || (!id && !!tx && r.matchedBankId === tx.id));
+    options.find(
+      (r) =>
+        r._id === (id || linked?.requestId) ||
+        (!id && !!tx && r.matchedBankId === tx.id),
+    );
   const close = () => {
     toggle(false);
     select("");
@@ -193,7 +302,11 @@ export function FundingButton({ request, tx }: { request?: TopUpRequest; tx?: Tr
   return (
     <>
       <button className="op-mini" type="button" onClick={() => toggle(true)}>
-        {linked ? linked.parts.map((p) => p.team).join(" / ") : tx ? "Link paid top-up" : "Funding details"}
+        {linked
+          ? linked.parts.map((p) => p.team).join(" / ")
+          : tx
+            ? "Link paid top-up"
+            : "Funding details"}
       </button>
       {open &&
         (r ? (
@@ -201,7 +314,12 @@ export function FundingButton({ request, tx }: { request?: TopUpRequest; tx?: Tr
         ) : (
           <Modal close={close} title="Link a paid request">
             {options.map((o) => (
-              <button className="wide" type="button" key={o._id} onClick={() => select(o._id)}>
+              <button
+                className="wide"
+                type="button"
+                key={o._id}
+                onClick={() => select(o._id)}
+              >
                 #{o.number} · {o.companyName} · {o.team} · {paidOn(o)}
               </button>
             ))}
@@ -247,19 +365,39 @@ function Edit({
       title={team + " · balance entry"}
       close={close}
       save={() => {
-        if (item.action === "Opening" && monday(advance(item.date, 1)) !== advance(item.date, 1))
+        if (
+          item.action === "Opening" &&
+          monday(advance(item.date, 1)) !== advance(item.date, 1)
+        )
           throw Error("Use the Sunday closing balance.");
-        if (item.action !== "Opening" && agency?.date && item.date <= agency.date)
+        if (
+          item.action !== "Opening" &&
+          agency?.date &&
+          item.date <= agency.date
+        )
           throw Error("Choose a date after opening.");
         return post({ ...item, agency: item.agency.trim() }, id.current, 0);
       }}
     >
-      <Field label="Agency" value={item.agency} disabled={!!agency} set={(agency) => set({ ...item, agency })} />
+      <Field
+        label="Agency"
+        value={item.agency}
+        disabled={!!agency}
+        set={(agency) => set({ ...item, agency })}
+      />
       <Field
         label="Type"
-        options={[...(agency?.opening != null ? [] : ["Opening"]), "Adjustment", "Spend", "Refund", "Bonus"]}
+        options={[
+          ...(agency?.opening != null ? [] : ["Opening"]),
+          "Adjustment",
+          "Spend",
+          "Refund",
+          "Bonus",
+        ]}
         value={item.action}
-        set={(v) => set({ ...item, action: v as typeof item.action, commission: 0 })}
+        set={(v) =>
+          set({ ...item, action: v as typeof item.action, commission: 0 })
+        }
       />
       <Day
         value={item.date}
@@ -287,8 +425,134 @@ function Edit({
           set={(v) => set({ ...item, commission: num(v) })}
         />
       )}
-      <Field label="Note" required={false} value={item.note} set={(note) => set({ ...item, note })} />
+      <Field
+        label="Note"
+        required={false}
+        value={item.note}
+        set={(note) => set({ ...item, note })}
+      />
     </Modal>
+  );
+}
+function CommissionPolicy({ team, names }: { team: string; names: string[] }) {
+  const { rows, post, admin, ready } = useBook();
+  const [selected, select] = useState<EventOf<"agencyFee">>();
+  const list = entries(rows, "agencyFee").filter((r) => r.team === team);
+  const current = monday(beirutDay());
+  if (!admin) return null;
+  return (
+    <details className="op-box">
+      <summary>
+        Commission rules · {team} · {list.length}
+      </summary>
+      <p>
+        Source uses the original fees. Spend and Funding each replace the
+        default calculation with one rate. Explicit payment allocations and
+        dated corrections take precedence.
+      </p>
+      <button
+        disabled={!ready || !names.length}
+        onClick={() =>
+          select({
+            kind: "agencyFee",
+            date: current,
+            team,
+            agency: names[0],
+            basis: "Source",
+            percent: 0,
+            note: "",
+          })
+        }
+      >
+        Add dated rule
+      </button>
+      <Grid
+        name="commissionRules"
+        caption="Agency terms"
+        rows={list}
+        id={(r) => r.agency + r.date}
+        cols={[
+          { label: "Agency", value: (r) => r.agency },
+          { label: "From", value: (r) => r.date },
+          { label: "Basis", value: (r) => r.basis },
+          { label: "Rate %", value: (r) => r.percent },
+          { label: "Note", value: (r) => r.note },
+        ]}
+        actions={(r) =>
+          r.date >= current ? (
+            <button onClick={() => select(r)}>Edit</button>
+          ) : (
+            <span>Locked</span>
+          )
+        }
+      />
+      {selected && selected.team === team && (
+        <Modal
+          title={"Commission · " + team}
+          close={() => select(undefined)}
+          save={() => {
+            if (selected.date < current)
+              throw Error("Choose this Monday or later.");
+            const prior = feePolicy(rows, team, selected.agency, selected.date);
+            if (
+              prior?.date === selected.date &&
+              !confirm("Replace this week's commission rule?")
+            )
+              throw Error("No changes saved.");
+            return post(selected);
+          }}
+        >
+          <Field
+            label="Agency"
+            options={names}
+            value={selected.agency}
+            set={(agency) => select({ ...selected, agency })}
+          />
+          <Day
+            label="Effective Monday"
+            value={selected.date}
+            onChange={(date) => select({ ...selected, date })}
+          />
+          <Field
+            label="Charge on"
+            value={selected.basis}
+            options={["Source", "Spend", "Funding", "Included"]}
+            set={(basis) =>
+              select({
+                ...selected,
+                basis: basis as typeof selected.basis,
+                percent: 0,
+              })
+            }
+          />
+          {["Spend", "Funding"].includes(selected.basis) && (
+            <Field
+              type="number"
+              label="Percent"
+              value={selected.percent}
+              set={(v) => select({ ...selected, percent: num(v) })}
+            />
+          )}
+          <Field
+            label="Note"
+            value={selected.note}
+            set={(note) => select({ ...selected, note })}
+            required={false}
+          />
+          <small className="wide">
+            {selected.basis === "Source"
+              ? "Restore source fees"
+              : selected.basis === "Included"
+                ? "No extra automatic charges"
+                : "Fee per $1,000 " +
+                  selected.basis.toLowerCase() +
+                  " · " +
+                  usd(10 * selected.percent)}{" "}
+            · Explicit payment fees stay unchanged
+          </small>
+        </Modal>
+      )}
+    </details>
   );
 }
 export function OpenBalance({ children }: { children: ReactNode }) {
@@ -298,11 +562,48 @@ export function OpenBalance({ children }: { children: ReactNode }) {
   const [dialog, edit] = useState(""),
     [name, open] = useState(""),
     [query, search] = useState("");
+  const [paste, put] = useState(""),
+    [periodCheck, checkPeriod] = useState("");
+  const [sheet, assign] = useState<{
+    team: string;
+    end: string;
+    amounts: Map<string, number>;
+  }>();
+  function verify() {
+    try {
+      if (periodCheck !== end)
+        throw Error("Select the source Sunday matching this close.");
+      const amounts = new Map<string, number>();
+      for (const row of paste.trim().split(/\r?\n/)) {
+        const parts = row.split("\t");
+        const agency = parts[0]?.trim().toLowerCase();
+        const raw = parts[1]?.replace(/[$, ]/g, "") ?? "";
+        if (
+          parts.length !== 2 ||
+          !agency ||
+          !/^[-+]?\d+(?:\.\d{1,2})?$/.test(raw) ||
+          amounts.has(agency)
+        )
+          throw Error("Paste one unique agency and USD amount per row.");
+        amounts.set(agency, Number(raw));
+      }
+      assign({ team, end, amounts });
+      warn("");
+    } catch (e) {
+      warn((e as Error).message);
+    }
+  }
   const [source, report] = useState<MediaFundingApiResponse>(),
     [warning, warn] = useState(""),
     [busy, set] = useState(false);
-  const [estimate, project] = useState<{ team: string; to: string; lines: EventOf<"week">["lines"] }>();
-  const { requests, error } = usePaidRequests(admin && view !== "Sources");
+  const [estimate, project] = useState<{
+    team: string;
+    to: string;
+    lines: EventOf<"week">["lines"];
+  }>();
+  const { requests, error, lastCount, retry } = usePaidRequests(
+    admin && view !== "Sources",
+  );
   const today = beirutDay(),
     sunday = advance(monday(today), -1);
   const [end, period] = useUrlState("throughSunday", sunday, {
@@ -312,13 +613,27 @@ export function OpenBalance({ children }: { children: ReactNode }) {
       monday(advance(s, 1)) === advance(s, 1) &&
       s <= sunday,
   });
+  const manual =
+    sheet?.team === team && sheet.end === end ? sheet.amounts : null;
   const through = view === "Weekly" ? end : today;
   const preview =
-    estimate?.team === team && estimate.to >= monday(today) && view === "To today" ? estimate : undefined;
-  const { lines, total } = fundingClose(rows, requests ?? [], team, through, preview);
+    estimate?.team === team &&
+    estimate.to >= monday(today) &&
+    view === "To today"
+      ? estimate
+      : undefined;
+  const { lines, total } = fundingClose(
+    rows,
+    requests ?? [],
+    team,
+    through,
+    preview,
+  );
   const current = lines.find((l) => l.agency === name);
   const week = entries(rows, "week").find(
-    (w) => w.team === team && advance(w.date, 6) === (view === "Weekly" ? end : sunday),
+    (w) =>
+      w.team === team &&
+      advance(w.date, 6) === (view === "Weekly" ? end : sunday),
   );
   async function check() {
     set(true);
@@ -331,25 +646,34 @@ export function OpenBalance({ children }: { children: ReactNode }) {
       const fromDate = monday(today);
       const q = "?" + new URLSearchParams({ fromDate, toDate: today });
       if (team === "Wagner") {
-        const source = await get<import("../../../shared/wagnerSpend").WagnerSpendResponse>(
-          "/media-spend/wagner" + q + "&groupBy=agency",
-        );
+        const source = await get<
+          import("../../../shared/wagnerSpend").WagnerSpendResponse
+        >("/media-spend/wagner" + q + "&groupBy=agency");
         if (!source.dataThrough || source.dataThrough < fromDate) throw Error();
         const to = source.dataThrough > today ? today : source.dataThrough;
         const lines = wagnerLines({ ...source, toDate: to });
         if (!lines) throw Error();
         project({ team, to, lines });
       } else {
-        const raw = await get<import("../../../shared/mediaSpend").MediaSpendApiResponse>("/media-spend" + q);
-        const to = raw.missingDates.length ? advance([...raw.missingDates].sort()[0], -1) : today;
+        const raw = await get<
+          import("../../../shared/mediaSpend").MediaSpendApiResponse
+        >("/media-spend" + q);
+        const to = raw.missingDates.length
+          ? advance([...raw.missingDates].sort()[0], -1)
+          : today;
         if (to < fromDate) throw Error();
         const data =
           to === today
             ? raw
-            : await get<import("../../../shared/mediaSpend").MediaSpendApiResponse>(
+            : await get<
+                import("../../../shared/mediaSpend").MediaSpendApiResponse
+              >(
                 "/media-spend?" + new URLSearchParams({ fromDate, toDate: to }),
               );
-        const lines = cognitiveLines(data, await get("/media-spend/assignments"));
+        const lines = cognitiveLines(
+          data,
+          await get("/media-spend/assignments"),
+        );
         if (!lines) throw Error();
         project({ team, to, lines });
       }
@@ -362,8 +686,21 @@ export function OpenBalance({ children }: { children: ReactNode }) {
     }
   }
   function compare(l: Agency) {
-    const provider = source?.providers?.find((p) => p.name.toLowerCase() === l.agency.toLowerCase());
-    const data = provider && source?.cognitive?.rows.filter((r) => r.providerId === provider.id);
+    if (manual) {
+      const n = manual.get(l.agency.trim().toLowerCase());
+      if (n === undefined) return "Not on sheet";
+      if (l.balance === null) return "Pending";
+      const difference = dollars(l.balance - n);
+      return needsVarianceReview(difference)
+        ? usd(difference)
+        : "Within tolerance";
+    }
+    const provider = source?.providers?.find(
+      (p) => p.name.toLowerCase() === l.agency.toLowerCase(),
+    );
+    const data =
+      provider &&
+      source?.cognitive?.rows.filter((r) => r.providerId === provider.id);
     if (
       !data?.length ||
       l.balance === null ||
@@ -394,6 +731,9 @@ export function OpenBalance({ children }: { children: ReactNode }) {
           active={team}
           set={(t) => {
             choose(t);
+            assign(undefined);
+            put("");
+            checkPeriod("");
             open("");
             warn("");
           }}
@@ -416,12 +756,21 @@ export function OpenBalance({ children }: { children: ReactNode }) {
             label="Week ending"
             onChange={(s) => {
               const d = advance(monday(s), 6);
+              assign(undefined);
+              put("");
+              checkPeriod("");
               period(d > sunday ? sunday : d);
             }}
           />
         )}
         {view === "Weekly" && team === "Cognitive" && (
-          <button disabled={busy} onClick={check}>
+          <button
+            disabled={busy}
+            onClick={() => {
+              assign(undefined);
+              void check();
+            }}
+          >
             Compare saved sheet
           </button>
         )}
@@ -440,13 +789,77 @@ export function OpenBalance({ children }: { children: ReactNode }) {
           Add entry
         </button>
       </div>
+      {view === "Weekly" && (
+        <CommissionPolicy team={team} names={lines.map((r) => r.agency)} />
+      )}
+      {view === "Weekly" && (
+        <details className="op-box">
+          <summary>
+            Compare {team} sheet · {end}
+          </summary>
+          <Day
+            label="Sheet through Sunday"
+            value={periodCheck}
+            onChange={checkPeriod}
+            max={sunday}
+          />
+          <textarea
+            style={{
+              width: "100%",
+              padding: 12,
+              border: "1px solid var(--line)",
+            }}
+            rows={4}
+            aria-label="Agency and USD balance"
+            placeholder="Paste two columns from the updated sheet · agency and closing USD balance"
+            value={paste}
+            onChange={(e) => put(e.target.value)}
+          />
+          <div className="op-actions">
+            <button onClick={verify}>Compare only</button>
+            <button
+              onClick={() => {
+                assign(undefined);
+                put("");
+                warn("");
+              }}
+            >
+              Clear
+            </button>
+          </div>
+          {manual && (
+            <p>
+              {manual.size} checked · sheet-only agencies{" "}
+              {Array.from(manual.keys())
+                .filter(
+                  (k) =>
+                    !lines.some((l) => l.agency.trim().toLowerCase() === k),
+                )
+                .join(", ") || "none"}
+            </p>
+          )}
+        </details>
+      )}
       {warning && (
         <p role="alert" className="ops-banner">
           {warning}
         </p>
       )}
       {!requests || !ready ? (
-        <p>{error ? "Paid requests unavailable. Balance pending." : "Loading balances…"}</p>
+        <div className="ops-banner" role="status">
+          {error ? (
+            <>
+              Paid requests unavailable
+              {lastCount !== undefined
+                ? " · " + lastCount + " previously loaded"
+                : ""}
+              . Totals paused. <button onClick={retry}>Retry</button>{" "}
+              <a href="/?page=top-ups">Check requests</a>
+            </>
+          ) : (
+            "Loading balances…"
+          )}
+        </div>
       ) : view === "Payments" ? (
         <Grid
           name="paidFunding"
@@ -455,7 +868,8 @@ export function OpenBalance({ children }: { children: ReactNode }) {
             (r) =>
               teamName(r.team) === team ||
               entries(rows, "allocation").some(
-                (a) => a.requestId === r._id && a.parts.some((p) => p.team === team),
+                (a) =>
+                  a.requestId === r._id && a.parts.some((p) => p.team === team),
               ),
           )}
           id={(r) => r._id}
@@ -463,11 +877,40 @@ export function OpenBalance({ children }: { children: ReactNode }) {
             { label: "Request", value: (r) => r.number },
             { label: "Agency", value: (r) => r.companyName },
             { label: "Date", value: paidOn },
-            { label: "Amount", value: (r) => r.amount, show: (r) => r.amount + " " + r.currency },
+            {
+              label: "Balance treatment",
+              value: (r) => {
+                const a = entries(rows, "allocation").find(
+                  (x) => x.requestId === r._id,
+                );
+                if (a?.exclude) return a.purpose || "Excluded";
+                if (!paidOn(r)) return "Payment date missing";
+                if (a && !a.parts.some((p) => p.team === team))
+                  return "Other team";
+                if (!a && r.currency !== "USD") return "Check allocation";
+                const l = lines.find(
+                  (x) =>
+                    x.agency.trim().toLowerCase() ===
+                    r.companyName.trim().toLowerCase(),
+                );
+                if (l?.date && paidOn(r)! <= l.date) return "Before opening";
+                return l?.movements.some((m) =>
+                  m.source.startsWith("#" + r.number + " · "),
+                )
+                  ? "In funding"
+                  : "Check funding";
+              },
+            },
+            {
+              label: "Amount",
+              value: (r) => r.amount,
+              show: (r) => r.amount + " " + r.currency,
+            },
             {
               label: "Method",
               value: (r) =>
-                entries(rows, "allocation").find((a) => a.requestId === r._id)?.method || r.paymentMethod,
+                entries(rows, "allocation").find((a) => a.requestId === r._id)
+                  ?.method || r.paymentMethod,
             },
           ]}
           actions={(r) => <FundingButton request={r} />}
@@ -476,17 +919,38 @@ export function OpenBalance({ children }: { children: ReactNode }) {
         <>
           <div className="op-stats">
             <div className="op-highlight">
-              {team} · {view === "To today" ? (preview ? "Estimate" : "Awaiting spend") : "Balance"}
-              <strong>{usd(view === "To today" && !preview ? null : total)}</strong>
+              {team} ·{" "}
+              {view === "To today"
+                ? preview
+                  ? "Estimate"
+                  : "Awaiting spend"
+                : "Balance"}
+              <strong>
+                {usd(view === "To today" && !preview ? null : total)}
+              </strong>
               <small>Through {through}</small>
             </div>
             <div>
-              Paid since opening<strong>{usd(lines.reduce((s, l) => s + l.payments, 0))}</strong>
-              <small>{view === "Weekly" ? "Through Sunday" : "Includes current payments"}</small>
+              Paid since opening
+              <strong>{usd(lines.reduce((s, l) => s + l.payments, 0))}</strong>
+              <small>
+                {view === "Weekly"
+                  ? "Through Sunday"
+                  : "Includes current payments"}
+              </small>
             </div>
             <div>
-              Spend through<strong>{preview?.to ?? (week ? advance(week.date, 6) : "Pending")}</strong>
-              <small>{preview ? "Estimate only" : week ? "7 / 7 days" : "Waiting for complete coverage"}</small>
+              Spend through
+              <strong>
+                {preview?.to ?? (week ? advance(week.date, 6) : "Pending")}
+              </strong>
+              <small>
+                {preview
+                  ? "Estimate only"
+                  : week
+                    ? "7 / 7 days"
+                    : "Waiting for complete coverage"}
+              </small>
             </div>
           </div>
           <input
@@ -500,7 +964,9 @@ export function OpenBalance({ children }: { children: ReactNode }) {
           <Grid
             name="fundingClose"
             caption="Agency position"
-            rows={lines.filter((r) => r.agency.toLowerCase().includes(query.toLowerCase()))}
+            rows={lines.filter((r) =>
+              r.agency.toLowerCase().includes(query.toLowerCase()),
+            )}
             id={(r) => r.agency}
             cols={[
               {
@@ -533,7 +999,10 @@ export function OpenBalance({ children }: { children: ReactNode }) {
                     <b>{usd(r.balance)}</b>
                   ),
               },
-              ...(source && team === "Cognitive" && view === "Weekly" ? [{ label: "Sheet", value: compare }] : []),
+              ...((manual || (source && team === "Cognitive")) &&
+              view === "Weekly"
+                ? [{ label: "Sheet", value: compare }]
+                : []),
             ]}
             actions={(r) => (
               <button
@@ -550,7 +1019,9 @@ export function OpenBalance({ children }: { children: ReactNode }) {
           {source && team === "Cognitive" && view === "Weekly" && (
             <small>
               Sheet updated {source.cognitive?.modifiedAt ?? "unknown"} ·{" "}
-              {source.cognitiveSync?.failed ? "Sync failed" : "Only matching periods compared"}
+              {source.cognitiveSync?.failed
+                ? "Sync failed"
+                : "Only matching periods compared"}
             </small>
           )}
         </>
@@ -589,7 +1060,12 @@ export function OpenBalance({ children }: { children: ReactNode }) {
         </Modal>
       )}
       {["entry", "new"].includes(dialog) && (
-        <Edit team={team} cutoff={end} agency={current} close={() => edit("")} />
+        <Edit
+          team={team}
+          cutoff={end}
+          agency={current}
+          close={() => edit("")}
+        />
       )}
     </section>
   );

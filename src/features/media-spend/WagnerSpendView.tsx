@@ -19,7 +19,11 @@ const sortKeys: SortKey[] = ["label", "accountId", "campaignId", "spend", "commi
 const pageSize = 100;
 const money = (value: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value);
 
+import {monday,advance,beirutDay} from "../../../shared/financeClose";
+import {teamSourceStatus,coveredWagnerWeek} from "../../../shared/weeklyReview";
+
 function preset(value: string): CalendarDateRange {
+  if(value==="lastWeek"){const m=monday(beirutDay());return {fromDate:advance(m,-7),toDate:advance(m,-1)}}
   const yesterday = shiftFinanceOperatingDate(financeOperatingDate(), -1);
   return {
     fromDate: value === "last7" ? shiftFinanceOperatingDate(yesterday, -6)
@@ -61,6 +65,23 @@ export function WagnerSpendView({ apiBase, teamPicker }: { apiBase: string; team
   const [isLoading, setIsLoading] = useState(true);
   const [page, setPage] = useState(0);
   const data = result?.query === query ? result.data : null;
+  const fullWeek=advance(dateRange.fromDate,6)===dateRange.toDate;
+  const dayQuery=new URLSearchParams(query);
+  dayQuery.set("groupBy","date");
+  const periodQuery=dayQuery.toString();
+  const [coverage,showDays]=useState<{key:string;days?:WagnerStoredSpendResponse}>();
+  useEffect(()=>{
+    if(!fullWeek||groupBy==="date")return;
+    const c=new AbortController();
+    showDays(undefined);
+    void fetch(`${apiBase}/media-spend/wagner?${periodQuery}`,{signal:c.signal})
+      .then(readResponse<WagnerStoredSpendResponse>)
+      .then(days=>{if(!c.signal.aborted)showDays({key:periodQuery,days})})
+      .catch(()=>{if(!c.signal.aborted)showDays({key:periodQuery})});
+    return ()=>c.abort();
+  },[apiBase,periodQuery,fullWeek,refresh,groupBy==="date"]);
+  const daily=groupBy==="date"?data:coverage?.key===periodQuery?coverage.days:null;
+  const verified=!!(fullWeek&&data&&daily&&coveredWagnerWeek(data,daily));
 
   useEffect(() => {
     const controller = new AbortController();
@@ -143,7 +164,7 @@ export function WagnerSpendView({ apiBase, teamPicker }: { apiBase: string; team
         <CalendarPeriodPicker ariaLabel="Choose media spend period" dateRange={dateRange}
           onApply={range => { try { validateWagnerDateRange(range.fromDate, range.toDate); setError(null); setDateRange(range); } catch (error) { setError((error as Error).message); } }}
           onSelectPreset={value => setDateRange(preset(value))} presetAriaLabel="Media spend period preset"
-          presetOptions={[{ value: "yesterday", label: "Yesterday" }, { value: "last7", label: "Last 7 days" }, { value: "last30", label: "Last 30 days" }, { value: "monthToDate", label: "Month to date" }]}
+          presetOptions={[{ value: "yesterday", label: "Yesterday" }, { value:"lastWeek",label:"Last week · Mon–Sun" }, { value: "last7", label: "Last 7 days" }, { value: "last30", label: "Last 30 days" }, { value: "monthToDate", label: "Month to date" }]}
           triggerLabel={calendarDateRangeLabel(dateRange)} />
         <Button className="secondary-button" title="Refresh" aria-label="Refresh" disabled={isLoading} onClick={() => setRefresh(value => value + 1)} type="button">
           <RefreshCw className={isLoading ? "spin" : undefined} size={15} /><span className="compact-action-label">Refresh</span>
@@ -161,6 +182,10 @@ export function WagnerSpendView({ apiBase, teamPicker }: { apiBase: string; team
         <div className="media-spend-source-state wagner-source-state">
           <span className={`status-pill ${error ? "danger" : pending || beyondCoverage ? "warning" : "good"}`}><Database size={12} />{isLoading ? "Loading" : error ? "Unavailable" : pending ? "Pending days included" : beyondCoverage ? "Partial coverage" : "Saved"}</span>
           {data && <span>{data.dataThrough ? `Data through ${data.dataThrough}` : "No reported spend"}</span>}
+          {fullWeek&&data&&<div className="coverage-days" aria-label="Wagner daily spend coverage">
+            {teamSourceStatus(dateRange.fromDate,daily?.rows.filter(r=>daily.dataThrough&&r.key<=daily.dataThrough).map(r=>r.key)??[]).map(day=><span key={day.date} className={day.present?"":"waiting"} title={day.date}>{day.date.slice(5)} {day.present?"✓":"Pending"}</span>)}
+            <small>{verified?"Daily totals verified":daily?"Check daily coverage and totals":coverage?"Daily details unavailable · retry refresh":"Checking days…"}</small>
+          </div>}
           {data && <InfoPopover label="Wagner data freshness"><span>Saved {new Date(data.savedAt).toLocaleString()}. {data.refreshAfter ? `Eligible for refresh after ${new Date(data.refreshAfter).toLocaleString()}.` : "Historical report; no automatic source requests."}</span><span>Generated {new Date(data.generatedAt).toLocaleString()}. The latest reported date does not guarantee that every account has finished reporting.</span></InfoPopover>}
         </div>
         <div className="media-spend-toolbar-controls">

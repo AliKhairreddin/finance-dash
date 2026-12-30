@@ -272,8 +272,10 @@ async function apiErrorMessage(response: Response, fallback: string): Promise<st
   return body?.message || fallback;
 }
 
+import {monday as weekStart,beirutDay,advance} from "../../../shared/financeClose";
 function mediaSpendPreset(value: string): CalendarDateRange {
   const yesterday = shiftFinanceOperatingDate(financeOperatingDate(), -1);
+  if(value==="lastWeek"){const m=weekStart(beirutDay());return {fromDate:advance(m,-7),toDate:advance(m,-1)}}
   if (value === "yesterday") return { fromDate: yesterday, toDate: yesterday };
   if (value === "last7") {
     return { fromDate: shiftFinanceOperatingDate(yesterday, -6), toDate: yesterday };
@@ -863,7 +865,7 @@ function CognitiveSpendView({
             presetAriaLabel="Media spend period preset"
             presetOptions={[
               { value: "yesterday", label: "Yesterday" },
-              { value: "last7", label: "Last 7 days" },
+              { value:"lastWeek",label:"Last week · Mon–Sun" },{ value: "last7", label: "Last 7 days" },
               { value: "last30", label: "Last 30 days" },
               { value: "monthToDate", label: "Month to date" }
             ]}
@@ -901,7 +903,8 @@ function CognitiveSpendView({
       <section className="panel media-spend-panel">
         <div className="media-spend-toolbar">
           <div className="media-spend-status-and-views">
-            <MediaSpendDataStatus data={data} isLoading={isLoading} isSyncing={isSyncing} onReimport={() => void syncSelectedPeriod()} />
+            {data&&Date.parse(dateRange.toDate)-Date.parse(dateRange.fromDate)===518400000&&<div className="coverage-days" aria-label="Daily spend coverage">{Array.from({length:7},(_,i)=>advance(dateRange.fromDate,i)).map(day=><span key={day} title={day} className={data.missingDates.includes(day)?"waiting":""}>{day.slice(5)} {data.missingDates.includes(day)?"Pending":"✓"}</span>)}</div>}
+        <MediaSpendDataStatus data={data} isLoading={isLoading} isSyncing={isSyncing} onReimport={() => void syncSelectedPeriod()} />
             <div className="segmented-control bank-activity-view-toggle media-spend-view-toggle" aria-label="Media spend view">
               <button
                 aria-label="Ad accounts"

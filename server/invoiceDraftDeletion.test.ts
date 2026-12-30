@@ -38,9 +38,14 @@ test("invalid batches, recorded payments, external invoices and in-flight writes
 });
 
 for (const status of ["draft", "open"]) {
-  test(`open items deletes a mixed batch with a linked ${status} and keeps its financial records`, async () => {
+  test(`open items respects ${status} issuance and preserves financial records`, async () => {
     const ctx = setup();
     ctx.tables.dashboardState[0].invoices[0].status = status;
+    if(status==="open"){
+      const before=structuredClone(ctx.tables);
+      await assert.rejects(call(removeOpenItems,ctx,{...auth,ids:["manual","invoice"]}),/Only local drafts/);
+      assert.deepEqual(ctx.tables,before);return;
+    }
     assert.equal(await call(removeOpenItems, ctx, { ...auth, ids: ["manual", "invoice"] }), null);
     const state = ctx.tables.dashboardState[0], bank = ctx.tables.bankTransactions[0];
     assert.equal(state.manualReceivables.length, 0);

@@ -73,16 +73,17 @@ interface ZonedParts {
   minute: number;
 }
 
-export function isLebanonIncomeAutomationTime(scheduledTime: number | Date): boolean {
+export function automationHour(config?:string){return config&&/^(?:[01]?\d|2[0-3])$/.test(config)?Number(config):9}
+export function isLebanonIncomeAutomationTime(scheduledTime: number | Date,hour=9): boolean {
   const date = scheduledTime instanceof Date ? scheduledTime : new Date(scheduledTime);
   const parts = zonedParts(date, incomeAutomationTimezone);
-  return parts.weekday === 1 && parts.hour === 9 && parts.minute === 0;
+  return parts.weekday === 1 && parts.hour === hour && parts.minute === 0;
 }
 
-export function canCatchUpLebanonIncomeAutomation(scheduledTime: number | Date): boolean {
+export function canCatchUpLebanonIncomeAutomation(scheduledTime: number | Date,hour=9): boolean {
   const date = scheduledTime instanceof Date ? scheduledTime : new Date(scheduledTime);
   const parts = zonedParts(date, incomeAutomationTimezone);
-  return parts.weekday !== 1 || parts.hour >= 9;
+  return parts.weekday !== 1 || parts.hour >= hour;
 }
 
 function terminalAutomationTimestamp(run: AutomationRun): number | undefined {

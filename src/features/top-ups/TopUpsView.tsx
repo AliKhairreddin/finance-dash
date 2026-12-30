@@ -141,13 +141,14 @@ export function TopUpsView({ apiBase, administrator = false }: { apiBase: string
             {allSelected ? "Clear selection" : "Select all"}
           </Button>
           {chosen.some(r=>r.status==="pending")&&<Button disabled={deleting} variant="outline" onClick={()=>markSeen(chosen.filter(r=>r.status==="pending").map(r=>r._id))}>Read</Button>}
-          {!!payable.length&&<Button data-bulk-paid="true" className="primary-button" disabled={deleting} onClick={markSelected}>Mark paid · {payable.length}</Button>}
-          <Button variant="destructive" aria-label={deleteLabel} title={deleteLabel} disabled={!chosen.length || deleting} onClick={() => { setDeleteTargets(chosen); setDeleteError(""); }}>
+          {<Button data-bulk-paid="true" className="primary-button" disabled={deleting||!payable.length} onClick={markSelected}>Mark paid · {payable.length}</Button>}
+          {!!chosen.length&&<Button variant="destructive" aria-label={deleteLabel} title={deleteLabel} disabled={!chosen.length || deleting} onClick={() => { setDeleteTargets(chosen); setDeleteError(""); }}>
             <Trash2 size={15} /><span className="topup-action-label">{deleteLabel}</span>
-          </Button>
+          </Button>}
         </>}
       </div>
     </header>
+    {!deleted&&!busy&&<div className="review-chips">{(["all","pending","approved","paid"] as const).map((s,i)=><button type="button" key={s} aria-pressed={status===s} onClick={()=>{setStatus(s);setSelectedIds([])}}>{["All requests","Approval","Awaiting payment","Paid"][i]} · {rows.filter(r=>!r.deletedAt&&(s==="all"||s===r.status)).length}</button>)}</div>}
     {notice && <p role="status">{notice}</p>}
     {error && <p role="alert" className="inline-error">{error}</p>}
     {busy && !rows.length ? <p role="status"><Loader2 className="spin" size={18} /> Loading requests…</p> :
@@ -228,7 +229,7 @@ function TopUpDetail({ record: r, apiBase, administrator, onClose, onSaved }: { 
   const crypto = isCryptoTopUp(r.currency);
   const values: [string, string][] = [["Request type", topUpTypeLabel(r)], [r.kind ? "Destination" : crypto ? "Recipient" : "Company", r.companyName], ["Priority", r.priority], ["Member", r.member], ["Team", r.team], ["Amount", amount(r.amount, r.currency)], ["Status", title(r.status)],
     ...(r.kind === "flex_cognitive" ? [["Last reported balance at request", amount(r.openBalance, r.currency)]] as [string, string][] : crypto ? [["Network", r.network ?? "—"], ["Wallet address", r.walletAddress ?? "—"]] as [string, string][] : [["Send from", r.entity === "dn" ? "Digital Nudge OU" : "LoveMeDo BV"], ["Commission", r.commission ?? "—"], ["Open balance", amount(r.openBalance, r.currency)], ["Last three days spend", amount(r.lastThreeDaysSpend, "USD")], ["Expected next three days", amount(r.expectedThreeDaysSpend, "USD")], ["Payment method", r.paymentMethod || "Not specified"], ["BM names", r.bmNames.join(", ") || "—"], ["Account names", r.accountNames.join(", ") || "—"]] as [string, string][]),
-    ["Submitted", new Date(r.createdAt).toLocaleString()], ["Original amount", amount(r.originalAmount, r.currency)]];
+    ["Telegram", r.notificationError?"Update failed · "+r.notificationError:"No error reported"],["Proof",r.proof?"Attached by "+r.proof.actor:r.documentId?"Request document":"Optional"],["Bank",r.matchedBankId?"Matched":"No linked transaction"],["Funding",r.status!=="paid"?"Not yet paid":crypto?"Verify USD allocation":"Check team allocation in Open Balance"],["Submitted", new Date(r.createdAt).toLocaleString()], ["Original amount", amount(r.originalAmount, r.currency)]];
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}><DialogContent className="topup-detail"><DialogTitle>{topUpTypeLabel(r)} request #{r.number}</DialogTitle><dl className="topup-detail-grid">{values.map(([key, value]) => key === "Wallet address" ? <div key={key} className="topup-wallet-detail"><dt>{key}</dt><dd><div className="topup-wallet-value"><span>{value}</span>{r.walletAddress?.trim() && <Button type="button" variant="outline" size="sm" aria-label="Copy wallet address" onClick={() => void copyWalletAddress()}>{walletCopied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}<span aria-live="polite">{walletCopied ? "Copied" : "Copy"}</span></Button>}</div>{walletCopyError && <p className="inline-error" role="alert">{walletCopyError}</p>}</dd></div> : <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
     {r.wiseLink && <p><a href={r.wiseLink} target="_blank" rel="noreferrer">Wise payment link <ExternalLink size={13} /></a></p>}{r.notes && <><h3>Notes</h3><p style={{ whiteSpace: "pre-wrap" }}>{r.notes}</p></>}
     {r.documentId && r.fileName && <div className="row-actions">{r.contentType === "application/pdf" ? <PdfPreviewButton sourceUrl={`${apiBase}/top-ups/${r._id}/invoice`} fileName={r.fileName} /> : <a href={`${apiBase}/top-ups/${r._id}/invoice`} target="_blank" rel="noreferrer">View invoice</a>}<a href={`/?page=documents&documentSearch=${encodeURIComponent(r.fileName)}`}><FileText size={14} /> View in Documents</a></div>}

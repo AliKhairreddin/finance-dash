@@ -11,7 +11,7 @@ test("manual receivable editing keeps identity and validates dates and values",(
 test("mixed open-item deletion accepts linked drafts and protects paid or Merit invoices",()=>{
  const manual=manualReceivableFromPayload({name:"Commission",amount:10,currency:"USD"},"r");
  assert.deepEqual([...validateOpenItemDeletion(["i","r"],[invoice],[manual],[])],["i","r"]);
- assert.deepEqual([...validateOpenItemDeletion(["i"],[{...invoice,status:"open"}],[],[])],["i"]);
+ assert.throws(()=>validateOpenItemDeletion(["i"],[{...invoice,status:"open"}],[],[]));
  for(const linked of [{...invoice,transactionId:"t"},{...invoice,origin:"revenue" as const,billingRuleId:"rule",revenueRunIds:["run"]}]) assert.deepEqual([...validateOpenItemDeletion(["r","i"],[linked],[manual],[])],["r","i"]);
  for(const bad of [{...invoice,externalId:"merit-1"},{...invoice,status:"paid" as const},{...invoice,meritCreationReservedAt:"now"},{...invoice,sendError:"Uncertain create"}]) assert.throws(()=>validateOpenItemDeletion(["r","i"],[bad],[manual],[]));
  assert.throws(()=>validateOpenItemDeletion(["r","missing"],[invoice],[manual],[]));

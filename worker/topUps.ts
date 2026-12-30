@@ -272,7 +272,7 @@ export async function handleTopUpApi(request: Request, env: WorkerEnv): Promise<
   const url = new URL(request.url); if (!url.pathname.startsWith("/api/top-ups")) return null;
   try {
     const convex = client(env);
-    if (request.method === "GET" && url.pathname === "/api/top-ups") return json(await convex.query(url.searchParams.get("deleted") === "true" ? api.topUps.deletedList : api.topUps.list, { ...auth(env), paginationOpts: { cursor: url.searchParams.get("cursor"), numItems: 200 } }));
+    if (request.method === "GET" && url.pathname === "/api/top-ups") return json(await convex.query(url.searchParams.get("deleted") === "true" ? api.topUps.deletedList : api.topUps.list, { ...auth(env), paginationOpts: { cursor: url.searchParams.get("cursor") || null, numItems: 200 } }));
     if (request.method === "GET" && url.pathname === "/api/top-ups/summary") return json(await convex.query(api.topUps.summary, auth(env)));
     if (url.pathname === "/api/top-ups/delete-batch") {
       const session = await getDashboardSession(request, env);

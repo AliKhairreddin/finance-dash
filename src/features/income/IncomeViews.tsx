@@ -1,3 +1,4 @@
+import {useOptionalBook} from "../operations/Book";
 import {checkedLines,emailEligible} from "../../../shared/weeklyIncome";
 import {dollars} from "../../../shared/financeClose";
 import { ResponsiveToolbarGroup } from "@/components/ui/filter-toolbar";
@@ -82,6 +83,7 @@ import { revenueRunsForPeriod } from "../../../shared/revenue";
 
 type InvoiceTab = "all" | "pending" | "paid";
 type InvoiceStatusFilter = "all" | "draft" | "open";
+function ScheduleHour(){const b=useOptionalBook();return <>Monday · {b?.hour===undefined?"Time pending":String(b.hour).padStart(2,"0")+":00 Beirut"}</>}
 type InvoiceDeliveryFilter = "all" | MeritDeliveryStatus;
 type RevenueRunSortKey = "clicks" | "leads" | "payableLeads" | "earningsPerClick" | "earningsPerLead" | "leadRevenue" | "clickRevenue" | "activity" | "amount" | "cadence" | "company" | "invoice" | "period" | "status";
 type RevenueAccrualSortKey = "accruedThrough" | "amount" | "cadence" | "company" | "period" | "status";
@@ -242,7 +244,8 @@ function invoiceIsSendReady(invoice: Invoice, providersById: Map<string, Provide
   );
 }
 
-function invoiceCanBeDelivered(invoice: Invoice): boolean {
+function invoiceCanBeDelivered(invoice: Invoice, providers:Map<string,Provider>): boolean {
+  if(!emailEligible(providers.get(invoice.providerId??"")?.name??""))return false;
   return (
     invoice.documentType === "sales_invoice" &&
     invoice.status === "open" &&
@@ -253,7 +256,7 @@ function invoiceCanBeDelivered(invoice: Invoice): boolean {
 }
 
 function invoiceCanBeSelected(invoice: Invoice, providersById: Map<string, Provider>): boolean {
-  return invoiceIsSendReady(invoice, providersById) || invoiceCanBeDelivered(invoice);
+  return invoiceIsSendReady(invoice, providersById) || invoiceCanBeDelivered(invoice,providersById);
 }
 
 export function RevenueView({
@@ -447,7 +450,7 @@ export function RevenueView({
         <div className="schedule-primary">
           <InfoPopover label="weekly automation">Pulls the prior Monday–Sunday and refreshes current-period previews for weekly and monthly rules. If the exact weekly run is missed, the hourly scheduler retries it until it completes.</InfoPopover>
           <span className="eyebrow">Weekly automation</span>
-          <strong>Every Monday at 09:00 · Asia/Beirut</strong>
+          <strong><ScheduleHour/></strong>
         </div>
         <div className="schedule-meta">
           <span>Latest automation</span>
@@ -541,7 +544,7 @@ export function RevenueView({
           <IncomeSummary label="Revenue shown" value={formatUsdTotal(totalRevenue, dashboard.fxRates)} breakdown={nativeBreakdown(totalRevenue)} detail={`${visibleRuns.length} saved or current result rows`} />
           <IncomeSummary label="Drafts prepared" value={formatUsdTotal(draftedRevenue, dashboard.fxRates)} breakdown={nativeBreakdown(draftedRevenue)} detail="Ready for invoice review" tone="draft" />
           <IncomeSummary label="Accruing now" value={formatUsdTotal(accruingRevenue, dashboard.fxRates)} breakdown={nativeBreakdown(accruingRevenue)} detail={`${visibleAccruals.length} current-period invoice previews`} tone="accruing" />
-          <IncomeSummary label="Automation" value={lastAutomation?.status ?? "Scheduled"} detail="Monday 09:00 Beirut" tone={lastAutomation?.status === "failed" ? "warning" : ""} />
+          <IncomeSummary label="Automation" value={lastAutomation?.status ?? "Scheduled"} detail="Monday · Beirut" tone={lastAutomation?.status === "failed" ? "warning" : ""} />
         </div>
 
         <div className="table-section-heading">
@@ -847,7 +850,7 @@ export function InvoicesView({
     && selectedInvoices.every((invoice) => !dashboardInvoiceDeletionBlockReason(invoice, dashboard.paymentAllocations));
   const selectedDraftCount = selectedInvoices.filter((invoice) => invoice.status === "draft").length;
   const selectedPayableInvoices = selectedInvoices.filter((invoice) => invoice.status === "open" || invoice.status === "draft");
-  const selectedDeliveryCount = selectedInvoices.filter(invoiceCanBeDelivered).length;
+  const selectedDeliveryCount = selectedInvoices.filter(i=>invoiceCanBeDelivered(i,providersById)).length;
 
   useEffect(() => {
     const validIds = new Set(
@@ -1071,9 +1074,9 @@ export function InvoicesView({
   return (
     <div className="income-page-stack">
       <section className="invoice-total-band" aria-label="Invoice totals">
-        <IncomeSummary label="Open" value={formatUsdTotal(summaryTotals.open, dashboard.fxRates)} breakdown={nativeBreakdown(summaryTotals.open)} detail="Visible sent invoices, less recorded payments" tone="open" />
+        <IncomeSummary label="Open" value={formatUsdTotal(summaryTotals.open, dashboard.fxRates)} breakdown={nativeBreakdown(summaryTotals.open)} detail="Issued invoices, less recorded payments" tone="open" />
         <IncomeSummary label="Drafts" value={formatUsdTotal(summaryTotals.drafts, dashboard.fxRates)} breakdown={nativeBreakdown(summaryTotals.drafts)} detail="Visible drafts not yet in Merit" tone="draft" />
-        <IncomeSummary label="Expected income" value={formatUsdTotal(summaryTotals.expected, dashboard.fxRates)} breakdown={nativeBreakdown(summaryTotals.expected)} detail="Visible open invoices and drafts" tone="expected" />
+        <a className="review-link" href="/?page=cash-flow-invoices">Open Invoices →<small>Record receipts and review balances</small></a>
       </section>
 
       <section className="panel invoice-panel">
@@ -1081,7 +1084,7 @@ export function InvoicesView({
           <div className="invoice-heading">
             <h2>Invoices</h2>
             <InfoPopover label="invoice payments">
-              Select unpaid drafts or open invoices to record their outstanding balances as paid in this dashboard. Merit payment status stays separate and unchanged.
+              Select drafts or open invoices to record their outstanding balances as paid in this dashboard. Merit payment status stays separate and unchanged.
             </InfoPopover>
             <MeritSyncButton onSynced={onSyncMerit} />
           </div>
@@ -1108,15 +1111,7 @@ export function InvoicesView({
                   >
                     {copyingList ? <Loader2 className="spin" size={15} /> : <Copy size={15} />} Copy List
                   </Button>
-                  <Button
-                    className="icon-text-button"
-                    type="button"
-                    title={selectedPayableInvoices.length > 0 ? "Record the full outstanding balance in this dashboard only" : "Only unpaid drafts or open invoices can be recorded as paid"}
-                    onClick={() => setBulkPaymentInvoices(selectedPayableInvoices)}
-                    disabled={selectedPayableInvoices.length === 0}
-                  >
-                    <Check size={15} /> Record paid ({selectedPayableInvoices.length})
-                  </Button>
+                  <a className="review-link" href="/?page=cash-flow-invoices">Record receipts →</a>
                   <Button
                     className="icon-text-button destructive-icon-button"
                     type="button"
@@ -1308,13 +1303,13 @@ export function InvoicesView({
                     : !invoice.taxId
                       ? "Edit the draft and choose a Merit tax first"
                       : "This draft is not send-ready");
-                const canDeliverExisting = invoiceCanBeDelivered(invoice);
+                const canDeliverExisting = invoiceCanBeDelivered(invoice,providersById);
                 const deleteBlockReason = dashboardInvoiceDeletionBlockReason(invoice, dashboard.paymentAllocations);
                 const canDelete = !deleteBlockReason;
                 const selectable = ready || canDeliverExisting || canDelete || invoice.status === "open" || invoice.status === "draft";
                 return (
                   <tr key={invoice.id}>
-                    <td className="selection-column"><Checkbox aria-label={`Select ${invoice.invoiceNumber}`} checked={selectedIds.includes(invoice.id)} disabled={!selectable} title={invoice.status === "open" ? "Select open invoice for payment or delivery actions" : ready ? "Select draft to save, deliver, or delete" : canDeliverExisting ? "Select existing Merit invoice for delivery" : canDelete ? "Select dashboard draft to delete" : sendBlockReason} onCheckedChange={(checked) => toggleSelected(invoice.id, checked === true)} /></td>
+                    <td className="selection-column"><Checkbox aria-label={`Select ${invoice.invoiceNumber}`} checked={selectedIds.includes(invoice.id)} disabled={!selectable} title={invoice.status === "open" ? "Select invoice for review" : ready ? "Select draft to save, deliver, or delete" : canDeliverExisting ? "Select existing Merit invoice for delivery" : canDelete ? "Select dashboard draft to delete" : sendBlockReason} onCheckedChange={(checked) => toggleSelected(invoice.id, checked === true)} /></td>
                     <td className="counterparty-cell"><strong>{invoice.invoiceNumber || "Draft invoice"}</strong><span>{provider?.name ?? invoice.customerName}</span><small>{invoice.description}</small></td>
                     <td className="invoice-created-cell">{createdAtLabel(invoice.createdAt)}</td>
                     <td><span>{periodLabel(invoice.periodStart, invoice.periodEnd)}</span><small>Due {dateLabel(invoice.dueDate)}</small></td>
@@ -1326,7 +1321,7 @@ export function InvoicesView({
                         <span><span className={`status-pill invoice-status-${invoice.status}`}>{invoice.status}</span><small>Dashboard</small></span>
                         {invoice.meritReplacementId ? <small className="danger-text">Merit replacement pending</small> : invoice.meritStatus && <small>Merit: {invoice.meritStatus}</small>}
                         {invoice.meritDeliveryStatus !== "not-sent" && (
-                          <small className={invoice.meritDeliveryStatus === "delivery-failed" ? "danger-text" : undefined}>
+                          <small className={invoice.meritDeliveryStatus === "delivery-failed" ? "danger-text" : invoice.meritDeliveryStatus==="saved"?"review-warning":undefined}>
                             {invoice.meritDeliveryStatus === "delivered"
                               ? "Delivered by Merit"
                               : invoice.meritDeliveryStatus === "delivery-failed"
@@ -1378,9 +1373,10 @@ export function InvoicesView({
                           <Trash2 size={14} /> Delete
                         </Button>
                       )}
-                      {invoice.status === "draft" && <Button className="icon-text-button" type="button" disabled={!ready || !meritWriteEnabled} title={ready ? "Choose how Merit should handle this invoice" : sendBlockReason} onClick={() => setSendRequest({ invoiceIds: [invoice.id] })}><Send size={14} /> Send</Button>}
-                      {canDeliverExisting && <Button className="icon-text-button" type="button" disabled={!meritWriteEnabled} title={invoice.meritDeliveryStatus === "delivery-failed" ? "Retry delivery using the existing Merit invoice" : "Ask Merit to deliver the existing invoice"} onClick={() => setSendRequest({ invoiceIds: [invoice.id] })}><Mail size={14} /> {invoice.meritDeliveryStatus === "delivery-failed" ? "Retry delivery" : "Deliver"}</Button>}
-                      {!invoice.meritReplacementId && (invoice.status === "draft" || invoice.status === "open") && <Button className="icon-text-button" type="button" onClick={() => setPaymentInvoice(invoice)}><Check size={14} /> Mark paid</Button>}
+                      {invoice.status === "draft" && <Button className="icon-text-button" type="button" disabled={!ready || !meritWriteEnabled} title={ready ? "Choose how Merit should handle this invoice" : sendBlockReason} onClick={() => setSendRequest({ invoiceIds: [invoice.id] })}><Send size={14} /> Save in Merit</Button>}
+                      {canDeliverExisting && <Button className="icon-text-button" type="button" disabled={!meritWriteEnabled||!provider?.email} title={invoice.meritDeliveryStatus === "delivery-failed" ? "Retry delivery using the existing Merit invoice" : "Ask Merit to deliver the existing invoice"} onClick={() => setSendRequest({ invoiceIds: [invoice.id] })}><Mail size={14} /> {invoice.meritDeliveryStatus === "delivery-failed" ? "Retry delivery" : "Deliver"}</Button>}
+                      {invoice.status==="open" && <a className="review-link" href={"/?page=cash-flow-invoices&cashFlowOpenQuery="+encodeURIComponent(invoice.invoiceNumber)}>Collect →</a>}
+                      {invoice.status==="paid"&&invoice.externalId&&invoice.meritStatus!=="paid"&&<small className="review-warning">Paid here · verify in Merit</small>}
                       {invoice.status === "paid" && (
                         <div className="paid-allocation-list">
                           {allocations.length > 0 ? allocations.map((allocation) => (
@@ -1626,7 +1622,7 @@ export function InvoiceEditorDialog({
           <button type="button" onClick={()=>revise([...(items.length?items:[{description,amount}]),{description:"",amount:""}])}>+ Add line</button></div>}
           {meritCopy && <InvoiceCopyLines copy={meritCopy} />}
           {invoice?.revenueLines && <RevenueInvoiceLines invoice={invoice} />}
-          {invoice?.externalId ? <div className="row-actions"><span>Save to Merit</span><InfoPopover label="saving invoice edits">Only unpaid invoices can be replaced. The original details and PDF are backed up first. The invoice number and dashboard links stay the same. Saving does not email the replacement.</InfoPopover></div> : <div className="income-callout"><CircleAlert size={16} /><span>{duplicateSourceInvoiceNumber ? "This copy has not been saved. Closing this window discards it. Saving creates one new dashboard draft; Merit remains unchanged until you choose a send action." : "Saving here creates or updates a dashboard draft only. Nothing is written to Merit until you choose a send action."}</span></div>}
+          {invoice?.externalId ? <div className="row-actions"><span>Save to Merit</span><InfoPopover label="saving invoice edits">Only unpaid invoices can be replaced. The original details and PDF are backed up first. The invoice number and dashboard links stay the same. Saving does not email the replacement.</InfoPopover></div> : <div className="income-callout"><CircleAlert size={16} /><span>{duplicateSourceInvoiceNumber ? "This copy has not been saved. Closing this window discards it. Saving creates one new dashboard draft; Merit remains unchanged until you select Save in Merit." : "Saving here creates or updates a dashboard draft only. Nothing is written to Merit until you select Save in Merit."}</span></div>}
         </div>
         <div className="modal-actions"><Button type="button" className="secondary-button" onClick={onClose} disabled={submitting}>Cancel</Button><Button type="submit" className="primary-button" disabled={submitting || !selectedProvider || Number(amount) <= 0 || !currency.trim() || !issueDate || !dueDate || !description.trim()}>{submitting ? <Loader2 className="spin" size={16} /> : invoice ? <Check size={16} /> : <FilePlus2 size={16} />} {invoice?.externalId ? "Save to Merit" : invoice ? "Save changes" : duplicateSourceInvoiceNumber ? "Save dashboard draft" : "Save draft"}</Button></div>
       </form>
@@ -1671,7 +1667,7 @@ function SendInvoicesDialog({
   const draftCount = invoices.filter((invoice) => invoice.status === "draft").length;
   const existingCount = invoices.length - draftCount;
   const mixedSelection = draftCount > 0 && existingCount > 0;
-  const unknownDeliveryCount = invoices.filter((invoice) => invoice.origin === "merit" && invoiceCanBeDelivered(invoice)).length;
+  const unknownDeliveryCount = invoices.filter((invoice) => invoice.origin === "merit" && invoiceCanBeDelivered(invoice,providersById)).length;
   const sendReady = invoices.length > 0 && invoices.every((invoice) => invoiceCanBeSelected(invoice, providersById));
   const sendUnavailableReason = !meritWriteEnabled
     ? "Merit writes are currently disabled by the deployment switch. This invoice remains saved as a dashboard draft."
@@ -1679,7 +1675,7 @@ function SendInvoicesDialog({
       ? "This invoice needs a current Merit tax and a valid Merit customer before it can be sent. Keep the draft, edit the missing details, then send it from the invoice table."
       : null;
 
-  const canEmail=invoices.every(i=>emailEligible(providersById.get(i.providerId??"")?.name??""));
+  const canEmail=invoices.length===1&&invoices.every(i=>emailEligible(providersById.get(i.providerId??"")?.name??"")&&!!providersById.get(i.providerId??"")?.email?.trim());
   async function send(mode: MeritSendMode) {
     if (!acknowledged || sendUnavailableReason) return;
     setBusyMode(mode);
@@ -1708,7 +1704,7 @@ function SendInvoicesDialog({
                 <span>{invoice.status === "draft" ? "Draft" : "In Merit"}</span>
                 <strong>{provider?.legalName || provider?.name || invoice.customerName}</strong>
                 <small>{periodLabel(invoice.periodStart, invoice.periodEnd)} · due {dateLabel(invoice.dueDate)} · {money(invoice.amount, invoice.currency)}</small>
-                <small>{invoice.description}</small>
+                <small>{invoice.invoiceNumber} · {invoice.description}</small>{canEmail&&<strong>Email · {provider?.email}</strong>}
               </div>
             );
           })}
@@ -1719,7 +1715,7 @@ function SendInvoicesDialog({
         {sendUnavailableReason && (
           <div className="income-callout warning"><CircleAlert size={16} /><span>{sendUnavailableReason}</span></div>
         )}
-        {!canEmail&&<small>Email delivery is available for Kissterra only.</small>}
+        {!canEmail&&<small>Email requires a single Kissterra invoice and confirmed address.</small>}
         <div className={`send-option-grid${deliveryOnly ? " single" : ""}`}>
           {deliveryOnly ? (
             <button type="button" className="send-option-card primary" disabled={!canEmail||!acknowledged || busyMode !== null || Boolean(sendUnavailableReason)} onClick={() => void send("deliver")}><span className="send-option-icon"><Mail size={20} /></span><strong>{isDeliveryRetry ? "Retry Merit delivery" : "Deliver through Merit"}</strong><small>Ask Merit to email/deliver the existing invoice to the client without creating another invoice.</small><span className="send-option-action">{busyMode === "deliver" ? <Loader2 className="spin" size={16} /> : <>{isDeliveryRetry ? "Retry delivery" : "Deliver existing invoice"} <ChevronRight size={15} /></>}</span></button>

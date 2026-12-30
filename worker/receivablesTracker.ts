@@ -89,6 +89,10 @@ export async function handleTrackerApi(request: Request, env: WorkerEnv): Promis
     if (request.method !== "POST") return json({ message: "Method not allowed" }, 405);
     if (route === "/item") return json(await db.mutation(api.receivables.saveItem, { ...identity, item: payload.item, expectedRevision: payload.expectedRevision }));
     if (route === "/checked") return json(await db.mutation(api.receivables.checked, { ...identity, key: payload.key }));
+    if (route === "/collect") {
+      if(session.role !== "administrator" || request.headers.get("origin") !== url.origin) return json({message:"Administrator required"},403);
+      return json(await db.mutation(api.receivables.collectOpen,{...identity, ...{lines:payload.lines,paidAt:payload.paidAt,bank:payload.bank,reference:payload.reference,requestId:payload.requestId}}));
+    }
     if (route === "/receipt") return json(await db.mutation(api.receivables.allocate, { ...identity, receipt: payload.receipt }));
     if (route === "/reject") return json(await db.mutation(api.receivables.rejectCandidate, { ...identity, key: payload.key, transactionId: payload.transactionId, reason: payload.reason }));
     if (route === "/reverse") return json(await db.mutation(api.receivables.reverse, { ...identity, key: payload.key, reason: payload.reason }));
