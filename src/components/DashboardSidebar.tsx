@@ -158,7 +158,7 @@ export function DashboardSidebar({
   const matches=(name:string)=>terms.every(t=>name.toLowerCase().includes(t));
   const results=directory&&query.trim().length>1?[
     ...directory.providers.filter(p=>matches([p.name,...p.aliases].join(" "))).slice(0,4).map(p=>({label:p.name,url:"providers&companyQuery="+encodeURIComponent(p.name),type:"Company"})),
-    ...directory.invoices.filter(i=>matches(i.customerName+" "+i.invoiceNumber)).slice(0,4).map(i=>({label:i.invoiceNumber+" · "+i.customerName,url:"invoices&invoiceTab=all&invoiceQuery="+encodeURIComponent(i.invoiceNumber),type:"Invoice"})),
+    ...directory.invoices.filter(i=>matches(i.customerName+" "+i.invoiceNumber)).slice(0,4).map(i=>({label:i.invoiceNumber+" · "+i.customerName,url:"invoices&invoiceTab=all&invoiceQuery="+encodeURIComponent(i.invoiceNumber)+"&invoiceFocus="+encodeURIComponent(i.id),type:"Invoice"})),
     ...directory.cashFlowSnapshots.filter(s=>matches(s.asOfDate)).slice(0,3).map(s=>({label:s.asOfDate,url:"cash-flow&cashFlowSnapshot="+encodeURIComponent(s.id),type:"Cash Flow"})),
     {label:query,url:"top-ups&topUpSearch="+encodeURIComponent(query.replace(/^#/,"")),type:"Search top-ups"}
   ]:[];

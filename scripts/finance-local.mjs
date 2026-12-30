@@ -1,3 +1,9 @@
+import { defaultPolicy } from "../shared/collections";
+import { receiptInput } from "../shared/meritReceipts";
+import {
+  financeOperatorCanAccess,
+  mediaSpendReviewerCanAccess,
+} from "../shared/dashboardAccess";
 import { LocalPublisherChecks } from "./local-publisher-checks";
 // Isolated sample ledger. Only review:partners can explicitly test publisher reports.
 import { convexTest } from "convex-test";
@@ -108,11 +114,16 @@ const topUp = {
   bmNames: [],
 };
 const app = express(),
-  port = 4173;
+  port = Number(process.env.FINANCE_REVIEW_PORT || 4173);
 const today = beirutDay(),
   m = monday(today),
   start = advance(m, -7),
   last = advance(m, -1);
+function mondayCapture(day) {
+  const hour = new Intl.DateTimeFormat("en-GB", {timeZone:"Asia/Beirut", hour:"2-digit",hourCycle:"h23"});
+  const stamp = new Date(day+"T07:00:00Z");
+  return new Date(stamp.getTime()+(7-Number(hour.format(stamp)))*3600000).toISOString();
+}
 const now = new Date().toISOString();
 const allowReports = process.argv.includes("--publisher-checks");
 const reportFetch = globalThis.fetch.bind(globalThis);
@@ -247,7 +258,7 @@ d.receivables = [
     notes: "ACP / sample buyer",
   },
   {
-    id: "r3",
+    id: "tracker:review-olm",
     name: "LeadPier OLM",
     balance: 7200,
     currency: "USD",
@@ -389,6 +400,10 @@ const stateId = await mem.run((ctx) =>
     updatedAt: now,
   }),
 );
+await mem.run(async (ctx)=>{await ctx.db.insert("receivableItems",{
+ key:"review-olm",kind:"tariq",payer:"LeadPier OLM",stream:"LeadPier OLM",category:"Monthly",week:m,amount:7200,currency:"USD",entity:"dn",period:start+" – "+last,expectedDate:advance(m,1),dateOverride:true,
+ payerSent:false,sent:false,archived:false,createdAt:now,updatedAt:now,revision:1
+})});
 d.investments = [
   {
     id: "sample-btc",
@@ -403,15 +418,23 @@ function currentDashboard() {
     ...d.receivables,
     ...openInvoiceReceivables(d.invoices, d.paymentAllocations),
   ];
+  const pendingFunding = [];
   const openBalances = d.openBalances.map((line) => {
     const closing = fundingClose(rows, requests, line.name, today).total;
-    if (closing === null) throw Error("Check fixture team coverage");
+    if (closing === null) {
+      pendingFunding.push(line.name);
+      return {
+        ...line,
+        notes: "Pending opening or spend · last weekly balance",
+      };
+    }
     return { ...line, balance: closing };
   });
   return {
     ...d,
     receivables,
     openBalances,
+    pendingFunding,
     metrics: calculateMetrics(
       d.accounts,
       receivables,
@@ -482,7 +505,7 @@ f.push(
   {
     kind: "treasury",
     date: start,
-    at: start + "T07:00:00+02:00",
+    at: mondayCapture(start),
     accounts: [{ name: "Example bank accounts", usd: 119000 }],
     crypto: 20100,
     quotes: [],
@@ -492,7 +515,7 @@ f.push(
     kind: "treasury",
     date: m,
     ledger: lockLedger({ ...d, manualReceivables: d.receivables }),
-    at: m + "T07:00:00+02:00",
+    at: mondayCapture(m),
     accounts: d.accounts.map((a) => ({ name: a.name, usd: a.balance })),
     crypto: 19600,
     quotes: [],
@@ -656,12 +679,95 @@ app.use(
     res.status(400).json({ message: "Invalid report input." }),
 );
 app.use(express.json());
+const simulatedReceipts = new Map();
+const reportTime = Date.parse(mondayCapture(m));
+const archive = {
+  id: "sample-report-000001",
+  reportDate: m,
+  sentAt: new Date(reportTime).toISOString(),
+};
+app.use((req, res, next) => {
+  const match = /^\/api\/preview\/([^/]+)(\/.*)$/.exec(req.url);
+  if (!match) return next();
+  const meet = match[1] === "meet";
+  const request = new Request("http://127.0.0.1/api" + match[2]);
+  if (
+    req.method !== "GET" ||
+    !(meet
+      ? financeOperatorCanAccess(request)
+      : match[1] === "hetarth" && mediaSpendReviewerCanAccess(request))
+  )
+    return res.sendStatus(403);
+  if (request.url.endsWith("/api/session"))
+    return res.json({
+      username: meet ? "Meet" : "Hetarth",
+      role: meet ? "finance-operator" : "media-spend-reviewer",
+    });
+  req.url = "/api" + match[2];
+  next();
+});
+
 app.use("/api", async (req, res) => {
   const path = req.path.slice(1),
     q = req.query;
   if (req.method !== "GET" && req.get("origin") !== "http://" + req.get("host"))
     return res.sendStatus(403);
   try {
+    if (req.method === "POST" && path === "merit/receipts") {
+      const { action, allocationId, code, ids } = req.body;
+      const inspect = (id) =>
+        receiptInput(d.invoices, d.paymentAllocations, id);
+      if (action === "status")
+        return res.json(
+          ids.map((id) => {
+            const i = inspect(id);
+            return {
+              id,
+              status: simulatedReceipts.has(id)
+                ? "Verified"
+                : i.preceding.every((p) => simulatedReceipts.has(p.id))
+                  ? "Ready"
+                  : "Review",
+              code: i.code,
+              bank: "DEMO",
+            };
+          }),
+        );
+      const i = inspect(allocationId);
+      if (
+        action !== "post" ||
+        i.code !== code ||
+        !i.preceding.every((p) => simulatedReceipts.has(p.id))
+      )
+        throw Error("Check receipt");
+      simulatedReceipts.set(allocationId, code);
+      if (
+        i.expected + Math.round(i.payment.amount * 100) ===
+        Math.round(i.invoice.amount * 100)
+      )
+        i.invoice.meritStatus = "paid";
+      return res.json({ verified: true });
+    }
+    if (
+      req.method === "GET" &&
+      path === "monthly-review/cash-flow" &&
+      q.id === archive.id
+    )
+      return res
+        .type("image/svg+xml")
+        .send(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="880" height="250" viewBox="0 0 880 250"><rect fill="#103c3a" width="880" height="250" rx="14"/><g fill="white" font-family="sans-serif"><text x="36" y="52" font-size="18">ARCHIVED SAMPLE · ' +
+            m +
+            ' · 07:00 BEIRUT</text><text x="36" y="122" font-size="36">Bank snapshot   $125,000.00</text><text x="36" y="188" font-size="22">Cognitive   $9,400.00      /      Wagner   $7,000.00</text></g></svg>',
+        );
+    if (req.method === "GET" && path === "partner-updates/" + archive.id)
+      return res.json({
+        ...archive,
+        reportKind: "cash-flow",
+        recipients: [
+          { name: "Sample recipient", status: "sent", sentAt: archive.sentAt },
+        ],
+      });
     if (req.method === "POST" && /^transactions\/[^/]+\/category$/.test(path)) {
       const t = txs.find((x) => x.id === path.split("/")[1]);
       if (!t || !req.body.category || req.body.scope !== "transaction")
@@ -863,7 +969,14 @@ app.use("/api", async (req, res) => {
   }
   if (req.method === "POST" && path === "notifications") {
     for (const n of notices)
-      if (req.body?.ids?.includes(n.id) || req.body?.id === n.id) n.read = true;
+      if (
+        (n.id === "n2" &&
+          req.body?.requests &&
+          req.body?.ids?.includes(requests[1]._id)) ||
+        req.body?.ids?.includes(n.id) ||
+        req.body?.id === n.id
+      )
+        n.read = true;
     return res.json({ ok: true });
   }
   if (path === "merit/sync" && req.method === "POST")
@@ -944,13 +1057,59 @@ app.use("/api", async (req, res) => {
     "ai/models": [],
     "merit/sync": { running: false, retryAt: 0 },
     "activity-log": {
-      rows: [],
-      events: [],
-      page: [],
-      isDone: true,
-      next: null,
+      users: ["Review user"],
+      usage: [
+        { username: "Review user", minutes: 8, lastActiveAt: Date.now() },
+      ],
+      cursor: null,
+      events: ["login", "view", "action"]
+        .map((kind, i) => ({
+          kind,
+          id: String(i),
+          username: "Review user",
+          at: Date.now() - (3 - i) * 60000,
+          detail: ["Signed in", "Overview", "Reviewed a sample receipt"][i],
+          status: 200,
+        }))
+        .reverse(),
     },
-    "monthly-review/cash-flow": { rows: [], next: null },
+    "monthly-review/cash-flow": { rows: [archive], next: null },
+    "monthly-review/imported": { importId: "sample-review", periods: [] },
+    "monthly-review/partner-balances": {
+      failed: false,
+      checkedAt: Date.now(),
+      snapshot: {
+        asOf: last,
+        coverage: "Local sample",
+        openingPeriod: start,
+        total: null,
+        partners: [
+          {
+            name: "Amin",
+            opening: 10000,
+            movement: 500,
+            salaryRemaining: 500,
+            distributionRemaining: 0,
+            crypto: 4900,
+            owed: 15400,
+            paid: { Salary: 0, Expenses: 0, Distributions: 0 },
+            payments: [],
+            revision: 1,
+            review: null,
+          },
+        ],
+      },
+    },
+    "receivables-tracker/reports": [],
+    collections: {
+      mode: "review-only",
+      cfg: { value: defaultPolicy, revision: 0 },
+      clients: [],
+      banks: [],
+      rows: [],
+    },
+    "collections/closed": [],
+    "collections/gmail/status":{configured:false,connected:false,reconnect:false},
     session: { username: "Ali M", role: "administrator" },
     dashboard: path === "dashboard" ? currentDashboard() : null,
     "finance-book": { rows, hour: 9, next: null },
@@ -1134,27 +1293,39 @@ app.use("/api", async (req, res) => {
     .status(503)
     .json({ message: "Local preview · this source is offline." });
 });
-app.get(["/", "/index.html", "/top-up", "/payments"], (req, res) => {
-  const file =
-    req.path === "/" || req.path === "/index.html"
-      ? "index.html"
-      : "top-up.html";
-  res.type("html").send(
-    readFileSync("dist/" + file, "utf8")
-      .replace(
-        "<title>",
-        (allowReports
-          ? '<meta name="local-partner-checks" content="enabled">'
-          : "") + "<title>Local demo · ",
-      )
-      .replace(
-        "<body>",
-        '<body><style>.skip-navigation:not(:focus){transform:translateY(-240%)!important}@media(min-width:961px){.app-shell .dashboard-sidebar{height:calc(100dvh - 22px);max-height:calc(100dvh - 22px)}}</style><div style="font:600 11px/22px system-ui;text-align:center;background:#103c3a;color:#ecfffa;position:relative;z-index:5">LOCAL PREVIEW &nbsp; · &nbsp; SAMPLE DATA' +
-          (allowReports ? " EXCEPT PARTNER CHECKS" : "") +
-          " &nbsp; · &nbsp; NO LIVE CHANGES</div>",
-      ),
-  );
-});
+app.get(
+  [
+    "/",
+    "/index.html",
+    "/preview/meet",
+    "/preview/hetarth",
+    "/top-up",
+    "/payments",
+  ],
+  (req, res) => {
+    const file =
+      req.path.startsWith("/preview/") ||
+      req.path === "/" ||
+      req.path === "/index.html"
+        ? "index.html"
+        : "top-up.html";
+    res.type("html").send(
+      readFileSync("dist/" + file, "utf8")
+        .replace(
+          "<title>",
+          (allowReports
+            ? '<meta name="local-partner-checks" content="enabled">'
+            : "") + "<title>Local demo · ",
+        )
+        .replace(
+          "<body>",
+          '<body><style>.skip-navigation:not(:focus){transform:translateY(-240%)!important}@media(min-width:961px){.app-shell .dashboard-sidebar{height:calc(100dvh - 22px);max-height:calc(100dvh - 22px)}}</style><div style="font:600 11px/22px system-ui;text-align:center;background:#103c3a;color:#ecfffa;position:relative;z-index:5">LOCAL PREVIEW &nbsp; · &nbsp; SAMPLE DATA' +
+            (allowReports ? " EXCEPT PARTNER CHECKS" : "") +
+            " &nbsp; · &nbsp; NO LIVE CHANGES</div>",
+        ),
+    );
+  },
+);
 app.use(express.static(resolve("dist")));
 app.listen(port, "127.0.0.1", () =>
   console.log("Review ready http://127.0.0.1:" + port + "/?page=overview"),

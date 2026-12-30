@@ -63,13 +63,19 @@ export function expensePayables(expenses: ExpenseRecord[]): Payable[] {
 }
 
 export function matchingUnpaidSupplierBills(expenses: ExpenseRecord[], transaction: Transaction): ExpenseRecord[] {
-  if (transaction.direction !== "out") return [];
+  if (transaction.direction !== "out" || !["posted","settled"].includes(transaction.status)
+    || transaction.matchedInvoiceId) return [];
+  const linked = expenses.filter(e => e.transactionId === transaction.id);
+  if (linked.length > 1) return [];
   return expenses
     .filter((expense) =>
       expense.recordType === "supplier_bill"
       && expense.paymentStatus === "unpaid"
+      && (!linked.length || linked[0].id === expense.id)
+      && (!expense.transactionId || expense.transactionId === transaction.id)
+      && (!expense.providerId || !transaction.matchedProviderId || expense.providerId === transaction.matchedProviderId)
       && expense.currency === transaction.currency
-      && rounded(expense.grossAmount) === rounded(transaction.amount)
+      && Math.round(expense.grossAmount * 100) === Math.round(Math.abs(transaction.amount) * 100)
     )
     .sort((left, right) => left.dueDate?.localeCompare(right.dueDate ?? "") || left.recordNumber.localeCompare(right.recordNumber));
 }

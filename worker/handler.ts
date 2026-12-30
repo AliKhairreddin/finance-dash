@@ -1,3 +1,4 @@
+import {postReceipt} from "./receiptPosting";
 import { checkRelease } from "./releaseChecks";
 import { handleNotifications } from "./notifications";
 import { collectionLanding, handleCollectionGmail } from "./collectionGmail";
@@ -7842,6 +7843,19 @@ async function handleApi(
       return json(await resetWiseImports(env, payload.confirmation));
     }
 
+    if(url.pathname==="/api/merit/receipts" && request.method==="POST"){
+      if(session.role!=="administrator"||request.headers.get("origin")!==url.origin)throw new ApiError(403,"Administrator required");
+      try {
+        return json(await postReceipt(getConvexClient(env),getConvexServiceToken(env),session.username,request,
+          (env as Env & {MERIT_RECEIPT_BANKS?:string}).MERIT_RECEIPT_BANKS,
+          id=>fetchMeritJson(env,"/v2/getinvoice",{Id:id,AddAttachment:false}),
+          async payload=>{
+            const body=JSON.stringify(payload);
+            const result=await fetch(await meritUrl(env,"/v2/sendpayment",body),{method:"POST",headers:{"Content-Type":"application/json"},body,redirect:"error",signal:AbortSignal.timeout(15000)});
+            if(!result.ok)throw Error("Verify the receipt in Merit before proceeding.");
+          }));
+      }catch{return json({message:"Review the invoice, earlier payments and bank mapping in Merit. Check status before taking further action."},{status:409})}
+    }
     if (url.pathname === "/api/merit/sync" && (request.method === "GET" || request.method === "POST")) {
       if (request.method === "POST") {
         if (!env.MERIT_API_ID || !env.MERIT_API_KEY) throw new ApiError(503, "Merit is not configured");

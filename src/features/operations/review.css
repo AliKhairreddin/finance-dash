@@ -463,3 +463,34 @@
     line-height: 1.35;
   }
 }
+
+.app-shell .route-stage[data-ledger] .receipt-sync {
+  padding: 2px 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  font-size: 13px;
+}
+.receipt-sync .op-line { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:10px 0; border-top:1px solid var(--line); }
+.receipt-sync .op-line > span { flex:1 1 270px; overflow-wrap:anywhere; }
+.receipt-sync input { min-width:0; max-width:100%; }
+.worksheet-summary { margin:12px 0; padding:8px 14px; border:1px solid var(--line); border-radius:12px; background:var(--panel-soft); font-variant-numeric:tabular-nums; }
+.worksheet-summary .op-line {padding:5px 0; display:flex; justify-content:space-between; gap:8px}
+.worksheet-summary .op-line:nth-child(4),.worksheet-summary .op-line:nth-child(6),.worksheet-summary .op-line:last-of-type {border-top:1px solid var(--line);color:var(--ledger-accent); font-weight:650;}
+@media (max-width: 760px) {
+  .app-shell .route-stage[data-ledger] .op-tabs { flex-wrap:wrap!important; overflow:visible!important; width:100%; max-width:100%; gap:4px; }
+  .app-shell .route-stage[data-ledger] .op-tabs button { flex:1 1 auto; padding:6px 9px;min-height:36px;font-size:12px; }
+  .app-shell .route-stage[data-ledger] table.review-records thead tr {flex-wrap:wrap; overflow:visible; gap:4px;}
+  .app-shell .route-stage[data-ledger] table.review-records thead tr th {min-width:0!important; padding:3px 6px!important; max-width:100%;}
+  .app-shell .route-stage[data-ledger] .cash-flow-open-table.review-records tbody tr {display:grid!important;grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap:3px 6px; padding:10px;}
+  .app-shell .route-stage[data-ledger] .cash-flow-open-table.review-records tbody tr td {min-width:0; padding:4px!important; text-align:left;overflow-wrap:anywhere;}
+  .app-shell .route-stage[data-ledger] .cash-flow-open-table.review-records tbody td[data-caption]::before {position:static;display:block;width:auto;margin-bottom:3px}
+  .app-shell .route-stage[data-ledger] .cash-flow-open-table.review-records tbody tr td:is(:nth-child(1),:nth-child(9),:last-child) {grid-column:1/-1}
+  .app-shell .route-stage[data-ledger] .cash-flow-open-table.review-records tbody tr td:nth-child(7) {grid-area:2/2;color:var(--ledger-accent)}
+  .app-shell .route-stage[data-ledger] .cash-flow-open-table.review-records tbody tr td:nth-child(2) {grid-area:2/1}
+  .app-shell .route-stage[data-ledger] .cash-flow-open-table.review-records tbody tr td[colspan] {grid-column:1/-1;}
+}
+.invoice-panel tr.review-focused > td { background: color-mix(in srgb, #289588 9%, var(--card, white)); }
+.weekly-bills { align-items: center; flex-wrap: wrap; }
+.weekly-bills label { display: inline-flex; gap: .45rem; align-items: center; font-weight: 600; cursor: pointer; }
+.weekly-bills label input[type="checkbox"] { width: 1rem; height: 1rem; margin: 0; accent-color: #087468; }
+.weekly-bills small { flex: 1 1 100%; }

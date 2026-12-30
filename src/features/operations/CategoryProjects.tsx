@@ -7,6 +7,38 @@ export function CategoryProjects() {
     [project, set] = useState("");
   const rules = entries(rows, "categoryRule");
   const categories = dashboard.transactionCategories.map((c) => c.name);
+  const [labels, paste] = useState("");
+  const key = (s: string) => s.toLowerCase().trim().replace(/\s+/g, " ");
+  const imported = Array.from(
+    new Set(
+      labels
+        .split(/\r?\n/)
+        .map((x) => x.trim())
+        .filter(Boolean),
+    ),
+  ).map((label) => {
+    const category = categories.find((c) => key(c) === key(label));
+    const companies = dashboard.providers.filter((c) =>
+      [c.name, ...c.aliases].some((alias) => key(alias) === key(label)),
+    );
+    const assignment = rules.find((r) => r.enabled && r.category === category);
+    const kind =
+      (category && companies.length) || companies.length > 1
+        ? "Ambiguous"
+        : category
+          ? "Category"
+          : companies.length
+            ? "Company"
+            : options.some((p) => key(p) === key(label))
+              ? "Project"
+              : "Review";
+    return {
+      label,
+      kind,
+      company: companies.map((c) => c.name).join(" / "),
+      project: assignment?.project || "",
+    };
+  });
   const options = Array.from(
     new Set([...coreProjects, ...entries(rows, "rule").map((e) => e.project)]),
   );
@@ -16,6 +48,46 @@ export function CategoryProjects() {
         Monthly project suggestions · {rules.filter((r) => r.enabled).length}{" "}
         rules
       </summary>
+      <details className="op-box">
+        <summary>Compare management labels · {imported.length}</summary>
+        <textarea
+          value={labels}
+          aria-label="Monthly expense labels"
+          placeholder="Paste Nature of expense · one label per line"
+          onChange={(e) => paste(e.target.value)}
+        />
+        {!!imported.length && (
+          <Grid
+            name="managementCrosswalk"
+            caption="Preview only · confirm categories before adding suggestions"
+            rows={imported}
+            id={(r) => r.label}
+            cols={[
+              { label: "Report label", value: (r) => r.label },
+              { label: "Type", value: (r) => r.kind },
+              { label: "Company", value: (r) => r.company || "—" },
+              { label: "Project", value: (r) => r.project || "—" },
+            ]}
+            actions={
+              admin
+                ? (r) =>
+                    r.kind === "Category" ? (
+                      <button
+                        onClick={() => {
+                          select(
+                            categories.find((c) => key(c) === key(r.label))!,
+                          );
+                          set(r.project);
+                        }}
+                      >
+                        Review rule
+                      </button>
+                    ) : null
+                : undefined
+            }
+          />
+        )}
+      </details>
       {admin && (
         <button
           disabled={!ready}

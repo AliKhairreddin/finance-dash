@@ -51,7 +51,7 @@ const profitDistributionPaymentFact = v.object({
 import { operation } from "../shared/financeClose";
 const financeFields = {key:v.string(),version:v.number(),by:v.string(),at:v.string(),item:operation};
 export default defineSchema({
-  financeEntries: defineTable({...financeFields,bankId:v.optional(v.string())}).index("by_key",["key"]).index("by_kind",["item.kind"]).index("by_bank",["bankId"]),
+  financeEntries: defineTable({...financeFields,bankId:v.optional(v.string())}).index("by_key",["key"]).index("by_kind",["item.kind"]).index("by_kind_date",["item.kind","item.date"]).index("by_bank",["bankId"]),
   financeHistory: defineTable(financeFields).index("by_key",["key"]),
   releaseChecks: defineTable({
     release: v.number(),
@@ -107,6 +107,10 @@ export default defineSchema({
       version: v.string(), extraTabs: v.number(), etag: v.optional(v.string()), lastModified: v.optional(v.string())
     }))
   }).index("by_key", ["key"]),
+  meritReceiptJobs: defineTable({
+    allocationId:v.string(), invoiceId:v.string(), code:v.string(), externalId:v.string(), actor:v.string(),
+    confirmed:v.boolean(), ref:v.string(), createdAt:v.number(), verifiedAt:v.optional(v.number()), remoteId:v.optional(v.string())
+  }).index("by_invoice",["invoiceId"]).index("by_allocation",["allocationId"]),
   meritHistoryReports: defineTable({
     key: v.string(), fromDate: v.string(), toDate: v.string(), recordsJson: v.string(), fetchedAt: v.string()
   }).index("by_key", ["key"]),

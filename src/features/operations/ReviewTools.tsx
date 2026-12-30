@@ -27,7 +27,18 @@ export function MondayComparison({ bank }: { bank: number }) {
     b = total(previous);
   return (
     <div className="review-tools">
-      <b>Monday · 07:00 Beirut</b>
+      <b>
+        Monday ·{" "}
+        {current
+          ? new Intl.DateTimeFormat("en-GB", {
+              timeZone: "Asia/Beirut",
+              hour: "2-digit",
+              minute: "2-digit",
+              hourCycle: "h23",
+            }).format(new Date(current.at))
+          : "07:00"}{" "}
+        Beirut
+      </b>
       <span>
         Bank · {mondayDate} · {a === undefined ? "Pending" : usd(a)}
       </span>

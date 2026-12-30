@@ -233,3 +233,12 @@ test("Bank filters distinguish card activity from incoming receipts", () => {
   assert.equal(isCardMovement({ ...tx, cardLastFour: "1234" } as never), true);
   assert.equal(isCardMovement({ ...tx, source: "amex", direction: "out" } as never), true);
 });
+
+test("Salaries to the same legal recipient retain separate beneficiaries and exchange rates", () => {
+  const salary: Entry = {kind:"payment",amount:8000,rate:1.10,currency:"EUR",method:"Bank",who:"Ben",recipient:"We Buy Media",purpose:"Salary",date,note:""};
+  const amounts = rows(
+    {kind:"opening",balances:[0,0,0,0],date:"2026-12-31",note:""},
+    salary, {...salary,who:"Amin",rate:1.12},
+  );
+  assert.deepEqual(partnerPosition(amounts,date).lines.map(l=>l.rest),[0,-8800,0,-8960]);
+});

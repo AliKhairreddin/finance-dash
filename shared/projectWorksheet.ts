@@ -32,10 +32,27 @@ export function sourceLabels(project: string) {
       ? ["YAN leads", "YAN clicks", "Confirmed Data Grande spend in ACP"]
       : []),
     ...spend,
+    ...(project === "ACP" ? ["Confirmed Data Grande revenue in ACP"] : []),
   ];
 }
 export type Sheet = { through: string; values: number[]; checked: boolean };
-export function sourceTotals(project: string, values: number[]) {
+// Tiers in cents. Accumulate hundredths of cents before the single rounding.
+export function kushayCommission(grossCents: number) {
+  let left = Math.max(0, grossCents),
+    total = 0;
+  for (const [width, percent] of [
+    [1000000, 10],
+    [4000000, 5],
+    [10000000, 3],
+    [Infinity, 2],
+  ]) {
+    const n = Math.min(left, width);
+    total += n * percent;
+    left -= n;
+  }
+  return Math.round(total / 100);
+}
+export function worksheetResult(project: string, values: number[]) {
   const names = sourceLabels(project);
   if (
     !coverageProjects.includes(project) ||
@@ -60,17 +77,47 @@ export function sourceTotals(project: string, values: number[]) {
   if (overlap > spend) throw Error("Confirmed overlap exceeds spend.");
   if (get("Matched AWL returns") > get("AWL before returns"))
     throw Error("Check AWL returns against the original amount.");
-  const direct = sum(
-    names
-      .slice(0, names.indexOf("Meta"))
-      .filter((k) => !k.startsWith("Confirmed") && !k.startsWith("Matched")),
+  // Buyer reports already contain all shared traffic. Never add those rows as buyers.
+  const buyers = sum(
+    project === "Data Grande"
+      ? [names[0]]
+      : names
+          .slice(0, names.indexOf("Minerva leads"))
+          .filter((k) => !k.startsWith("Matched")),
   );
-  return {
-    revenue: (direct - get("Matched AWL returns") - share) / 100,
-    spend: (spend - overlap) / 100,
-    expenses: get("Operating costs") / 100,
-    fees: (get("Agency commission") - get("Cashback")) / 100,
+  const returns = get("Matched AWL returns");
+  const duplicate = get("Confirmed Data Grande revenue in ACP");
+  if (duplicate + returns + shared > buyers)
+    throw Error(
+      "Check buyer totals. Include shared traffic once, before deductions.",
+    );
+  const netBuyers = buyers - returns - duplicate - share;
+  const media = spend - overlap;
+  const agency = get("Agency commission") - get("Cashback");
+  const gross = netBuyers - media - agency;
+  const commission = project === "Data Grande" ? 0 : kushayCommission(gross);
+  const fixed = project === "ACP" ? 350000 : 0;
+  const totals = {
+    revenue: netBuyers / 100,
+    spend: media / 100,
+    fees: (agency + commission) / 100,
+    expenses: (get("Operating costs") + fixed) / 100,
   };
+  return {
+    totals,
+    buyers: buyers / 100,
+    share: share / 100,
+    returns: returns / 100,
+    duplicate: duplicate / 100,
+    agency: agency / 100,
+    gross: gross / 100,
+    commission: commission / 100,
+    fixed: fixed / 100,
+    net: (gross - commission - fixed - get("Operating costs")) / 100,
+  };
+}
+export function sourceTotals(project: string, values: number[]) {
+  return worksheetResult(project, values).totals;
 }
 export function approvedCoverage(
   year: string,

@@ -678,6 +678,8 @@ export function InvoicesView({
     history: "push"
   });
   const [query, setQuery] = useUrlState("invoiceQuery", "");
+  const [focus, setFocus] = useUrlState("invoiceFocus", "");
+  const focused = dashboard.invoices.find(i => i.id === focus && i.invoiceNumber === query)?.id;
   const [companyId, setCompanyId] = useUrlState("invoiceCompany", "all");
   const [currency, setCurrency] = useUrlState("invoiceCurrency", "all");
   const [statusFilter, setStatusFilter] = useUrlState<InvoiceStatusFilter>("invoiceStatus", "all", {
@@ -755,6 +757,7 @@ export function InvoicesView({
 
   const filteredRows = allRows
     .filter((row) => {
+      if (focused && row.invoice.id !== focused) return false;
       if (statusFilter !== "all" && row.status !== statusFilter) return false;
       if (matchFilter === "matched" && !matchId(row.invoice) || matchFilter === "unmatched" && matchId(row.invoice)) return false;
       if (deliveryFilter !== "all" && row.invoice.meritDeliveryStatus !== deliveryFilter) return false;
@@ -1084,9 +1087,10 @@ export function InvoicesView({
           <div className="invoice-heading">
             <h2>Invoices</h2>
             <InfoPopover label="invoice payments">
-              Select drafts or open invoices to record their outstanding balances as paid in this dashboard. Merit payment status stays separate and unchanged.
+              Record receipts on issued invoices. Payment posting in Merit requires a separate confirmation under Merit receipts.
             </InfoPopover>
             <MeritSyncButton onSynced={onSyncMerit} />
+            {focused && <button className="op-mini" onClick={()=>setFocus("")}>Show all matches</button>}
           </div>
           <div className="invoice-toolbar-controls">
             <NativeSelect className="invoice-view-select" aria-label="Invoice view" value={tab} onValueChange={(value) => selectInvoiceTab(value as InvoiceTab)}>
@@ -1142,7 +1146,7 @@ export function InvoicesView({
                     className="invoice-toolbar-search"
                     placeholder="Search invoices"
                     value={query}
-                    onChange={setQuery}
+                    onChange={text => { if (focus) setFocus(""); setQuery(text); }}
                   />
                   <FilterPopover activeCount={structuredFilterCount} title="Invoice filters">
                     <ActiveFilterBar
@@ -1308,7 +1312,7 @@ export function InvoicesView({
                 const canDelete = !deleteBlockReason;
                 const selectable = ready || canDeliverExisting || canDelete || invoice.status === "open" || invoice.status === "draft";
                 return (
-                  <tr key={invoice.id}>
+                  <tr key={invoice.id} className={focused === invoice.id ? "review-focused" : undefined}>
                     <td className="selection-column"><Checkbox aria-label={`Select ${invoice.invoiceNumber}`} checked={selectedIds.includes(invoice.id)} disabled={!selectable} title={invoice.status === "open" ? "Select invoice for review" : ready ? "Select draft to save, deliver, or delete" : canDeliverExisting ? "Select existing Merit invoice for delivery" : canDelete ? "Select dashboard draft to delete" : sendBlockReason} onCheckedChange={(checked) => toggleSelected(invoice.id, checked === true)} /></td>
                     <td className="counterparty-cell"><strong>{invoice.invoiceNumber || "Draft invoice"}</strong><span>{provider?.name ?? invoice.customerName}</span><small>{invoice.description}</small></td>
                     <td className="invoice-created-cell">{createdAtLabel(invoice.createdAt)}</td>

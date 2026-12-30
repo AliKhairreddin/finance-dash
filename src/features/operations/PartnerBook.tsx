@@ -61,7 +61,20 @@ export function PayDialog({
   tx?: Transaction;
   row?: RecordRow;
 }) {
-  const { dashboard, post, ready } = useBook();
+  const { dashboard, post, ready, rows: ledger } = useBook();
+  const lookup = (currency: string, date: string) => {
+    const frozen = entries(ledger, "treasury")
+      .find((s) => s.date === date)
+      ?.quotes.find(
+        (q) =>
+          q.asset === currency &&
+          q.rate > 0 &&
+          beirutDay(new Date(q.at)) === date,
+      );
+    return currency === "USD"
+      ? 1
+      : (frozen?.rate ?? datedRate(currency, date, dashboard.fxRates));
+  };
   const id = useRef(crypto.randomUUID());
   const prior = row?.item.kind === "payment" ? row.item : null;
   const date = tx?.date.slice(0, 10) ?? beirutDay();
@@ -75,7 +88,7 @@ export function PayDialog({
       recipient: tx?.counterparty || tx?.rawName || "",
       note: "",
       currency: tx?.currency || "USD",
-      rate: datedRate(tx?.currency || "USD", date, dashboard.fxRates),
+      rate: lookup(tx?.currency || "USD", date),
       amount: tx ? Math.abs(tx.amount) : NaN,
       ...(tx ? { bankId: tx.id } : {}),
     },
@@ -129,7 +142,7 @@ export function PayDialog({
           onChange={(date) =>
             update({
               date,
-              rate: datedRate(p.currency, date, dashboard.fxRates),
+              rate: lookup(p.currency, date),
             })
           }
         />
@@ -140,7 +153,7 @@ export function PayDialog({
         set={(s) =>
           update({
             currency: s.toUpperCase(),
-            rate: datedRate(s.toUpperCase(), p.date, dashboard.fxRates),
+            rate: lookup(s.toUpperCase(), p.date),
           })
         }
         disabled={!!tx || !!prior}
@@ -164,9 +177,18 @@ export function PayDialog({
         />
       )}
       <div className="op-line wide">
-        <span>Locked USD value</span>
+        <span>{prior ? "Locked USD value" : "USD value at payment date"}</span>
         <strong>{usd(dollars(p.amount * p.rate))}</strong>
       </div>
+      {p.currency !== "USD" && !prior && (
+        <small className="wide">
+          {Number.isFinite(lookup(p.currency, p.date)) &&
+          p.rate === lookup(p.currency, p.date)
+            ? "Same-day saved rate"
+            : "Manual rate · confirm against the payment record"}{" "}
+          · locked when saved
+        </small>
+      )}
       <div className="wide">
         <Field
           label="Payment note · optional"

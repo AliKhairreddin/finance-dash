@@ -95,3 +95,12 @@ test("unpaid supplier bills become payables and match exact outgoing payments", 
   assert.deepEqual(matchingUnpaidSupplierBills([expense], transaction).map((item) => item.id), ["expense-1"]);
   assert.equal(expenseForTransaction([{ ...expense, transactionId: transaction.id }], transaction.id)?.id, expense.id);
 });
+
+test("Bill matching does not offer a shared, foreign-currency or already assigned debit", () => {
+  const linked = {...expense, transactionId:transaction.id};
+  assert.deepEqual(matchingUnpaidSupplierBills([linked, {...linked,id:"b2"}],transaction),[]);
+  assert.deepEqual(matchingUnpaidSupplierBills([expense], {...transaction,currency:"USD"}),[]);
+  assert.deepEqual(matchingUnpaidSupplierBills([expense], {...transaction,matchedInvoiceId:"i1"}),[]);
+  assert.deepEqual(matchingUnpaidSupplierBills([{...expense,providerId:"x"}], {...transaction,matchedProviderId:"y"}),[]);
+  assert.deepEqual(matchingUnpaidSupplierBills([linked], {...transaction, amount:-124}),[linked]);
+});

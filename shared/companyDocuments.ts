@@ -9,8 +9,8 @@ export type ContractParty = { name: string; email: string; registrationNumber: s
 export type ContractExtraction = { parties: ContractParty[]; confidence: number; reason: string };
 export const ourEntities=["Digital Nudge","LoveMeDo","Mojo Labs","CoverageBird","CoveragePro"];
 export function identifyEntity(names:string[]){
- const normalized=names.map(s=>s.toLowerCase().replace(/[^a-z0-9]/g,"").replace(/(llc|ltd|limited|ou|inc)$/,""));
- const found=ourEntities.filter(entity=>normalized.includes(entity.toLowerCase().replace(/ /g,"")));
+ const identities=new Set(names.map(s=>legalName(s).replace(/ /g,"")));
+ const found=ourEntities.filter(entity=>identities.has(legalName(entity).replace(/ /g,"")));
  return found.length===1?found[0]:undefined;
 }
 export type CompanyDocument = {
@@ -51,16 +51,16 @@ export function validateContractExtraction(input: unknown): ContractExtraction {
 }
 const normalized = (value: string) => value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const legalName = (value: string) => normalized(value).replace(/\b(incorporated|inc|llc|ltd|limited|corp|corporation|ou|b v|bv)\b/g, "").replace(/\s+/g, " ").trim();
-const ownCompanies = new Set(["digital nudge", "love me do", "lovemedo", "mojo labs"]);
+const ownCompanies = new Set(ourEntities.map(name => legalName(name).replace(/ /g,"")));
 
 // Exact identities only: fuzzy or conflicting evidence always goes to human review.
 export function matchContractCompany(extraction: ContractExtraction, providers: Pick<Provider, "id" | "name" | "legalName" | "aliases" | "email" | "taxId" | "meritDetails">[]): { providerId?: string; reason: string } {
   if (extraction.confidence < 0.9) return { reason: "Company identity is uncertain. Choose a company." };
   const matches = providers.filter(provider => {
-    const names = [provider.name, provider.legalName ?? "", ...provider.aliases].map(legalName).filter(name => name.length >= 3 && !ownCompanies.has(name));
+    const names = [provider.name, provider.legalName ?? "", ...provider.aliases].map(legalName).filter(name => name.length >= 3 && !ownCompanies.has(name.replace(/ /g,"")));
     if (!names.length) return false;
     return extraction.parties.some(party => {
-      if (ownCompanies.has(legalName(party.name))) return false;
+      if (ownCompanies.has(legalName(party.name).replace(/ /g,""))) return false;
       const email = party.email.trim().toLowerCase();
       return names.includes(legalName(party.name))
         || Boolean(email && (provider.email ?? "").toLowerCase().split(/[\s,;]+/).includes(email))

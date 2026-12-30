@@ -1,3 +1,4 @@
+import {ReceiptSync} from "@/features/operations/ReceiptSync";
 import "./features/operations/workspace.css";
 import {MondayComparison,BulkBankCategory,companyKey,useSimilarCompanies,SimilarCompanies} from "./features/operations/ReviewTools";
 import {FinanceBook, Grid as OperationGrid,Tabs as OperationTabs} from "@/features/operations/Book";
@@ -2091,7 +2092,7 @@ function App() {
     }
     await loadDashboard();
     if (payload.transactionId) await refreshCurrentTransactionPage();
-    setNotice("Payment recorded in this dashboard only. Merit was not changed.");
+    setNotice("Receipt saved. Check Merit receipts for linked invoices.");
   }
 
   async function recordBulkInvoicePayments(payload: BulkRecordInvoicePaymentsPayload) {
@@ -2102,7 +2103,7 @@ function App() {
     });
     if (!response.ok) throw new Error(await apiErrorMessage(response, "Payments could not be recorded"));
     setDashboard((await response.json()) as DashboardSnapshot);
-    setNotice(`${payload.invoiceIds.length} invoice${payload.invoiceIds.length === 1 ? "" : "s"} recorded as paid in this dashboard only. Merit was not changed.`);
+    setNotice(`${payload.invoiceIds.length} invoice${payload.invoiceIds.length === 1 ? "" : "s"} recorded here. Review linked payments in Merit receipts.`);
   }
 
   async function matchInvoicePayment(transaction: Transaction, invoiceId?: string) {
@@ -2520,6 +2521,7 @@ function App() {
         <CashFlowPositionView dashboard={dashboard} onSave={saveCashFlowSnapshot} canShareUpdates={session?.role === "administrator" && canSharePartnerUpdates(session.username)} /></>
       )}
 
+      {["invoices","cash-flow-invoices"].includes(activeTab)&&session.role==="administrator"&&<ReceiptSync dashboard={dashboard}/>}
       {activeTab === "cash-flow-invoices" && (
         <CashFlowOpenInvoicesView
           collections={canManageCollections(session.username, session.role)}
@@ -2767,6 +2769,8 @@ return <span key={dir}>{dir==="in"?"In":"Out"} <strong>{Object.entries(sums).map
 
       {providerModalOpen && (
         <ProviderModal
+          directory={dashboard.providers}
+          bills={dashboard.invoices}
           provider={editingProvider ?? undefined}
           taxes={dashboard.meritTaxes}
           onClose={() => {
@@ -8075,12 +8079,12 @@ function InvoiceModal({
 }
 
 function ProviderModal({
-  provider,
+  directory,bills,provider,
   taxes,
   onClose,
   onSubmit
 }: {
-  provider?: Provider;
+  directory:Provider[]; bills:Invoice[]; provider?: Provider;
   taxes: MeritTax[];
   onClose: () => void;
   onSubmit: (payload: UpdateProviderPayload) => Promise<void>;
@@ -8108,8 +8112,12 @@ function ProviderModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const normalizeAlias=(n:string)=>n.toLowerCase().trim().replace(/\s+/g," ");
+  const proposed=new Set([name,...aliases.split(",")].map(normalizeAlias).filter(Boolean));
+  const conflicts=directory.filter(d=>d.id!==provider?.id&&[d.name,...d.aliases].map(normalizeAlias).some(n=>proposed.has(n)&&![provider?.name??"",...(provider?.aliases??[])].map(normalizeAlias).includes(n)));
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    if(conflicts.length){setError("Resolve the shared name before saving. Existing companies and payments are unchanged.");return}
     setSubmitting(true);
     setError(null);
     try {
@@ -8158,6 +8166,12 @@ function ProviderModal({
         </div>
         <div className="provider-modal-body">
           {error && <div className="inline-error">{error}</div>}
+          {conflicts.length>0&&<div role="alert" className="review-warning">Choose a distinct name or alias. Review existing links before saving.
+            {conflicts.map(d=><div key={d.id} className="op-actions">
+              <strong>{d.name} · {bills.filter(i=>i.providerId===d.id).length} invoices</strong>
+              <a target="_blank" rel="noreferrer" href={"?page=banks&bankQuery="+encodeURIComponent(d.name)}>Find transfers ↗</a>
+              <a target="_blank" rel="noreferrer" href={"?page=contracts&contractCompany="+encodeURIComponent(d.id)}>View contracts ↗</a>
+            </div>)}</div>}
           <section className="form-section" aria-labelledby="company-details-heading">
             <div className="form-section-heading">
               <h3 id="company-details-heading">Company details</h3>

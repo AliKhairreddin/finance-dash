@@ -1,7 +1,7 @@
 // Test only the isolated fixture. Restart the preview before and after this test.
 import { chromium } from "@playwright/test";
 import assert from "node:assert/strict";
-const host = "http://127.0.0.1:4173";
+const host = "http://127.0.0.1:"+Number(process.env.FINANCE_REVIEW_PORT||4173);
 const browser = await chromium.launch({
   executablePath: process.env.REVIEW_CHROMIUM,
 });
@@ -23,7 +23,7 @@ try {
       errors.push(new URL(r.url()).pathname + " · " + r.status());
   });
   page.on("dialog", async (d) => {
-    if (d.type() === "confirm" && d.message().toLowerCase().includes("paid"))
+    if (d.type() === "confirm" && /paid|record this receipt in merit/i.test(d.message()))
       await d.accept();
     else await d.dismiss();
   });
@@ -100,6 +100,17 @@ try {
     console.log("wait for close");
     await modal.waitFor({ state: "hidden", timeout: 3500 });
   });
+  await test("Post the sample receipt once and verify it after reload",async()=>{
+    await open("invoices");
+    const queue=page.locator(".receipt-sync");
+    await queue.locator("summary").click();
+    await button("Post receipt to Merit").click();
+    await queue.getByText("Verified",{exact:true}).waitFor();
+    await open("cash-flow-invoices");
+    await queue.locator("summary").click();
+    await queue.getByText("Verified",{exact:true}).waitFor();
+    assert.equal(await button("Post receipt to Merit").count(),0);
+  });
   await test("Schedule changes apply locally and survive reload", async () => {
     await open("revenue");
     await button("Edit schedule").click();
@@ -147,6 +158,8 @@ try {
     for (const key of ["Trust", "Kraken", "Relay"])
       await page.getByLabel(key + " Monday USD").fill("100");
     await page.getByLabel("Relay Monday USD").blur();
+    assert(await button("Save all").isDisabled());
+    await page.getByLabel("I checked supplier balances").check();
     const saved = await submit("Save all", "/api/cash-flow/snapshots");
     assert.equal(
       saved.cashAccounts.filter((r) => r.id.startsWith("manual-")).length,

@@ -1,3 +1,4 @@
+import {advance,beirutDay,monday} from "../../../shared/financeClose";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ArrowUpRight, ChevronLeft, ChevronRight, CircleAlert, CloudDownload, Database, ExternalLink, Link2, Loader2, Pencil, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -23,6 +24,7 @@ const money = (value: number, currency: string) => new Intl.NumberFormat("en-US"
 function shift(date: string, days: number): string { return new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10); }
 function preset(value: string): CalendarDateRange {
   const today = redTrackToday(), yesterday = shift(today, -1);
+  if(value==="lastWeek"){const m=monday(beirutDay());return {fromDate:advance(m,-7),toDate:advance(m,-1)}}
   if (value === "today") return { fromDate: today, toDate: today };
   if (value === "yesterday") return { fromDate: yesterday, toDate: yesterday };
   if (value === "monthToDate") return { fromDate: `${today.slice(0, 8)}01`, toDate: today };
@@ -35,7 +37,7 @@ async function read<T>(response: Response): Promise<T> {
 }
 
 export function RedTrackView({ apiBase }: { apiBase: string }) {
-  const defaultRange = useMemo(() => preset("last7"), []);
+  const defaultRange = useMemo(() => preset("lastWeek"), []);
   const [dateRange, setDateRange] = useUrlDateRangeState("rtFrom", "rtTo", defaultRange);
   const [group, setGroup] = useUrlState<RedTrackGroup>("rtGroup", "offerSources", { allowedValues: redTrackGroups });
   const [basis, setBasis] = useUrlState<RedTrackBasis>("rtBasis", "primary", { allowedValues: ["primary", "all"] });
@@ -158,7 +160,7 @@ export function RedTrackView({ apiBase }: { apiBase: string }) {
       <div className="media-spend-header-actions">
         <CalendarPeriodPicker ariaLabel="Choose RedTrack revenue period" dateRange={dateRange} onApply={applyRange}
           onSelectPreset={value => applyRange(preset(value))} presetAriaLabel="RedTrack revenue period preset"
-          presetOptions={[{ value: "today", label: "Today" }, { value: "yesterday", label: "Yesterday" }, { value: "last7", label: "Last 7 days" }, { value: "last30", label: "Last 30 days" }, { value: "monthToDate", label: "Month to date" }]}
+          presetOptions={[{value:"lastWeek",label:"Last full week"},{ value: "today", label: "Today" }, { value: "yesterday", label: "Yesterday" }, { value: "last7", label: "Last 7 days" }, { value: "last30", label: "Last 30 days" }, { value: "monthToDate", label: "Month to date" }]}
           triggerLabel={calendarDateRangeLabel(dateRange)} />
         <Button className="icon-button" aria-label="Refresh saved RedTrack data" title="Refresh saved data" onClick={() => { setRefresh(value => value + 1); setNotice(""); }} disabled={loading}><RefreshCw size={15} className={loading ? "spin" : ""} /></Button>
         <Button className="secondary-button" aria-label="Sync from RedTrack" title="Sync from RedTrack" onClick={() => { syncRequest.current = query; setRefresh(value => value + 1); setNotice(""); }} disabled={loading}><CloudDownload size={15} /><span>Sync<span className="compact-action-label"> from RedTrack</span></span></Button>

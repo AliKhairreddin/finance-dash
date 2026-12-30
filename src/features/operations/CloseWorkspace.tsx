@@ -4,6 +4,7 @@ import { datedProjectTotals } from "../../../shared/weeklyReview";
 import { dashboardApiBase } from "@/lib/dashboard-preview";
 import {
   sourceTotals,
+  worksheetResult,
   sourceLabels,
   coverageProjects,
   approvedCoverage,
@@ -67,7 +68,34 @@ function Editor({
 }) {
   const [p, set] = useState(project),
     { rows } = useBook();
-  const [sheet, change] = useState<Sheet | undefined>(project.worksheet);
+  const [sheet, change] = useState<Sheet | undefined>(() => {
+    const current = project.worksheet;
+    if (!current) return;
+    const labels = sourceLabels(project.project);
+    if (labels.length !== current.values.length)
+      return {
+        ...current,
+        checked: false,
+        values: labels.map((_, i) => current.values[i] ?? 0),
+      };
+    let t;
+    try {
+      t = sourceTotals(project.project, current.values);
+    } catch {
+      return { ...current, checked: false };
+    }
+    return Object.entries(t).some(([k, v]) => project[k as keyof Project] !== v)
+      ? { ...current, checked: false }
+      : current;
+  });
+  let preview: ReturnType<typeof worksheetResult> | undefined;
+  let issue = "";
+  if (sheet && p.mode === "detail")
+    try {
+      preview = worksheetResult(p.project, sheet.values);
+    } catch (e) {
+      issue = (e as Error).message;
+    }
   const [msg, report] = useState("");
   const first = date.slice(0, 7) + "-01";
   const spendReview = datedProjectTotals(
@@ -87,6 +115,17 @@ function Editor({
   );
   const inside = (start: string) =>
     start >= date.slice(0, 7) + "-01" && advance(start, 6) <= date;
+  const boundaryIncome = entries(rows, "earning").filter(
+    (e) =>
+      e.date <= date &&
+      advance(e.date, 6) >= first &&
+      !inside(e.date) &&
+      (e.team === p.project ||
+        e.partner.toLowerCase() === p.project.toLowerCase()),
+  );
+  for (const e of boundaryIncome)
+    if (!boundary.some((w) => w.date === e.date))
+      boundary.push({ date: e.date });
   const earnings = entries(rows, "earning").filter(
     (e) =>
       inside(e.date) &&
@@ -124,7 +163,7 @@ function Editor({
       title={project.project || "New project"}
       label="Apply to draft"
       close={close}
-      disabled={p.mode === "pending"}
+      disabled={p.mode === "pending" || !!issue}
       save={async () => {
         if (
           !project.project &&
@@ -229,13 +268,17 @@ function Editor({
               <small>
                 {p.project === "Data Grande"
                   ? "Include paused campaigns. Exclude Postback."
-                  : "Enter each buyer once. Minerva and YAN are included at half share. Keep MediaAlpha’s reporting timezone."}
+                  : "Enter gross buyer amounts including shared traffic. Half of shared revenue is deducted once. Enter other costs excluding automatic charges."}
               </small>
               <div className="review-sheet">
                 {sourceLabels(p.project).map((label, i) => (
                   <Field
                     key={label}
-                    label={label}
+                    label={
+                      label === "Operating costs" && p.project === "ACP"
+                        ? "Other costs · exclude $3,500 fixed"
+                        : label
+                    }
                     type="number"
                     value={sheet.values[i]}
                     set={(v) =>
@@ -263,7 +306,60 @@ function Editor({
               >
                 Preview totals
               </button>
-              {msg && <span role="alert">{msg}</span>}
+              {(issue || msg) && <span role="alert">{issue || msg}</span>}
+              {preview && (
+                <div className="worksheet-summary">
+                  {Object.entries({
+                    "Gross buyer revenue": preview.buyers,
+                    "Returns & duplicate revenue": -(
+                      preview.returns + preview.duplicate
+                    ),
+                    "Partner share": -preview.share,
+                    "Adjusted revenue": preview.totals.revenue,
+                    "Advertising incl. net fees": -(
+                      preview.totals.spend + preview.agency
+                    ),
+                    "Gross profit": preview.gross,
+                    ...(p.project !== "Data Grande"
+                      ? { "Kushay commission": -preview.commission }
+                      : {}),
+                    ...(p.project === "ACP"
+                      ? { "Monthly fixed costs": -preview.fixed }
+                      : {}),
+                    "Other costs": preview.fixed - preview.totals.expenses,
+                    "Net result": preview.net,
+                  }).map(([key, v]) => (
+                    <div key={key} className="op-line">
+                      {key}
+                      <b>{usd(v || 0)}</b>
+                    </div>
+                  ))}
+                  {p.project === "ACP" && (
+                    <details>
+                      <summary>Fixed cost breakdown</summary>Kushay $2,000 ·
+                      Deepanshu $1,100 · Ali Canada $200 · Ali Lebanon $200
+                    </details>
+                  )}
+                </div>
+              )}
+              {costs.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    change({
+                      ...sheet,
+                      checked: false,
+                      values: sheet.values.map((x, i) =>
+                        sourceLabels(p.project)[i] === "Operating costs"
+                          ? amount
+                          : x,
+                      ),
+                    })
+                  }
+                >
+                  Replace other costs with coded bank total · {usd(amount)}
+                </button>
+              )}
               <label>
                 <input
                   type="checkbox"
@@ -289,13 +385,14 @@ function Editor({
             set={(v) => set({ ...p, [k]: num(v) })}
           />
         ))}
-      {boundary.map((w) => (
-        <small className="wide review-warning" key={w.date}>
-          Cross-month week · include only {w.date < first ? first : w.date}{" "}
-          through {advance(w.date, 6) > date ? date : advance(w.date, 6)} from
-          daily reports. Excluded from weekly totals.
-        </small>
-      ))}
+      {p.mode === "detail" &&
+        boundary.map((w) => (
+          <small className="wide review-warning" key={w.date}>
+            Cross-month week · include only {w.date < first ? first : w.date}{" "}
+            through {advance(w.date, 6) > date ? date : advance(w.date, 6)} from
+            daily reports. Excluded from weekly totals.
+          </small>
+        ))}
       {p.mode === "detail" &&
         !sheet &&
         (earnings.length > 0 || periods.length > 0) && (
@@ -330,6 +427,12 @@ function Editor({
         </div>
       )}
       <div className="wide">
+        {sheet && p.project !== "Data Grande" && (
+          <small>
+            Confirm the campaign split and any expenses already included before
+            approval.
+          </small>
+        )}
         <Field
           label="Source or note"
           value={p.note}
@@ -339,9 +442,9 @@ function Editor({
       </div>
       <div className="op-line wide">
         {sheet && p.mode === "detail"
-          ? "Calculated preview · refresh after edits"
+          ? "Net after all costs"
           : "Project result"}{" "}
-        <b>{usd(value(p))}</b>
+        <b>{issue ? "—" : usd(preview ? preview.net : value(p))}</b>
       </div>
     </Modal>
   );
@@ -487,11 +590,24 @@ function Close({
     });
     mark(true);
   };
+  const refreshRequired = (p: Project) => {
+    if (!p.worksheet || locked) return false;
+    try {
+      return Object.entries(sourceTotals(p.project, p.worksheet.values)).some(
+        ([k, v]) => p[k as keyof Project] !== v,
+      );
+    } catch {
+      return true;
+    }
+  };
   const missing = m.projects.filter(
     (p, i) =>
       !!(
         p.worksheet &&
-        (!p.worksheet.checked || p.worksheet.through !== date || !p.note.trim())
+        (refreshRequired(p) ||
+          !p.worksheet.checked ||
+          p.worksheet.through !== date ||
+          !p.note.trim())
       ) ||
       p.mode === "pending" ||
       (!splits[i]?.shares.length && projectResult(p) !== 0),
@@ -611,7 +727,8 @@ function Close({
               >
                 {missing.includes(r) && r.mode !== "pending"
                   ? r.worksheet &&
-                    (!r.worksheet.checked ||
+                    (refreshRequired(r) ||
+                      !r.worksheet.checked ||
                       r.worksheet.through !== date ||
                       !r.note.trim())
                     ? "Verify sources, date & note"
@@ -664,12 +781,14 @@ function Close({
                   {p.worksheet?.through || date}
                 </summary>
                 {p.worksheet &&
-                  sourceLabels(p.project).map((k, i) => (
-                    <div className="op-line" key={k}>
-                      {k}
-                      <b>{usd(p.worksheet!.values[i])}</b>
-                    </div>
-                  ))}
+                  sourceLabels(p.project)
+                    .slice(0, p.worksheet.values.length)
+                    .map((k, i) => (
+                      <div className="op-line" key={k}>
+                        {k}
+                        <b>{usd(p.worksheet!.values[i])}</b>
+                      </div>
+                    ))}
                 <strong>
                   {p.mode === "net"
                     ? "Final result"
@@ -895,6 +1014,27 @@ export function MonthlyAnalytics() {
           period === m.date.slice(5, 7)),
     )
     .map((m) => ({ month: m.date.slice(0, 7), ...monthResult(m) }));
+  // Only immutable worksheet inputs from approved projects, never current weekly records.
+  const sourceRows = months.flatMap((m) =>
+    m.detail.flatMap((p) => {
+      if (!p.worksheet || p.mode !== "detail") return [];
+      const names = sourceLabels(p.project),
+        cut = names.indexOf("Meta");
+      return p.worksheet.values.flatMap((amount, i) => {
+        const label = names[i];
+        if (!label || !amount) return [];
+        const section =
+          i >= cut && i < cut + 5
+            ? "Platform"
+            : i < cut && !/^(Matched|Confirmed|Minerva|YAN)/.test(label)
+              ? "Buyer"
+              : "";
+        return section
+          ? [{ section, month: m.month, project: p.project, label, amount }]
+          : [];
+      });
+    }),
+  );
   const biggest = Math.max(1, ...months.map((m) => Math.abs(m.profit)));
   const sum = dollars(months.reduce((s, r) => s + r.profit, 0));
   const data = months
@@ -1023,6 +1163,26 @@ export function MonthlyAnalytics() {
               Net-only submissions are included in results. Combined revenue and
               costs are unavailable for those months.
             </small>
+          )}
+          {!!sourceRows.length && (
+            <details className="op-box">
+              <summary>
+                Approved buyer & platform detail · {sourceRows.length}
+              </summary>
+              <Grid
+                name="approvedSources"
+                caption="Gross sources before partner shares, returns and fees"
+                rows={sourceRows}
+                id={(r) => [r.month, r.project, r.label].join("/")}
+                cols={[
+                  { label: "Month", value: (r) => r.month },
+                  { label: "Project", value: (r) => r.project },
+                  { label: "Type", value: (r) => r.section },
+                  { label: "Source", value: (r) => r.label },
+                  Money<(typeof sourceRows)[number]>("USD", (r) => r.amount),
+                ]}
+              />
+            </details>
           )}
           <Grid
             name="monthlyProjects"

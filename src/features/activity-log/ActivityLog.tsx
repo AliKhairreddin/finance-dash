@@ -38,6 +38,7 @@ async function loadPeriod(url: string, signal: AbortSignal) {
     const response = await fetch(url + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""), { signal });
     if (!response.ok) throw new Error((await response.json().catch(() => null))?.message ?? "Could not load activity.");
     const page: ActivityReportPage = await response.json();
+    if(!Array.isArray(page?.events)||!Array.isArray(page?.users)||!Array.isArray(page?.usage))throw Error("Activity data is incomplete. Refresh to try again.");
     first ??= page;
     events.push(...page.events);
     cursor = page.cursor;

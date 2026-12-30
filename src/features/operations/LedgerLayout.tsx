@@ -39,7 +39,7 @@ export function LedgerLayout({ page }: { page: string }) {
         const cards =
           wrap.clientWidth < 690 ||
           window.innerWidth < 700 ||
-          (head.cells.length >= 9 && wrap.clientWidth < 1010);
+          (head.cells.length >= 9 && wrap.clientWidth < (page==="invoices"?820:1010));
         table.classList.toggle("review-records", cards);
         wrap.classList.toggle("review-record-wrap", cards);
         if (!cards) return;

@@ -1,6 +1,6 @@
 import { chromium } from "@playwright/test";
 import assert from "node:assert/strict";
-const host = "http://127.0.0.1:4173";
+const host = "http://127.0.0.1:"+Number(process.env.FINANCE_REVIEW_PORT||4173);
 const browser = await chromium.launch({
   executablePath: process.env.REVIEW_CHROMIUM,
 });

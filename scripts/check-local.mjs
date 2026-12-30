@@ -1,5 +1,5 @@
 import { chromium } from "@playwright/test";
-const host = "http://127.0.0.1:4173";
+const host = "http://127.0.0.1:"+Number(process.env.FINANCE_REVIEW_PORT||4173);
 const browser = await chromium.launch({
   executablePath: process.env.REVIEW_CHROMIUM,
 });
@@ -61,6 +61,8 @@ try {
       const local = await page.getByText(/LOCAL PREVIEW/).count();
       if (!local) throw Error("Expected sample server");
       const route = await page.locator(".route-stage").count();
+      const body = await page.locator(".route-stage").innerText();
+      if (/is not iterable|Cannot read properties|Local preview · this source is offline|Activity data is incomplete|Application error/i.test(body))errors.add("Page content failed");
       if (!route || errors.size || missing.size) failures++;
       const metrics = await page.evaluate(() => [
         document.documentElement.scrollWidth,

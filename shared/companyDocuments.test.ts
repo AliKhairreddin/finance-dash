@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { strToU8, zipSync } from "fflate";
-import { contractFileType, contractText, docxType, matchContractCompany, validateContractExtraction, type ContractExtraction } from "./companyDocuments";
+import { identifyEntity, contractFileType, contractText, docxType, matchContractCompany, validateContractExtraction, type ContractExtraction } from "./companyDocuments";
 const company = (id: string, name: string) => ({ id, name, aliases: [] });
 const extract = (name: string): ContractExtraction => ({ parties: [{ name, email: "", registrationNumber: "", taxId: "" }], confidence: 0.99, reason: "Printed agreement party" });
 test("contracts match exact saved identities and aliases while excluding our own companies", () => {
@@ -40,4 +40,14 @@ test("recognition validation rejects malformed model output", () => {
   assert.throws(() => validateContractExtraction({ ...extract("Acme"), confidence: 3 }));
   assert.throws(() => validateContractExtraction({ ...extract("Acme"), parties: [null] }));
   assert.deepEqual(validateContractExtraction(extract("Acme")), extract("Acme"));
+});
+
+test("Our contract entities are suggestions and never external counterparties", () => {
+  assert.equal(identifyEntity(["Digital Nudge OÜ", "Sample LLC"]), "Digital Nudge");
+  assert.equal(identifyEntity(["Love Me Do B.V.", "Sample LLC"]), "LoveMeDo");
+  assert.equal(identifyEntity(["Mojo Labs LLC", "Digital Nudge OÜ"]), undefined);
+  assert.equal(identifyEntity(["Sample LLC"]), undefined);
+  for (const name of ["Coverage Pro LLC","CoverageBird LLC"]) {
+    assert.equal(matchContractCompany(extract(name), [company("own", name)]).providerId, undefined);
+  }
 });

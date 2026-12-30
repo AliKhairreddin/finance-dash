@@ -202,7 +202,7 @@ export function DocumentsView({ apiBase, purchases = true }: { apiBase: string; 
   const reference=(d: DocumentGroup)=>{const e=d.extraction;return e?.documentNumber?.trim()&&e.counterparty?.trim()&&d.entity&&e.currency&&e.amount?JSON.stringify([d.entity,e.counterparty.toLowerCase().trim(),e.documentNumber.toLowerCase().trim(),e.currency,e.amount]):""};
   const counts=new Map<string,number>();for(const d of view.documents){const k=reference(d);if(k)counts.set(k,(counts.get(k)??0)+1)}
   const duplicate=(d:DocumentGroup)=>(counts.get(reference(d))??0)>1||!!d.possibleRelatedIds?.length;
-  const rows = filterLibraryDocuments(view.documents, month, status, search).filter(d=>reviewFilter==="All"||(reviewFilter==="Check duplicates"?duplicate(d):reviewFilter==="Missing company"?!d.entity:d.files.some(f=>f.referenceError))).sort((a, b) => compareTableValues(value(a), value(b), order) || a._id.localeCompare(b._id));
+  const rows = filterLibraryDocuments(view.documents, month, status, search).filter(d=>reviewFilter==="All"||(reviewFilter==="Grouped copies"?d.files.length>1:reviewFilter==="Check duplicates"?duplicate(d):reviewFilter==="Missing company"?!d.entity:d.files.some(f=>f.referenceError))).sort((a, b) => compareTableValues(value(a), value(b), order) || a._id.localeCompare(b._id));
   const scope = JSON.stringify([kind, entity, month, status, search, fileView,reviewFilter]);
   const selectedIds = selection.scope === scope ? selection.ids : new Set<string>();
   const selected = selectedDocumentFiles(rows, selectedIds);
@@ -245,7 +245,7 @@ export function DocumentsView({ apiBase, purchases = true }: { apiBase: string; 
   const head = (key: SortKey, label: string) => <SortableTableHead activeSortKey={sort} direction={order} onSort={onSort} sortKey={key}>{label}</SortableTableHead>;
   return <div className="documents-page">
     <section className="panel">
-      <div className="review-chips">{["All","Missing company","Check duplicates","File errors"].map(s=><button key={s} aria-pressed={reviewFilter===s} onClick={()=>triage(s)}>{s}</button>)}</div>
+      <div className="review-chips">{["All","Missing company","Check duplicates","Grouped copies","File errors"].map(s=><button key={s} aria-pressed={reviewFilter===s} onClick={()=>triage(s)}>{s}{s==="Grouped copies"?" · "+view.documents.filter(d=>d.files.length>1).length:s==="Check duplicates"?" · "+view.documents.filter(duplicate).length:""}</button>)}</div>
       <header className="panel-header document-library-toolbar">
         <div className="document-library-title"><h1>Documents</h1><span className="document-selection-count" role="status">{selected.length ? `${selected.length} ${selected.length === 1 ? "file" : "files"} selected` : fileView === "grouped" ? `${rows.length} ${rows.length === 1 ? "document" : "documents"} · ${rows.reduce((sum, row) => sum + row.files.length, 0)} files` : `${rows.length} files`}</span></div>
         <Input className="document-library-search" aria-label="Search documents" placeholder="Search documents" value={search} onChange={e => setSearch(e.target.value)} />

@@ -14,6 +14,8 @@ import {
 } from "../../../shared/financeClose";
 import {
   identifyPartner,
+  accountIdentity,
+  activityPartner,
   cycleFor,
   netEarning,
 } from "../../../shared/weeklyIncome";
@@ -51,7 +53,7 @@ function EditRevenue({
 }) {
   const [continueReview, setContinue] = useState(false);
   const old = row?.item.kind === "earning" ? row.item : null;
-  const { post } = useBook(),
+  const { post, rows: knownRows } = useBook(),
     [e, set] = useState<Earning>(
       old ?? {
         kind: "earning",
@@ -95,6 +97,19 @@ function EditRevenue({
       save={async () => {
         if (/red\s*track/i.test(e.source))
           throw Error("Enter the source partner dashboard.");
+        if (
+          !old &&
+          knownRows.some(
+            ({ item: i }) =>
+              i.kind === "earning" &&
+              i.date === e.date &&
+              accountIdentity(i.partner, i.account, i.team) ===
+                accountIdentity(e.partner, e.account, e.team),
+          )
+        )
+          throw Error(
+            "Account already recorded. Edit the existing weekly row.",
+          );
         const record = await post(
           { ...e, fee: feeUSD },
           undefined,
@@ -222,6 +237,15 @@ function Track({
       (n) => n.trim().toLowerCase() === e.payer.trim().toLowerCase(),
     ),
   );
+  const [distinct, confirm] = useState(false);
+  const related = dashboard.receivables.filter((r) => {
+    const normalized = r.name.toLowerCase();
+    return (
+      [e.payer, e.partner].some(
+        (v) => v.trim().length > 2 && normalized.includes(v.toLowerCase()),
+      ) && r.balance > 0
+    );
+  });
   const [id, select] = useState(matches.length === 1 ? matches[0].id : ""),
     payer = clients.find((p) => p.id === id);
   return (
@@ -229,9 +253,9 @@ function Track({
       title={"Open without invoice · " + e.account}
       label="Add to Open Invoices"
       close={close}
-      disabled={!payer}
+      disabled={!payer || (!!related.length && !distinct)}
       save={async () => {
-        if (!payer) return;
+        if (!payer || (related.length && !distinct)) return;
         const at = new Date().toISOString();
         const item: TrackerItem = {
           key: "weekly:" + row.key,
@@ -273,7 +297,14 @@ function Track({
     >
       <label className="op-field wide">
         <span>Confirm payer · {e.payer}</span>
-        <select required value={id} onChange={(v) => select(v.target.value)}>
+        <select
+          required
+          value={id}
+          onChange={(v) => {
+            select(v.target.value);
+            confirm(false);
+          }}
+        >
           <option value="">Choose…</option>
           {clients.map((p) => (
             <option key={p.id} value={p.id}>
@@ -283,8 +314,30 @@ function Track({
         </select>
       </label>
       <p className="wide">
-        Digital Nudge · {usd(netEarning(e))} · {e.cycle}
+        Digital Nudge · {usd(netEarning(e))} · {e.cycle} · {e.date} –{" "}
+        {advance(e.date, 6)}
       </p>
+      {!!related.length && (
+        <div className="wide op-box">
+          <strong>Check existing balances first</strong>
+          {related.map((r, i) => (
+            <div className="op-line" key={i}>
+              {r.name}{" "}
+              <b>
+                {r.currency} {r.balance.toFixed(2)}
+              </b>
+            </div>
+          ))}
+          <label>
+            <input
+              type="checkbox"
+              checked={distinct}
+              onChange={(v) => confirm(v.target.checked)}
+            />{" "}
+            This account and period are not included above
+          </label>
+        </div>
+      )}
     </Modal>
   );
 }
@@ -460,36 +513,18 @@ export function WeeklyRevenue({
       typeof r !== "string" && r.fromDate === start && r.toDate === end,
   );
   const discovery = verified.flatMap((r) => r.rows);
-  const active = [
+  const signals = [
     ...new Set(
       discovery
         .filter(
           (r) => r.conversions || r.allConversions || r.revenue || r.allRevenue,
         )
-        .map((r) => {
-          const name = identifyPartner(r.offer);
-          return name === r.offer.trim() &&
-            ![
-              "Kissterra",
-              "LeadPier",
-              "SmartFinancial",
-              "Madrivo",
-              "Motive Interactive",
-              "ACP",
-              "HCP",
-              "DATA GRANDE",
-              "BuyGoods",
-              "Healthy Labs",
-              "ClickDealer",
-              "Llama | Cyclopps",
-              "SuCo",
-            ].includes(name)
-            ? identifyPartner(r.offerSource)
-            : name;
-        })
+        .map((r) => activityPartner(r.offer, r.offerSource))
         .filter(Boolean),
     ),
   ];
+  const unresolved = signals.filter(p => p.startsWith("Review offer · "));
+  const active = signals.filter(p => !unresolved.includes(p));
   const list: Row[] = [];
   for (const run of [...dashboard.revenueRuns].sort((a, b) =>
     b.createdAt.localeCompare(a.createdAt),
@@ -596,10 +631,8 @@ export function WeeklyRevenue({
       !active.includes(partner) ||
       list.some(
         (l) =>
-          identifyPartner(l.name) === partner &&
-          l.account.trim().toLowerCase() ===
-            template.account.trim().toLowerCase() &&
-          l.team === template.team,
+          accountIdentity(l.name, l.account, l.team) ===
+          accountIdentity(template.partner, template.account, template.team),
       )
     )
       continue;
@@ -617,6 +650,12 @@ export function WeeklyRevenue({
   const missingPartners = active.filter(
     (p) => !list.some((r) => identifyPartner(r.name) === p),
   );
+  const unverified = [
+    ...missingPartners,
+    ...list
+      .filter((r) => r.total === undefined)
+      .map((r) => [r.name, r.account, r.team].join(" · ")),
+  ];
   const eligible = (r: Row) =>
     !!r.record &&
     !r.tracked &&
@@ -716,17 +755,30 @@ export function WeeklyRevenue({
               </small>
             </div>
             <div>
-              Active partners
+              RedTrack activity
               <strong>{verified.length ? active.length : "—"}</strong>
               <small>
                 {verified.length === 2
-                  ? "Both teams covered · 7 days"
+                  ? "Activity only · 2/2 teams · 7 days"
                   : verified.length + "/2 teams · incomplete"}
               </small>
             </div>
             <div>
-              Payment tracking
-              <strong>{tracker ? "Connected" : "Pending"}</strong>
+              Revenue coverage
+              <strong
+                className={
+                  unresolved.length || unverified.length || verified.length !== 2
+                    ? "review-warning"
+                    : ""
+                }
+              >
+                {unverified.length
+                  ? unverified.length + " missing"
+                  : verified.length !== 2
+                    ? "Activity pending"
+                    : unresolved.length ? "Review offers" : "Accounts covered"}
+              </strong>
+              {!tracker && <small>Payment tracker pending</small>}
               <small>
                 Monday · {advance(start, 7)} ·{" "}
                 {hour === undefined
@@ -817,9 +869,10 @@ export function WeeklyRevenue({
             <button onClick={() => reload((v) => v + 1)}>
               Recheck coverage
             </button>
-            {missingPartners.length > 0 && (
+            {unresolved.map(offer => <p key={offer} className="review-warning">{offer} · Confirm ACP or HCP in RedTrack</p>)}
+            {unverified.length > 0 && (
               <small className="review-warning">
-                Missing accounts · {missingPartners.join(", ")}
+                Missing revenue · {unverified.join(" / ")}
               </small>
             )}
           </div>

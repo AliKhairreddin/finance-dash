@@ -1,3 +1,4 @@
+import { coveredWagnerWeek } from "../../../shared/weeklyReview";
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import { useUrlState } from "@/lib/url-state";
 import { dashboardApiBase as api } from "@/lib/dashboard-preview";
@@ -631,12 +632,84 @@ export function OpenBalance({ children }: { children: ReactNode }) {
     through,
     preview,
   );
+  const postRefund = lines.filter((l) =>
+    l.movements.some(
+      (m) =>
+        m.spend > 0 &&
+        l.movements.some((ref) => ref.source === "Refund" && ref.date < m.date),
+    ),
+  );
   const current = lines.find((l) => l.agency === name);
   const week = entries(rows, "week").find(
     (w) =>
       w.team === team &&
       advance(w.date, 6) === (view === "Weekly" ? end : sunday),
   );
+  const [comparison, review] = useState<{
+    team: string;
+    end: string;
+    diffs: string[];
+  }>();
+  async function recheckSpend() {
+    if (!week) return;
+    const fromDate = week.date,
+      toDate = advance(fromDate, 6);
+    set(true);
+    warn("");
+    review(undefined);
+    try {
+      const range = "?" + new URLSearchParams({ fromDate, toDate });
+      let latest: EventOf<"week">["lines"] | null;
+      if (team === "Wagner") {
+        const [byAgency, byDay] = await Promise.all(
+          ["agency", "date"].map((group) =>
+            get<import("../../../shared/wagnerSpend").WagnerSpendResponse>(
+              "/media-spend/wagner" + range + "&groupBy=" + group,
+            ),
+          ),
+        );
+        latest =
+          byAgency.fromDate === fromDate &&
+          byAgency.toDate === toDate &&
+          coveredWagnerWeek(byAgency, byDay)
+            ? wagnerLines(byAgency)
+            : null;
+      } else {
+        const data = await get<
+          import("../../../shared/mediaSpend").MediaSpendApiResponse
+        >("/media-spend" + range);
+        latest =
+          data.fromDate === fromDate && data.toDate === toDate
+            ? cognitiveLines(data, await get("/media-spend/assignments"))
+            : null;
+      }
+      if (!latest) throw Error();
+      const names = new Set(
+        [...week.lines, ...latest].map((l) => agencyKey(l.agency)),
+      );
+      const diffs: string[] = [];
+      for (const agency of names) {
+        for (const field of ["spend", "commission"] as const) {
+          const sum = (rows: typeof week.lines) =>
+            rows.reduce(
+              (t, l) => t + (agencyKey(l.agency) === agency ? l[field] : 0),
+              0,
+            );
+          const before = sum(week.lines),
+            after = sum(latest);
+          if (needsVarianceReview(dollars(after - before)))
+            diffs.push(
+              agency + " · " + field + " · " + usd(before) + " → " + usd(after),
+            );
+        }
+      }
+      review({ team, end, diffs });
+    } catch {
+      warn("Could not verify all seven days. The closed week is unchanged.");
+    } finally {
+      set(false);
+    }
+  }
   async function check() {
     set(true);
     warn("");
@@ -763,6 +836,11 @@ export function OpenBalance({ children }: { children: ReactNode }) {
             }}
           />
         )}
+        {view === "Weekly" && week && (
+          <button disabled={busy} onClick={recheckSpend}>
+            Check revised spend
+          </button>
+        )}
         {view === "Weekly" && team === "Cognitive" && (
           <button
             disabled={busy}
@@ -789,6 +867,22 @@ export function OpenBalance({ children }: { children: ReactNode }) {
           Add entry
         </button>
       </div>
+      {view === "Weekly" &&
+        comparison?.team === team &&
+        comparison.end === end && (
+          <div className="op-box" role="status">
+            {comparison.diffs.length ? (
+              <>
+                <b>Late changes · review before adjusting</b>
+                {comparison.diffs.map((s) => (
+                  <p key={s}>{s}</p>
+                ))}
+              </>
+            ) : (
+              "No spend or fee changes above tolerance"
+            )}
+          </div>
+        )}
       {view === "Weekly" && (
         <CommissionPolicy team={team} names={lines.map((r) => r.agency)} />
       )}
@@ -979,6 +1073,33 @@ export function OpenBalance({ children }: { children: ReactNode }) {
               </small>
             </div>
           </div>
+          {postRefund.length > 0 && (
+            <div className="review-tools">
+              <b>Spend after refund · review dates</b>
+              {postRefund.map((l) => (
+                <button key={l.agency} onClick={() => open(l.agency)}>
+                  {l.agency}
+                </button>
+              ))}
+            </div>
+          )}
+          {lines.some((l) => l.pending.length > 0) && (
+            <details className="op-box" open>
+              <summary>
+                Pending balances ·{" "}
+                {lines.filter((l) => l.pending.length).length}
+              </summary>
+              {lines
+                .filter((l) => l.pending.length)
+                .map((l) => (
+                  <div key={l.agency} className="op-line">
+                    <b>{l.agency}</b>
+                    {l.pending.join(" · ")}
+                    <button onClick={() => open(l.agency)}>Review</button>
+                  </div>
+                ))}
+            </details>
+          )}
           <input
             type="search"
             className="op-search"

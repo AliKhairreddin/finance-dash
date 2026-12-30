@@ -459,6 +459,16 @@ export function CashFlowPositionView({
   const bankReport=entries(ledger?.rows??[],"treasury").find(t=>t.date===thisMonday);
   const weeklyLines=["Cognitive","Wagner"].map(team=>({team,total:requests&&ledger?.ready?fundingClose(ledger.rows,requests,team,advance(thisMonday,-1)).total:null}));
   const sourceLedger=bankReport?.ledger;
+  const [reviewedCapture,confirmCapture]=useState("");
+  const [confirmedBills, confirmBills] = useState("");
+  const billKey = JSON.stringify([thisMonday, bankReport?.at, draft.payables]);
+  const suppliers = [
+    {label:"Google", name:/\bgoogle(?: ads)?\b/i},
+    {label:"P2W", name:/\b(?:p2w|point\s*(?:2|to)\s*web)\b/i},
+    {label:"TikTok", name:/\btik\s*tok\b/i},
+  ];
+  const capturedClock=bankReport?new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Beirut",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(bankReport.at)):"";
+  const delayed=weekly && !!bankReport && capturedClock!=="07:00" && reviewedCapture!==bankReport.at;
   const missingFx=[...new Set([...(sourceLedger?.receivables??[]),...(sourceLedger?.payables??[])].map(l=>l.currency).filter(c=>c!=="USD"&&!bankReport?.quotes.some(q=>q.asset===c&&q.rate>0)))];
   const savedMonday=dashboard.cashFlowSnapshots.find(s=>s.asOfDate===thisMonday);
   const initialDraft=useRef(selectedSnapshotId==="live");
@@ -530,7 +540,11 @@ export function CashFlowPositionView({
   }
 
   async function save(section?: CashFlowSectionKey) {
+    if(weekly && section){setSaveError("Use Save all to keep the Monday cut-off together.");return}
     if(unavailable.size){setSaveError("Check exchange rates before saving.");return}
+    if(delayed){setSaveError("Check Monday movements around the cut-off first.");return}
+    if(weekly && confirmedBills!==billKey){setSaveError("Check Monday supplier balances in Weekly close before saving.");return}
+    if(weekly&&weeklyLines.some(l=>l.total===null)){setSaveError("Wait for both team balances before saving.");return}
     if(weekly&&draft.asOfDate!==thisMonday){setSaveError("Use the bank report date.");return}
     if (providerIssue && (!selectedSnapshot || !section || section === "openBalances")) { setSaveError(providerIssue); return; }
     if ((section ? draft[section] : sectionDefinitions.flatMap(item => draft[item.key])).some(invalidCashFlowLine)) { setSaveError("Enter valid amounts for every row before saving."); return; }
@@ -586,12 +600,13 @@ export function CashFlowPositionView({
             <Button className="icon-text-button" type="button" title="Download portrait PNG" disabled={exporting || !draft.asOfDate || invalidAmounts} onClick={() => void exportPng()}>{exporting ? <Loader2 className="spin" size={15} /> : <Download size={15} />} Export PNG</Button>
           </ResponsiveToolbarGroup>
           {canShareUpdates && !invalidAmounts && !!selectedSnapshot && <SharePartnerUpdate reportKind="cash-flow" />}
-          <Button className="primary-button" type="button" disabled={saving || !draft.asOfDate || invalidAmounts} onClick={() => void save()}>{saving ? <Loader2 className="spin" size={15} /> : <Save size={15} />} Save all</Button>
+          <Button className="primary-button" type="button" disabled={saving || !draft.asOfDate || invalidAmounts || (weekly && (delayed || confirmedBills!==billKey || weeklyLines.some(l=>l.total===null)))} onClick={() => void save()}>{saving ? <Loader2 className="spin" size={15} /> : <Save size={15} />} Save all</Button>
         </div>
       </section>
       {unavailable.size>0&&<div className="inline-error">Check currency or exchange rates · {Array.from(unavailable).join(", ")}</div>}
+      {delayed&&bankReport&&<div role="alert" className="review-tools"><strong>Bank report captured at {capturedClock} Beirut · review movements since 07:00</strong><a target="_blank" rel="noreferrer" href={"/?page=banks&allBankFrom="+thisMonday+"&allBankTo="+thisMonday}>Check Monday transfers ↗</a><button type="button" onClick={()=>{confirmCapture(bankReport.at);setSaveError(null)}}>I checked the cut-off</button></div>}
       {missingFx.length>0&&<div className="inline-error" role="status">Missing Monday FX · {missingFx.join(", ")}. Weekly draft unavailable.</div>}
-      {weekly&&<div className="ops-banner">Monday bank balances frozen · Check Trust, Kraken, Relay and pending balances. Review receivables and payables before saving.</div>}
+      {weekly&&<div className="ops-banner">Monday bank balances frozen · Enter Trust, Kraken and Relay. Check the supplier balances below, then use Save all.</div>}
       {providerIssue && <div className="inline-error" role="status">{providerIssue} <a href="/?page=media-funding">Open Balance →</a></div>}
       {notice && <div className="cash-flow-save-notice" role="status">{notice}</div>}
       {saveError && <div className="inline-error" role="alert">{saveError}</div>}
@@ -622,6 +637,15 @@ export function CashFlowPositionView({
         setSection("cashAccounts",draft.cashAccounts.map(l=>l.id!==wallet.id?l:{...l,amount,formula:value}))}}
         onBlur={()=>{if(!invalidCashFlowLine(wallet)&&!wallet.formula?.startsWith("="))setSection("cashAccounts",draft.cashAccounts.map(l=>l.id===wallet.id?{...l,formula:undefined}:l))}}/>
       </label>)}</div>}
+      {weekly && <div className="review-tools weekly-bills">
+        <strong>Supplier check</strong>
+        {suppliers.map(s => {
+          const lines = draft.payables.filter(l => s.name.test(l.name));
+          return <span key={s.label}>{s.label} · {lines.length ? lines.map(l=>money(l.amount,l.currency)).join(" + ") : "No line"}</span>;
+        })}
+        <label><input type="checkbox" checked={confirmedBills===billKey} disabled={saving} onChange={e=>{confirmBills(e.target.checked?billKey:"");setSaveError(null)}}/> I checked supplier balances</label>
+        <small>Use Payables below to add missing amounts. Check whether each unlisted supplier applies this week.</small>
+      </div>}
       {bankReport?.ledger?<small>Receivables and supplier bills frozen with bank report · Review Trust, Kraken and Relay.</small>:<small>Missing cut-off. Check Report history before using live balances.</small>}
       </details>}
       {before&&previous&&Number.isFinite(totals.assets)&&Number.isFinite(before.assets)&&<details className="op-box"><summary>Change in net position · {previous.asOfDate} → {preview.asOfDate} · {money(totals.assets-before.assets)}</summary>{(["cash","receivables","openBalances","payables","investments","assets"] as const).map(k=><div className="review-tools" key={k}><b>{k==="assets"?"Net assets":k==="openBalances"?"Open balance":k}</b><span>{money(before[k])} → {money(totals[k])}</span><b>{money(totals[k]-before[k])}</b></div>)}</details>}

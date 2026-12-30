@@ -164,6 +164,11 @@ export const write = mutation({
       cycleFor(item.partner, item.account) === "monthly"
     )
       throw new ConvexError("Use monthly billing for this account.");
+    if (item.kind === "earning" && !old) {
+      const current = await ctx.db.query("financeEntries").withIndex("by_kind_date",q=>q.eq("item.kind","earning").eq("item.date",item.date)).collect();
+      if(current.some(r=>r.item.kind==="earning" && accountIdentity(r.item.partner,r.item.account,r.item.team)===accountIdentity(item.partner,item.account,item.team)))
+        throw new ConvexError("Account already recorded under another name for this team and week.");
+    }
     if (item.kind === "earning" && old) {
       const state = await ctx.db
         .query("dashboardState")
@@ -521,6 +526,7 @@ import {
   checkedLines,
   netEarning,
   identifyPartner,
+  accountIdentity,
   cycleFor,
 } from "../shared/weeklyIncome";
 import { advance, dollars } from "../shared/financeClose";

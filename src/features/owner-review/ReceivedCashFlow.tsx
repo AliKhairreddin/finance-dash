@@ -130,6 +130,7 @@ export function ReceivedCashFlow({
           Archived · {dateLabel(report.reportDate)} · sent{" "}
           {sentDate.format(new Date(report.sentAt))} · version{" "}
           {report.id.slice(-6)}
+          {canViewDelivery && !preview && <> · As sent · <a href="/?page=cash-flow">View current Cash Flow</a></>}
         </small>
       )}
       {canViewDelivery && !preview && report && (
