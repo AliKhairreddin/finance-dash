@@ -1,4 +1,5 @@
-// Isolated review server. No worker, network connectors or live credentials.
+import { LocalPublisherChecks } from "./local-publisher-checks";
+// Isolated sample ledger. Only review:partners can explicitly test publisher reports.
 import { convexTest } from "convex-test";
 import schema from "../convex/schema";
 import { api as functions } from "../convex/_generated/api";
@@ -113,6 +114,21 @@ const today = beirutDay(),
   start = advance(m, -7),
   last = advance(m, -1);
 const now = new Date().toISOString();
+const allowReports = process.argv.includes("--publisher-checks");
+const reportFetch = globalThis.fetch.bind(globalThis);
+const publisherChecks = new LocalPublisherChecks(async (input, init) => {
+  if (!allowReports || !(input instanceof URL) || init?.redirect !== "error")
+    throw Error("Read-only partner reports are disabled");
+  const target = input.origin + input.pathname;
+  if (
+    (target === "https://api.clickcrm.com/affiliates/v1/byday" &&
+      !init.method) ||
+    (target === "https://api.eflow.team/v1/affiliates/reporting/entity" &&
+      init.method === "POST")
+  )
+    return reportFetch(input, init);
+  throw Error("Unsupported report");
+});
 globalThis.fetch = async () => {
   throw new Error("Remote services disabled in review mode");
 };
@@ -594,10 +610,51 @@ app.use((req, res, next) => {
   res.set("Cache-Control", "no-store");
   res.set(
     "Content-Security-Policy",
-    "default-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' blob: data:; worker-src 'self' blob:; frame-src 'self' blob:; form-action 'self'; base-uri 'none'",
+    "default-src 'self'; frame-ancestors 'none'; connect-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' blob: data:; worker-src 'self' blob:; frame-src 'self' blob:; form-action 'self'; base-uri 'none'",
   );
   next();
 });
+
+setInterval(() => publisherChecks.expire(), 60000).unref();
+app.use(
+  "/api/publisher-checks",
+  (req, res, next) => {
+    if (
+      !allowReports ||
+      req.get("sec-fetch-site") !== "same-origin" ||
+      req.get("x-finance-review") !== "local" ||
+      req.get("host") !== "127.0.0.1:" + port
+    )
+      return res.sendStatus(403);
+    if (
+      req.method === "POST" &&
+      (req.get("origin") !== "http://127.0.0.1:" + port ||
+        !req.is("application/json"))
+    )
+      return res.sendStatus(403);
+    next();
+  },
+  express.json({ limit: "40kb" }),
+  async (req, res) => {
+    try {
+      if (req.method === "GET")
+        return res.json(publisherChecks.info(String(req.query.start)));
+      if (req.method !== "POST") return res.sendStatus(405);
+      if (!req.body || typeof req.body !== "object" || Array.isArray(req.body))
+        return res.sendStatus(400);
+      return res.json(await publisherChecks.handle(req.body));
+    } catch (error) {
+      return res.status(400).json({
+        message:
+          error instanceof Error && error.constructor === Error
+            ? error.message
+            : "Unable to check this report.",
+      });
+    }
+  },
+  (_error, _req, res, _next) =>
+    res.status(400).json({ message: "Invalid report input." }),
+);
 app.use(express.json());
 app.use("/api", async (req, res) => {
   const path = req.path.slice(1),
@@ -1084,10 +1141,17 @@ app.get(["/", "/index.html", "/top-up", "/payments"], (req, res) => {
       : "top-up.html";
   res.type("html").send(
     readFileSync("dist/" + file, "utf8")
-      .replace("<title>", "<title>Local demo · ")
+      .replace(
+        "<title>",
+        (allowReports
+          ? '<meta name="local-partner-checks" content="enabled">'
+          : "") + "<title>Local demo · ",
+      )
       .replace(
         "<body>",
-        '<body><style>.skip-navigation:not(:focus){transform:translateY(-240%)!important}@media(min-width:961px){.app-shell .dashboard-sidebar{height:calc(100dvh - 22px);max-height:calc(100dvh - 22px)}}</style><div style="font:600 11px/22px system-ui;text-align:center;background:#103c3a;color:#ecfffa;position:relative;z-index:5">LOCAL PREVIEW &nbsp; · &nbsp; SAMPLE DATA &nbsp; · &nbsp; NO LIVE CHANGES</div>',
+        '<body><style>.skip-navigation:not(:focus){transform:translateY(-240%)!important}@media(min-width:961px){.app-shell .dashboard-sidebar{height:calc(100dvh - 22px);max-height:calc(100dvh - 22px)}}</style><div style="font:600 11px/22px system-ui;text-align:center;background:#103c3a;color:#ecfffa;position:relative;z-index:5">LOCAL PREVIEW &nbsp; · &nbsp; SAMPLE DATA' +
+          (allowReports ? " EXCEPT PARTNER CHECKS" : "") +
+          " &nbsp; · &nbsp; NO LIVE CHANGES</div>",
       ),
   );
 });

@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "review:partners": "tsx scripts/finance-local.mjs --publisher-checks",
     "review:local": "tsx scripts/finance-local.mjs",
     "dev": "concurrently -k \"DOTENV_CONFIG_PATH=.env.local tsx watch server/index.ts\" \"vite --host 0.0.0.0\"",
     "server": "DOTENV_CONFIG_PATH=.env.local tsx watch server/index.ts",

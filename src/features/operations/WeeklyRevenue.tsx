@@ -1,3 +1,4 @@
+import { PublisherChecks, localPublisherReview } from "./PublisherChecks";
 import { useState, useEffect, type ReactNode } from "react";
 import { dashboardApiBase as api } from "@/lib/dashboard-preview";
 import { useUrlState } from "@/lib/url-state";
@@ -653,9 +654,19 @@ export function WeeklyRevenue({
     <section className="ops">
       <div className="op-head">
         <h2>Revenue</h2>
-        <Tabs items={["Weekly", "Source reports"]} active={page} set={show} />
+        <Tabs
+          items={
+            admin && localPublisherReview
+              ? ["Weekly", "Partner checks", "Source reports"]
+              : ["Weekly", "Source reports"]
+          }
+          active={page}
+          set={show}
+        />
       </div>
-      {page === "Source reports" ? (
+      {page === "Partner checks" && admin && localPublisherReview ? (
+        <PublisherChecks key={start} start={start} choose={choose} />
+      ) : page === "Source reports" ? (
         children
       ) : (
         <>

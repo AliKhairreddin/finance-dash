@@ -252,6 +252,7 @@ import { SlashVirtualAccountFilter, slashVirtualAccountOptions, useSlashVirtualA
 
 import "./dashboard-toolbars.css";
 import "./features/operations/review.css";
+import {PublisherSettings,localPublisherReview} from "./features/operations/PublisherChecks";
 import {CategoryProjects} from "./features/operations/CategoryProjects";
 import {LedgerLayout} from "./features/operations/LedgerLayout";
 
@@ -7574,6 +7575,7 @@ function SettingsView({
           <span className="total-pill">{missing.length} configuration fields missing</span>
         </div>
 
+        {localPublisherReview && <PublisherSettings />}
         <div className="integration-grid">
           {dashboard.integrationStatus.map((integration) => (
             <article className="integration-card" key={integration.id}>
