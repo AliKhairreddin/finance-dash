@@ -33,6 +33,13 @@ import {
   type Agency,
   type Movement,
 } from "../../../shared/fundingClose";
+import {
+  agencyKey,
+  agencyReview,
+  readAgencySheet,
+  sheetCoversClose,
+  type SheetPosition,
+} from "../../../shared/agencyComparison";
 import type { TopUpRequest } from "../../../shared/topUps";
 import type { Transaction } from "../../../shared/types";
 import type { MediaFundingApiResponse } from "../../../shared/mediaFunding";
@@ -563,30 +570,24 @@ export function OpenBalance({ children }: { children: ReactNode }) {
     [name, open] = useState(""),
     [query, search] = useState("");
   const [paste, put] = useState(""),
-    [periodCheck, checkPeriod] = useState("");
+    [periodCheck, checkPeriod] = useState(""),
+    [sheetDate, dateSheet] = useState("");
   const [sheet, assign] = useState<{
     team: string;
     end: string;
-    amounts: Map<string, number>;
+    amounts: Map<string, SheetPosition>;
   }>();
   function verify() {
+    assign(undefined);
+    report(undefined);
     try {
-      if (periodCheck !== end)
-        throw Error("Select the source Sunday matching this close.");
-      const amounts = new Map<string, number>();
-      for (const row of paste.trim().split(/\r?\n/)) {
-        const parts = row.split("\t");
-        const agency = parts[0]?.trim().toLowerCase();
-        const raw = parts[1]?.replace(/[$, ]/g, "") ?? "";
-        if (
-          parts.length !== 2 ||
-          !agency ||
-          !/^[-+]?\d+(?:\.\d{1,2})?$/.test(raw) ||
-          amounts.has(agency)
-        )
-          throw Error("Paste one unique agency and USD amount per row.");
-        amounts.set(agency, Number(raw));
-      }
+      const amounts = readAgencySheet(
+        paste,
+        end,
+        periodCheck,
+        sheetDate,
+        today,
+      );
       assign({ team, end, amounts });
       warn("");
     } catch (e) {
@@ -615,6 +616,7 @@ export function OpenBalance({ children }: { children: ReactNode }) {
   });
   const manual =
     sheet?.team === team && sheet.end === end ? sheet.amounts : null;
+  const firstSheetPosition = manual?.values().next().value;
   const through = view === "Weekly" ? end : today;
   const preview =
     estimate?.team === team &&
@@ -686,15 +688,8 @@ export function OpenBalance({ children }: { children: ReactNode }) {
     }
   }
   function compare(l: Agency) {
-    if (manual) {
-      const n = manual.get(l.agency.trim().toLowerCase());
-      if (n === undefined) return "Not on sheet";
-      if (l.balance === null) return "Pending";
-      const difference = dollars(l.balance - n);
-      return needsVarianceReview(difference)
-        ? usd(difference)
-        : "Within tolerance";
-    }
+    if (manual)
+      return agencyReview(l, manual.get(agencyKey(l.agency)), end).status;
     const provider = source?.providers?.find(
       (p) => p.name.toLowerCase() === l.agency.toLowerCase(),
     );
@@ -705,6 +700,7 @@ export function OpenBalance({ children }: { children: ReactNode }) {
       !data?.length ||
       l.balance === null ||
       source?.cognitiveSync?.failed ||
+      !sheetCoversClose(source?.cognitive?.modifiedAt, end) ||
       !data.every((r) => r.spendThrough === end)
     )
       return "Pending";
@@ -734,6 +730,8 @@ export function OpenBalance({ children }: { children: ReactNode }) {
             assign(undefined);
             put("");
             checkPeriod("");
+            dateSheet("");
+            report(undefined);
             open("");
             warn("");
           }}
@@ -759,6 +757,8 @@ export function OpenBalance({ children }: { children: ReactNode }) {
               assign(undefined);
               put("");
               checkPeriod("");
+              dateSheet("");
+              report(undefined);
               period(d > sunday ? sunday : d);
             }}
           />
@@ -797,12 +797,30 @@ export function OpenBalance({ children }: { children: ReactNode }) {
           <summary>
             Compare {team} sheet · {end}
           </summary>
-          <Day
-            label="Sheet through Sunday"
-            value={periodCheck}
-            onChange={checkPeriod}
-            max={sunday}
-          />
+          <div className="op-actions">
+            <Day
+              label="Sheet through Sunday"
+              value={periodCheck}
+              onChange={(v) => {
+                assign(undefined);
+                checkPeriod(v);
+              }}
+              max={sunday}
+            />
+            <Day
+              label="Sheet updated"
+              value={sheetDate}
+              onChange={(v) => {
+                assign(undefined);
+                dateSheet(v);
+              }}
+              max={today}
+            />
+          </div>
+          <small>
+            Weekly USD · Agency, Opening, Paid, Spend, Fees, Other (signed),
+            Balance. For closing balances only, paste Agency and Balance.
+          </small>
           <textarea
             style={{
               width: "100%",
@@ -811,15 +829,22 @@ export function OpenBalance({ children }: { children: ReactNode }) {
             }}
             rows={4}
             aria-label="Agency and USD balance"
-            placeholder="Paste two columns from the updated sheet · agency and closing USD balance"
+            placeholder="Paste 2 or 7 columns from the sheet, without headers"
             value={paste}
-            onChange={(e) => put(e.target.value)}
+            onChange={(e) => {
+              assign(undefined);
+              report(undefined);
+              put(e.target.value);
+            }}
           />
           <div className="op-actions">
-            <button onClick={verify}>Compare only</button>
+            <button disabled={busy || !requests || !ready} onClick={verify}>
+              Compare only
+            </button>
             <button
               onClick={() => {
                 assign(undefined);
+                report(undefined);
                 put("");
                 warn("");
               }}
@@ -829,12 +854,13 @@ export function OpenBalance({ children }: { children: ReactNode }) {
           </div>
           {manual && (
             <p>
-              {manual.size} checked · sheet-only agencies{" "}
+              {manual.size} sheet rows ·{" "}
+              {firstSheetPosition && "Opening" in firstSheetPosition
+                ? "Weekly detail"
+                : "Balance only"}{" "}
+              · updated {sheetDate} · sheet-only agencies{" "}
               {Array.from(manual.keys())
-                .filter(
-                  (k) =>
-                    !lines.some((l) => l.agency.trim().toLowerCase() === k),
-                )
+                .filter((k) => !lines.some((l) => agencyKey(l.agency) === k))
                 .join(", ") || "none"}
             </p>
           )}
@@ -1001,7 +1027,26 @@ export function OpenBalance({ children }: { children: ReactNode }) {
               },
               ...((manual || (source && team === "Cognitive")) &&
               view === "Weekly"
-                ? [{ label: "Sheet", value: compare }]
+                ? [
+                    {
+                      label: "Sheet",
+                      value: compare,
+                      show: (r: Agency) =>
+                        manual ? (
+                          <button
+                            className="op-text"
+                            onClick={() => {
+                              open(r.agency);
+                              edit("detail");
+                            }}
+                          >
+                            {compare(r)}
+                          </button>
+                        ) : (
+                          compare(r)
+                        ),
+                    },
+                  ]
                 : []),
             ]}
             actions={(r) => (
@@ -1033,6 +1078,47 @@ export function OpenBalance({ children }: { children: ReactNode }) {
               Opening · {current.date}
               <b>{usd(current.opening)}</b>
             </div>
+            {manual && view === "Weekly" && (
+              <>
+                <h3>
+                  Sheet comparison · {advance(end, -6)} – {end}
+                </h3>
+                <Grid
+                  name="agencyWeeklyCheck"
+                  caption="Weekly comparison in USD"
+                  rows={
+                    agencyReview(
+                      current,
+                      manual.get(agencyKey(current.agency)),
+                      end,
+                    ).checks
+                  }
+                  id={(r) => r.field}
+                  cols={[
+                    { label: "Weekly USD", value: (r) => r.field },
+                    Money<ReturnType<typeof agencyReview>["checks"][number]>(
+                      "Book",
+                      (r) => r.book,
+                    ),
+                    Money<ReturnType<typeof agencyReview>["checks"][number]>(
+                      "Sheet",
+                      (r) => r.expected,
+                    ),
+                    {
+                      label: "Review",
+                      value: (r) => (r.review ? r.difference : null),
+                      show: (r) =>
+                        r.review ? (
+                          <b className="op-loss">{usd(r.difference)}</b>
+                        ) : (
+                          "—"
+                        ),
+                    },
+                  ]}
+                  empty={compare(current)}
+                />
+              </>
+            )}
             <Grid
               name="agencyMovements"
               caption="Agency activity"
