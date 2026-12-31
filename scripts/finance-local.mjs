@@ -4,8 +4,9 @@ import {
   financeOperatorCanAccess,
   mediaSpendReviewerCanAccess,
 } from "../shared/dashboardAccess";
+import {localQuin,pullProsper,ReportFailure} from "../server/projectReports";
 import { LocalPublisherChecks } from "./local-publisher-checks";
-// Isolated sample ledger. Only review:partners can explicitly test publisher reports.
+// Isolated sample ledger. Only explicit review servers can contact their reporting APIs.
 import { convexTest } from "convex-test";
 import schema from "../convex/schema";
 import { api as functions } from "../convex/_generated/api";
@@ -125,6 +126,7 @@ function mondayCapture(day) {
   return new Date(stamp.getTime()+(7-Number(hour.format(stamp)))*3600000).toISOString();
 }
 const now = new Date().toISOString();
+const projectAccess = process.argv.includes("--project-reports");
 const allowReports = process.argv.includes("--publisher-checks");
 const reportFetch = globalThis.fetch.bind(globalThis);
 const publisherChecks = new LocalPublisherChecks(async (input, init) => {
@@ -637,6 +639,33 @@ app.use((req, res, next) => {
   );
   next();
 });
+
+// Explicit, loopback-only preview. Do not retain user credentials in this server.
+const projectWait=new Map(), projectBusy=new Set();
+app.post("/api/project-reports", (req,res,next)=>{
+  res.set("Cache-Control", "private, no-store");
+  if (!projectAccess || req.get("sec-fetch-site")!=="same-origin" ||
+    req.get("host")!=="127.0.0.1:"+port || req.get("origin")!=="http://127.0.0.1:"+port ||
+    req.get("x-finance-review")!=="local" || !req.is("application/json")) {
+    return res.status(403).json({message:"Use the local project review server for API checks."});
+  }
+  next();
+},express.json({limit:"6kb"}),async(req,res)=>{
+  const {source,through,token,clientId,clientSecret,reportKey}=req.body??{};
+  if(!["Lead Prosper","QuinStreet"].includes(source)||typeof through!=="string")return res.sendStatus(400);
+  if(projectBusy.has(source)||projectWait.get(source)>Date.now())
+    return res.status(429).json({message:"Wait at least 30 seconds between requests."});
+  projectBusy.add(source);projectWait.set(source,Date.now()+30000);
+  try{
+    const data=source==="Lead Prosper"
+      ? await pullProsper(through,typeof token==="string"?token:"",reportFetch)
+      : await localQuin(through,{clientId,clientSecret,reportKey},reportFetch);
+    return res.json(data);
+  }catch(e){
+    if(Number.isFinite(e?.retryAt))projectWait.set(source,Math.max(projectWait.get(source),e.retryAt));
+    return res.status(409).json({message:e instanceof ReportFailure?e.message:"Unable to verify the report. Check QMP access and daily totals."});
+  }finally{projectBusy.delete(source);}
+},(_err,_req,res,_next)=>res.status(400).json({message:"Invalid input."}));
 
 setInterval(() => publisherChecks.expire(), 60000).unref();
 app.use(
@@ -1313,14 +1342,14 @@ app.get(
       readFileSync("dist/" + file, "utf8")
         .replace(
           "<title>",
-          (allowReports
+          (projectAccess ? '<meta name="local-project-reports" content="enabled">' : "") + (allowReports
             ? '<meta name="local-partner-checks" content="enabled">'
             : "") + "<title>Local demo · ",
         )
         .replace(
           "<body>",
           '<body><style>.skip-navigation:not(:focus){transform:translateY(-240%)!important}@media(min-width:961px){.app-shell .dashboard-sidebar{height:calc(100dvh - 22px);max-height:calc(100dvh - 22px)}}</style><div style="font:600 11px/22px system-ui;text-align:center;background:#103c3a;color:#ecfffa;position:relative;z-index:5">LOCAL PREVIEW &nbsp; · &nbsp; SAMPLE DATA' +
-            (allowReports ? " EXCEPT PARTNER CHECKS" : "") +
+            (projectAccess ? " EXCEPT PROJECT REPORTS" : allowReports ? " EXCEPT PARTNER CHECKS" : "") +
             " &nbsp; · &nbsp; NO LIVE CHANGES</div>",
         ),
     );

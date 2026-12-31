@@ -1,5 +1,22 @@
 // Source amounts are already dated and scoped to one project and one accounting month.
 export const coverageProjects = ["ACP", "HCP", "Data Grande"];
+// Use the timestamp on the original report, even when it was read from cache.
+// QMP product rules can use a billing timezone unrelated to publisher cutoffs.
+// Hold it until Pacific midnight as a conservative US reporting boundary.
+export function openReportingDay(source: string, through: string, at: string) {
+  if (!Number.isFinite(Date.parse(at)))
+    throw Error("Invalid report timestamp.");
+  if (source === "Data Grande") return false; // Verify the Optics cutoff in the report.
+  const timeZone =
+    source === "Lead Prosper" ? "America/New_York" : "America/Los_Angeles";
+  const day = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(at));
+  return through >= day;
+}
 export function sourceLabels(project: string) {
   const spend = [
     "Meta",
@@ -35,7 +52,20 @@ export function sourceLabels(project: string) {
     ...(project === "ACP" ? ["Confirmed Data Grande revenue in ACP"] : []),
   ];
 }
-export type Sheet = { through: string; values: number[]; checked: boolean };
+export type Sheet = {
+  through: string;
+  values: number[];
+  checked: boolean;
+  checks?: {
+    source: string;
+    through: string;
+    at: string;
+    method: string;
+    leads?: number;
+    fields: number[];
+    amounts: number[];
+  }[];
+};
 // Tiers in cents. Accumulate hundredths of cents before the single rounding.
 export function kushayCommission(grossCents: number) {
   let left = Math.max(0, grossCents),

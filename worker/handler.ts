@@ -166,6 +166,8 @@ import {
 } from "../shared/categories";
 import { decodeMeritInvoicePdf, invoicePdfFileName } from "../shared/invoiceFiles";
 import { financeOperatingDate } from "../shared/operatingDate";
+import { pullProsper, pullConfiguredQuin, ReportFailure } from "../server/projectReports";
+import { checkPeriod } from "../shared/projectReports";
 import { fetchQuinStreetRevenue } from "../shared/quinstreetRevenue";
 import {
   maximumCashFlowLineIdLength,
@@ -7446,6 +7448,44 @@ async function handleApi(
 
     if (url.pathname === "/api/telegram/status" && request.method === "GET") return json(await getTelegramWebhookInfo(env));
     if (url.pathname === "/api/telegram/configure" && request.method === "POST") { await env.TELEGRAM_OTP_STATE.getByName("telegram-onboarding").pollOnboarding(); return json(await getTelegramWebhookInfo(env)); }
+    if (url.pathname === "/api/project-reports") {
+      if (session.role !== "administrator" || request.headers.get("origin") !== url.origin)
+        throw new ApiError(403,"Administrator and same origin required");
+      if (request.method !== "POST" || !request.headers.get("content-type")?.startsWith("application/json"))
+        throw new ApiError(400,"Use a JSON report request");
+      const {source, through} = await request.json() as {source:string; through:string};
+      try { if(typeof through!=="string") throw Error(); checkPeriod(through); }
+      catch { throw new ApiError(400,"Choose a completed day."); }
+      const client=getConvexClient(env), serviceToken=getConvexServiceToken(env);
+      const settings={headers:{"Cache-Control":"private, no-store"}};
+      if(source==="QuinStreet"){
+        const {revenuePartners}=await loadPersisted(env);
+        try {
+          const data=await pullConfiguredQuin(through,revenuePartners,(rule,periodStart,periodEnd)=>
+            fetchQuinStreetRevenue(client,serviceToken,key=>envString(env,key),rule,
+              {preset:"custom",periodStart,periodEnd,timezone:rule.billingTimezone},revenuePartners,true));
+          return json(data,settings);
+        } catch {
+          throw new ApiError(409,"Check both QuinStreet reporting rules, daily coverage and lead/click totals.");
+        }
+      }
+      if(source!=="Lead Prosper") throw new ApiError(400,"Unknown reporting connection.");
+      const token=envString(env,"LEAD_PROSPER_REPORT_TOKEN");
+      if(!token) throw new ApiError(409,"A read-only Lead Prosper token is required on the server.");
+      const lease={through,leaseId:crypto.randomUUID(),serviceToken};
+      const claim=await client.mutation(api.integrationSync.claimProsper,lease);
+      if(claim.cached) return json(JSON.parse(claim.cached),settings);
+      if(!claim.acquired) throw new ApiError(429,"Lead Prosper is busy. Retry after the current report finishes.");
+      try {
+        const report=await pullProsper(through,token);
+        await client.mutation(api.integrationSync.finishProsper,{...lease,totals:JSON.stringify(report),retryAt:0});
+        return json(report,settings);
+      } catch(e) {
+        const retryAt=e instanceof ReportFailure?e.retryAt:0;
+        await client.mutation(api.integrationSync.finishProsper,{...lease,retryAt}).catch(()=>undefined);
+        throw new ApiError(409,e instanceof ReportFailure?e.message:"Unable to verify the report.");
+      }
+    }
     if(url.pathname==="/api/finance-book/draft" && request.method==="POST"){
       if(session.role!=="administrator" || request.headers.get("origin")!==url.origin)throw new ApiError(403,"Administrator required");
       const {providerId,lines}=await request.json() as {providerId:string,lines:Array<{key:string,version:number}>};

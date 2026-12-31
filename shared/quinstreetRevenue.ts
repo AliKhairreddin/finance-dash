@@ -12,7 +12,8 @@ export async function fetchQuinStreetRevenue(
   secret: (name: string) => string | undefined,
   partner: Extract<RevenuePartner, { source: "quinstreet" }>,
   period: RevenuePeriod,
-  partners: RevenuePartner[]
+  partners: RevenuePartner[],
+  requireDaily = false
 ): Promise<RevenueRun> {
   const clientId = secret(partner.clientIdEnv);
   const clientSecret = secret(partner.clientSecretEnv);
@@ -38,6 +39,7 @@ export async function fetchQuinStreetRevenue(
   }).catch(() => { throw new Error("QuinStreet reporting service unavailable. Try again shortly."); });
   if ("error" in result) throw new Error(result.error);
   const { summary } = result;
+  if (requireDaily && !summary.dailyComplete) throw new Error("QuinStreet daily coverage is incomplete");
   return {
     id: `revenue-${partner.id}-${period.periodStart}-${period.periodEnd}`,
     partnerId: partner.id,

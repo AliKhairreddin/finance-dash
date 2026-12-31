@@ -78,3 +78,39 @@ export const quinStreetReport = query({
     return result;
   }
 });
+
+// Keep only the two campaigns' aggregated buyer rows, never raw responses or tokens.
+const prospectLease = { serviceToken: v.string(), leaseId: v.string(), through: v.string() };
+const prospectKey = "lead-prosper:coverage";
+export const claimProsper = mutation({
+  args: prospectLease,
+  handler: async (ctx, args) => {
+    authorize(args.serviceToken);
+    const job = await ctx.db.query("integrationSyncJobs").withIndex("by_key", q => q.eq("key", prospectKey)).unique();
+    const now = Date.now();
+    const saved = job?.prospectReports?.find(r => r.through === args.through);
+    const ttl = Date.parse(args.through) < now - 35*86400000 ? 86400000 : 15*60000;
+    if (saved && saved.fetched + ttl > now) return {cached: saved.totals};
+    if (job && Math.max(job.leaseExpiresAt, job.nextAllowedAt)>now) return {busy: true};
+    const update = { key: prospectKey, leaseId: args.leaseId, leaseExpiresAt: now+60000,
+      nextAllowedAt: now+30000, lastAttemptAt: new Date(now).toISOString() };
+    if (job) await ctx.db.patch(job._id,update);
+    else await ctx.db.insert("integrationSyncJobs",update);
+    return {acquired: true};
+  }
+});
+export const finishProsper = mutation({
+  args: {...prospectLease, totals:v.optional(v.string()), retryAt:v.number()},
+  handler: async(ctx,args)=>{
+    authorize(args.serviceToken);
+    const job=await requireSyncLease(ctx,prospectKey,args.leaseId);
+    const now=Date.now();
+    if (!args.totals || args.totals.length>50000) {
+      await ctx.db.patch(job._id,{leaseExpiresAt:0, nextAllowedAt:Math.max(now+60000,args.retryAt),error:"Incomplete report"});
+      return;
+    }
+    const reports=job.prospectReports?.filter(r=>r.through!==args.through&&r.fetched>now-86400000)??[];
+    await ctx.db.patch(job._id,{leaseExpiresAt:0,error:undefined,lastSuccessAt:new Date(now).toISOString(),
+      prospectReports:[{through:args.through,fetched:now,totals:args.totals},...reports.slice(0,7)]});
+  }
+});

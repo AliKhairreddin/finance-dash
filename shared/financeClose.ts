@@ -1,4 +1,4 @@
-import { sourceTotals } from "./projectWorksheet";
+import { openReportingDay, sourceTotals } from "./projectWorksheet";
 import { v, type Infer } from "convex/values";
 
 export const partners = ["Ishan", "Ben", "Sanjin", "Amin"] as const;
@@ -23,6 +23,19 @@ const projectInput = v.object({
       through: v.string(),
       values: v.array(v.number()),
       checked: v.boolean(),
+      checks: v.optional(
+        v.array(
+          v.object({
+            source: v.string(),
+            through: v.string(),
+            at: v.string(),
+            method: v.string(),
+            leads: v.optional(v.number()),
+            fields: v.array(v.number()),
+            amounts: v.array(v.number()),
+          }),
+        ),
+      ),
     }),
   ),
   project: v.string(),
@@ -535,9 +548,48 @@ export function validateEntry(e: Entry) {
               ),
             "Recalculate the worksheet for " + p.project,
           );
+          const checks = w.checks ?? [];
+          check(
+            new Set(checks.map((c) => c.source)).size === checks.length &&
+              checks.every(
+                (c) =>
+                  [
+                    "Lead Prosper",
+                    "QuinStreet",
+                    "MediaAlpha",
+                    "Data Grande",
+                  ].includes(c.source) &&
+                  (c.source === "Data Grande") ===
+                    (p.project === "Data Grande") &&
+                  c.method ===
+                    (["Lead Prosper", "QuinStreet"].includes(c.source)
+                      ? "API"
+                      : "Report") &&
+                  validDay(c.through) &&
+                  c.through.slice(0, 7) === e.date.slice(0, 7) &&
+                  Number.isFinite(Date.parse(c.at)) &&
+                  !openReportingDay(c.source, c.through, c.at) &&
+                  (c.leads === undefined ||
+                    (c.source === "Lead Prosper" &&
+                      Number.isSafeInteger(c.leads) &&
+                      c.leads >= 0)) &&
+                  c.fields.length > 0 &&
+                  c.fields.length === c.amounts.length &&
+                  new Set(c.fields).size === c.fields.length &&
+                  c.fields.length <= w.values.length &&
+                  c.fields.every(
+                    (i) => Number.isInteger(i) && i >= 0 && i < w.values.length,
+                  ) &&
+                  c.amounts.every((n) => amount(n) && n >= 0),
+              ),
+            "Check the project report references.",
+          );
           if (e.status === "approved")
             check(
-              w.checked && w.through === e.date && !!p.note.trim(),
+              checks.every((c) => c.through === e.date) &&
+                w.checked &&
+                w.through === e.date &&
+                !!p.note.trim(),
               "Review all sources through month end for " + p.project,
             );
         }

@@ -1,3 +1,5 @@
+import { ProjectReports } from "./ProjectReports";
+import { priorSunday } from "../../../shared/projectReports";
 import type { ManagementReportDashboard } from "../../../shared/managementReport";
 import { spendCommission } from "../../../shared/fundingClose";
 import { datedProjectTotals } from "../../../shared/weeklyReview";
@@ -270,6 +272,14 @@ function Editor({
                   ? "Include paused campaigns. Exclude Postback."
                   : "Enter gross buyer amounts including shared traffic. Half of shared revenue is deducted once. Enter other costs excluding automatic charges."}
               </small>
+              {sheet.checks?.map((c) => (
+                <small key={c.source}>
+                  {c.source} · {c.method} through {c.through}
+                  {c.through !== date
+                    ? " · update before month-end approval"
+                    : ""}
+                </small>
+              ))}
               <div className="review-sheet">
                 {sourceLabels(p.project).map((label, i) => (
                   <Field
@@ -408,7 +418,7 @@ function Editor({
                   Use revenue {usd(revenue)}
                 </button>
               )}
-              {!!periods.length && (
+              {!!periods.length && !coverageProjects.includes(p.project) && (
                 <button type="button" onClick={() => set({ ...p, spend })}>
                   Use spend {usd(spend)}
                 </button>
@@ -456,35 +466,45 @@ export function CloseWorkspace({ children }: { children: ReactNode }) {
       ? "Workbooks"
       : "Monthly close",
   );
-  const [date, set] = useUrlState(
-    "closeDay",
-    advance(beirutDay().slice(0, 7) + "-01", -1),
-    { isValid: validDay },
-  );
+  const [chosen, setDate] = useUrlState("closeDay", "", { isValid: validDay });
+  const date =
+    chosen ||
+    (view === "Projects"
+      ? priorSunday()
+      : advance(beirutDay().slice(0, 7) + "-01", -1));
   const [dirty, mark] = useState(false);
   return (
     <section className="ops">
       <div className="op-head">
         <h2>Management</h2>
         <Tabs
-          items={["Monthly close", "Workbooks"]}
+          items={["Monthly close", "Projects", "Workbooks"]}
           active={view}
-          set={select}
+          set={(v) => {
+            if (dirty || view === "Projects") setDate(date);
+            select(v);
+          }}
         />
       </div>
-      <div hidden={view !== "Monthly close"}>
+      <div hidden={view === "Workbooks"}>
         <Close
           key={monthEnd(date)}
+          reportDay={view === "Projects" ? date : undefined}
           date={monthEnd(date)}
           mark={mark}
           dirty={dirty}
         >
           <Day
-            value={monthEnd(date)}
-            label="Month ending"
+            value={view === "Projects" ? date : monthEnd(date)}
+            label={view === "Projects" ? "Cumulative through" : "Month ending"}
+            max={view === "Projects" ? advance(beirutDay(), -1) : undefined}
             onChange={(d) => {
+              if (monthEnd(d) === monthEnd(date)) {
+                setDate(d);
+                return;
+              }
               if (!dirty || confirm("Discard unsaved changes to this month?")) {
-                set(monthEnd(d));
+                setDate(view === "Projects" ? d : monthEnd(d));
                 mark(false);
               }
             }}
@@ -497,6 +517,7 @@ export function CloseWorkspace({ children }: { children: ReactNode }) {
   );
 }
 function Close({
+  reportDay,
   date,
   mark,
   dirty,
@@ -504,6 +525,7 @@ function Close({
 }: {
   children: ReactNode;
   date: string;
+  reportDay?: string;
   mark: (b: boolean) => void;
   dirty: boolean;
 }) {
@@ -605,6 +627,7 @@ function Close({
       !!(
         p.worksheet &&
         (refreshRequired(p) ||
+          p.worksheet.checks?.some((c) => c.through !== date) ||
           !p.worksheet.checked ||
           p.worksheet.through !== date ||
           !p.note.trim())
@@ -655,22 +678,28 @@ function Close({
           {locked
             ? "Approved · " + saved?.by
             : missing.length
-              ? missing.length + " to review"
+              ? reportDay
+                ? "Project draft"
+                : missing.length + " to review"
               : "Draft"}
         </span>
         {!locked && (
           <div className="op-actions">
-            <button onClick={() => open(empty(""))}>Add project</button>
-            <button disabled={loading} onClick={importPreview}>
-              {loading ? "Checking…" : "Preview workbook"}
-            </button>
+            {!reportDay && (
+              <>
+                <button onClick={() => open(empty(""))}>Add project</button>
+                <button disabled={loading} onClick={importPreview}>
+                  {loading ? "Checking…" : "Preview workbook"}
+                </button>
+              </>
+            )}
             <button
               disabled={busy || !dirty}
               onClick={() => submit("draft").catch((e) => fail(e.message))}
             >
               Save draft
             </button>
-            {admin && (
+            {admin && !reportDay && (
               <button
                 className="op-primary"
                 disabled={!result || busy || date >= beirutDay()}
@@ -688,269 +717,309 @@ function Close({
           {error}
         </div>
       )}
-      <div className="op-stats">
-        <div className="op-highlight">
-          Available for distribution<strong>{usd(result?.profit)}</strong>
-        </div>
-        <div>
-          CP operations<strong>{usd(result?.cpCost)}</strong>
-        </div>
-        <div>
-          Three salaries
-          <strong>{usd(result ? 3 * result.salary : null)}</strong>
-        </div>
-      </div>
-      <Grid
-        name="close"
-        caption="Project results"
-        rows={m.projects}
-        id={(r) => r.project}
-        cols={[
-          {
-            label: "Project",
-            value: (r) => r.project,
-            show: (r) => (
-              <>
-                <b>{r.project}</b>
-                <small>{r.note}</small>
-              </>
-            ),
-          },
-          {
-            label: "Source",
-            value: (r) => r.mode,
-            show: (r) => (
-              <span
-                className={
-                  "op-pill " + (missing.includes(r) ? "wait" : "ready")
-                }
-              >
-                {missing.includes(r) && r.mode !== "pending"
-                  ? r.worksheet &&
-                    (refreshRequired(r) ||
-                      !r.worksheet.checked ||
-                      r.worksheet.through !== date ||
-                      !r.note.trim())
-                    ? "Verify sources, date & note"
-                    : "Set allocation"
-                  : {
-                      pending: "Pending",
-                      inactive: "No activity",
-                      net: "Team net",
-                      detail: "Detailed",
-                    }[r.mode]}
-              </span>
-            ),
-          },
-          Money<Project>("Revenue", (r) =>
-            r.mode === "detail" ? r.revenue : null,
-          ),
-          Money<Project>("Spend", (r) =>
-            r.mode === "detail" ? r.spend : null,
-          ),
-          Money<Project>("Fees", (r) => (r.mode === "detail" ? r.fees : null)),
-          Money<Project>("Expenses", (r) =>
-            r.mode === "detail" ? r.expenses : null,
-          ),
-          Money<Project>("Result", value),
-          Money<Project>(
-            "Distributable",
-            (r) =>
-              result?.detail.find((x) => x.project === r.project)?.net ?? null,
-          ),
-        ]}
-        actions={
-          locked
-            ? undefined
-            : (r) => (
-                <button onClick={() => open(r)}>
-                  {r.mode === "pending" ? "Enter" : "Edit"}
-                </button>
-              )
-        }
-      />
-      {m.projects.some((p) => p.note || p.worksheet) && (
-        <details className="op-box">
-          <summary>Sources & calculations</summary>
-          {m.projects
-            .filter((p) => p.note || p.worksheet)
-            .map((p) => (
-              <details key={p.project}>
-                <summary>
-                  {p.project} · {p.note || "Source reference missing"} ·{" "}
-                  {p.worksheet?.through || date}
-                </summary>
-                {p.worksheet &&
-                  sourceLabels(p.project)
-                    .slice(0, p.worksheet.values.length)
-                    .map((k, i) => (
-                      <div className="op-line" key={k}>
-                        {k}
-                        <b>{usd(p.worksheet!.values[i])}</b>
-                      </div>
-                    ))}
-                <strong>
-                  {p.mode === "net"
-                    ? "Final result"
-                    : p.mode === "detail"
-                      ? [p.revenue, p.spend, p.fees, p.expenses]
-                          .map((x) => usd(x))
-                          .join(" − ")
-                      : p.mode}{" "}
-                  = {usd(value(p))}
-                </strong>
-              </details>
-            ))}
-        </details>
-      )}
-      <div className="op-grid">
-        {loss && (
-          <Field
-            label="CP on negative result"
-            disabled={locked}
-            options={["", "signed", "zero"]}
-            value={m.negativeCP ?? ""}
-            set={(s) =>
-              update({ negativeCP: (s || undefined) as Month["negativeCP"] })
-            }
-          />
-        )}
-        {inactive && (
-          <Field
-            label="West salaries while CP inactive"
-            disabled={locked}
-            options={["", "include", "skip"]}
-            value={m.inactiveSalary ?? ""}
-            set={(s) =>
-              update({
-                inactiveSalary: (s || undefined) as Month["inactiveSalary"],
-              })
-            }
-          />
-        )}
-        <Field
-          label="CP operations · %"
-          type="number"
-          value={m.cpPct}
-          set={(v) => update({ cpPct: num(v) })}
-          disabled={locked}
+      {reportDay ? (
+        <ProjectReports
+          through={reportDay}
+          locked={locked}
+          busy={busy}
+          projects={m.projects}
+          apply={(projects) => update({ projects })}
+          edit={(p) =>
+            open(
+              p.mode !== "pending"
+                ? p
+                : {
+                    ...p,
+                    mode: "detail",
+                    worksheet: {
+                      values: sourceLabels(p.project).map(() => 0),
+                      through: reportDay,
+                      checked: false,
+                    },
+                  },
+            )
+          }
         />
-        <Field
-          label="Monthly salary each · EUR"
-          type="number"
-          value={m.salaryEUR}
-          set={(v) => update({ salaryEUR: num(v) })}
-          disabled={locked}
-        />
-        <Field
-          label="Month FX · USD per EUR"
-          type="number"
-          step="any"
-          value={m.rate || ""}
-          set={(v) => update({ rate: num(v) })}
-          disabled={locked}
-        />
-        <Field
-          label="Month note"
-          required={false}
-          value={m.note}
-          set={(note) => update({ note })}
-          disabled={locked}
-        />
-      </div>
-      {!locked && report && (
-        <details className="op-box" open>
-          <summary>
-            {report.metadata.sourceLabel} · through {report.metadata.asOf} ·{" "}
-            {report.status}
-          </summary>
+      ) : (
+        <>
+          <div className="op-stats">
+            <div className="op-highlight">
+              Available for distribution<strong>{usd(result?.profit)}</strong>
+            </div>
+            <div>
+              CP operations<strong>{usd(result?.cpCost)}</strong>
+            </div>
+            <div>
+              Three salaries
+              <strong>{usd(result ? 3 * result.salary : null)}</strong>
+            </div>
+          </div>
           <Grid
-            name="workbookPreview"
-            caption="Exact period · use final net once"
-            rows={preview}
-            empty="No complete matching month in this workbook."
-            id={(r) => r.sheet}
+            name="close"
+            caption="Project results"
+            rows={m.projects}
+            id={(r) => r.project}
             cols={[
-              { label: "Project", value: (r) => r.project },
-              { label: "Month", value: (r) => r.period },
-              Money<(typeof preview)[number]>("Revenue", (r) => r.revenue),
-              Money<(typeof preview)[number]>(
-                "Marketing",
-                (r) => r.marketingSpend,
+              {
+                label: "Project",
+                value: (r) => r.project,
+                show: (r) => (
+                  <>
+                    <b>{r.project}</b>
+                    <small>{r.note}</small>
+                  </>
+                ),
+              },
+              {
+                label: "Source",
+                value: (r) => r.mode,
+                show: (r) => (
+                  <span
+                    className={
+                      "op-pill " + (missing.includes(r) ? "wait" : "ready")
+                    }
+                  >
+                    {missing.includes(r) && r.mode !== "pending"
+                      ? r.worksheet &&
+                        (refreshRequired(r) ||
+                          r.worksheet.checks?.some((c) => c.through !== date) ||
+                          !r.worksheet.checked ||
+                          r.worksheet.through !== date ||
+                          !r.note.trim())
+                        ? "Verify sources, date & note"
+                        : "Set allocation"
+                      : {
+                          pending: "Pending",
+                          inactive: "No activity",
+                          net: "Team net",
+                          detail: "Detailed",
+                        }[r.mode]}
+                  </span>
+                ),
+              },
+              Money<Project>("Revenue", (r) =>
+                r.mode === "detail" ? r.revenue : null,
               ),
-              Money<(typeof preview)[number]>(
-                "Operations",
-                (r) => r.operatingSpend,
+              Money<Project>("Spend", (r) =>
+                r.mode === "detail" ? r.spend : null,
               ),
-              Money<(typeof preview)[number]>("Final net", (r) => r.netProfit),
+              Money<Project>("Fees", (r) =>
+                r.mode === "detail" ? r.fees : null,
+              ),
+              Money<Project>("Expenses", (r) =>
+                r.mode === "detail" ? r.expenses : null,
+              ),
+              Money<Project>("Result", value),
+              Money<Project>(
+                "Distributable",
+                (r) =>
+                  result?.detail.find((x) => x.project === r.project)?.net ??
+                  null,
+              ),
             ]}
-            actions={(r) => (
-              <button
-                disabled={
-                  preview.filter((x) => x.project === r.project).length !== 1 ||
-                  m.projects.find((p) => p.project === r.project)?.mode !==
-                    "pending"
-                }
-                onClick={() =>
-                  open({
-                    ...empty(r.project),
-                    mode: "net",
-                    net: dollars(r.netProfit),
-                    note:
-                      report.metadata.importId +
-                      " · " +
-                      r.sheet +
-                      " · " +
-                      r.period +
-                      " · costs included",
+            actions={
+              locked
+                ? undefined
+                : (r) => (
+                    <button onClick={() => open(r)}>
+                      {r.mode === "pending" ? "Enter" : "Edit"}
+                    </button>
+                  )
+            }
+          />
+          {m.projects.some((p) => p.note || p.worksheet) && (
+            <details className="op-box">
+              <summary>Sources & calculations</summary>
+              {m.projects
+                .filter((p) => p.note || p.worksheet)
+                .map((p) => (
+                  <details key={p.project}>
+                    <summary>
+                      {p.project} · {p.note || "Source reference missing"} ·{" "}
+                      {p.worksheet?.through || date}
+                    </summary>
+                    {p.worksheet &&
+                      sourceLabels(p.project)
+                        .slice(0, p.worksheet.values.length)
+                        .map((k, i) => (
+                          <div className="op-line" key={k}>
+                            {k}
+                            <b>{usd(p.worksheet!.values[i])}</b>
+                          </div>
+                        ))}
+                    <strong>
+                      {p.mode === "net"
+                        ? "Final result"
+                        : p.mode === "detail"
+                          ? [p.revenue, p.spend, p.fees, p.expenses]
+                              .map((x) => usd(x))
+                              .join(" − ")
+                          : p.mode}{" "}
+                      = {usd(value(p))}
+                    </strong>
+                  </details>
+                ))}
+            </details>
+          )}
+          <div className="op-grid">
+            {loss && (
+              <Field
+                label="CP on negative result"
+                disabled={locked}
+                options={["", "signed", "zero"]}
+                value={m.negativeCP ?? ""}
+                set={(s) =>
+                  update({
+                    negativeCP: (s || undefined) as Month["negativeCP"],
                   })
                 }
-              >
-                Review net
-              </button>
+              />
             )}
-          />
-        </details>
-      )}
-      {costs.length > 0 && (
-        <details>
-          <summary>Coded bank expenses · {costs.length}</summary>
-          <Grid
-            name="closeCosts"
-            caption="Assigned operating costs"
-            rows={costs}
-            id={(r) => r.transactionId}
-            cols={[
-              { label: "Date", value: (r) => r.date },
-              { label: "Company", value: (r) => r.entity },
-              { label: "Project", value: (r) => r.project },
-              { label: "Category", value: (r) => r.category },
-              Money<(typeof costs)[number]>("Cost", (r) => r.usd),
-            ]}
-          />
-        </details>
-      )}
-      {result && (
-        <>
-          <h3>Partner report · {date.slice(0, 7)}</h3>
-          <Grid
-            name="closeDue"
-            caption="Monthly entitlement"
-            rows={result.payable}
-            id={(r) => r.who}
-            cols={[
-              { label: "Partner", value: (r) => r.who },
-              Money<(typeof result.payable)[number]>(
-                "CP / salary",
-                (r) => r.fixed,
-              ),
-              Money<(typeof result.payable)[number]>(
-                "Distribution",
-                (r) => r.distribution,
-              ),
-              Money<(typeof result.payable)[number]>("Payable", (r) => r.total),
-            ]}
-          />
+            {inactive && (
+              <Field
+                label="West salaries while CP inactive"
+                disabled={locked}
+                options={["", "include", "skip"]}
+                value={m.inactiveSalary ?? ""}
+                set={(s) =>
+                  update({
+                    inactiveSalary: (s || undefined) as Month["inactiveSalary"],
+                  })
+                }
+              />
+            )}
+            <Field
+              label="CP operations · %"
+              type="number"
+              value={m.cpPct}
+              set={(v) => update({ cpPct: num(v) })}
+              disabled={locked}
+            />
+            <Field
+              label="Monthly salary each · EUR"
+              type="number"
+              value={m.salaryEUR}
+              set={(v) => update({ salaryEUR: num(v) })}
+              disabled={locked}
+            />
+            <Field
+              label="Month FX · USD per EUR"
+              type="number"
+              step="any"
+              value={m.rate || ""}
+              set={(v) => update({ rate: num(v) })}
+              disabled={locked}
+            />
+            <Field
+              label="Month note"
+              required={false}
+              value={m.note}
+              set={(note) => update({ note })}
+              disabled={locked}
+            />
+          </div>
+          {!locked && report && (
+            <details className="op-box" open>
+              <summary>
+                {report.metadata.sourceLabel} · through {report.metadata.asOf} ·{" "}
+                {report.status}
+              </summary>
+              <Grid
+                name="workbookPreview"
+                caption="Exact period · use final net once"
+                rows={preview}
+                empty="No complete matching month in this workbook."
+                id={(r) => r.sheet}
+                cols={[
+                  { label: "Project", value: (r) => r.project },
+                  { label: "Month", value: (r) => r.period },
+                  Money<(typeof preview)[number]>("Revenue", (r) => r.revenue),
+                  Money<(typeof preview)[number]>(
+                    "Marketing",
+                    (r) => r.marketingSpend,
+                  ),
+                  Money<(typeof preview)[number]>(
+                    "Operations",
+                    (r) => r.operatingSpend,
+                  ),
+                  Money<(typeof preview)[number]>(
+                    "Final net",
+                    (r) => r.netProfit,
+                  ),
+                ]}
+                actions={(r) => (
+                  <button
+                    disabled={
+                      preview.filter((x) => x.project === r.project).length !==
+                        1 ||
+                      m.projects.find((p) => p.project === r.project)?.mode !==
+                        "pending"
+                    }
+                    onClick={() =>
+                      open({
+                        ...empty(r.project),
+                        mode: "net",
+                        net: dollars(r.netProfit),
+                        note:
+                          report.metadata.importId +
+                          " · " +
+                          r.sheet +
+                          " · " +
+                          r.period +
+                          " · costs included",
+                      })
+                    }
+                  >
+                    Review net
+                  </button>
+                )}
+              />
+            </details>
+          )}
+          {costs.length > 0 && (
+            <details>
+              <summary>Coded bank expenses · {costs.length}</summary>
+              <Grid
+                name="closeCosts"
+                caption="Assigned operating costs"
+                rows={costs}
+                id={(r) => r.transactionId}
+                cols={[
+                  { label: "Date", value: (r) => r.date },
+                  { label: "Company", value: (r) => r.entity },
+                  { label: "Project", value: (r) => r.project },
+                  { label: "Category", value: (r) => r.category },
+                  Money<(typeof costs)[number]>("Cost", (r) => r.usd),
+                ]}
+              />
+            </details>
+          )}
+          {result && (
+            <>
+              <h3>Partner report · {date.slice(0, 7)}</h3>
+              <Grid
+                name="closeDue"
+                caption="Monthly entitlement"
+                rows={result.payable}
+                id={(r) => r.who}
+                cols={[
+                  { label: "Partner", value: (r) => r.who },
+                  Money<(typeof result.payable)[number]>(
+                    "CP / salary",
+                    (r) => r.fixed,
+                  ),
+                  Money<(typeof result.payable)[number]>(
+                    "Distribution",
+                    (r) => r.distribution,
+                  ),
+                  Money<(typeof result.payable)[number]>(
+                    "Payable",
+                    (r) => r.total,
+                  ),
+                ]}
+              />
+            </>
+          )}
         </>
       )}
       {edit && (

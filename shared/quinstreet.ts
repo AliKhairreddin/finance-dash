@@ -4,6 +4,7 @@ export const quinStreetMaximumReportRecords = 15_000;
 export interface QuinStreetReportSummary {
   revenue: number;
   rowCount: number;
+  dailyComplete?: boolean;
   clicks: number;
   leads: number;
   payableLeads: number;
@@ -114,4 +115,23 @@ export function summarizeQuinStreetReport(
     ...(clicks > 0 ? { earningsPerClick: Number((clickRevenue / clicks).toFixed(4)) } : {}),
     ...(payableLeads > 0 ? { earningsPerLead: Number((leadRevenue / payableLeads).toFixed(4)) } : {})
   };
+}
+
+// Project worksheets require one complete daily row per product, including zero days.
+export function hasDailyReport(payload: unknown, filter: QuinStreetReportOptions, start: string, end: string) {
+  if (!isRecord(payload) || !isRecord(payload.data)) return false;
+  const { columns, records } = payload.data;
+  if (!Array.isArray(columns) || !Array.isArray(records)) return false;
+  const date = columns.indexOf("date"), category = columns.indexOf(filter.categoryField);
+  if (date < 0 || category < 0) return false;
+  const dates = new Set<string>();
+  for (const row of records) {
+    if (!isRecord(row) || String(row[category]).trim().toLowerCase() !== filter.categoryValue.trim().toLowerCase()) continue;
+    const d = row[date];
+    if (typeof d !== "string" || !/^\d{4}-\d\d-\d\d$/.test(d) || !Number.isFinite(Date.parse(d)) ||
+        new Date(d).toISOString().slice(0,10) !== d || d < start || d > end || dates.has(d) ||
+        ["lead_earn","click_earn","total_earn"].some(field => row[columns.indexOf(field)] == null)) return false;
+    dates.add(d);
+  }
+  return dates.size === 1 + (Date.parse(end)-Date.parse(start))/86400000;
 }

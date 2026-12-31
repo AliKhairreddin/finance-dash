@@ -7,14 +7,14 @@ export class QuinStreetRequestError extends Error {
   }
 }
 
-async function request(stage: "authorization" | "report", path: string, authorization: string) {
+async function request(stage: "authorization" | "report", path: string, authorization: string, send: typeof fetch) {
   const label = `QuinStreet QMP ${stage}`;
   // Report generation can exceed ten seconds. Both calls together must fit the one-minute lease.
   const timeoutMs = stage === "authorization" ? 10_000 : 35_000;
   const signal = AbortSignal.timeout(timeoutMs);
   let response: Response;
   try {
-    response = await fetch(quinStreetReportingBaseUrl + path, {
+    response = await send(quinStreetReportingBaseUrl + path, {
       method: stage === "authorization" ? "POST" : "GET",
       headers: { Accept: "application/json", Authorization: authorization },
       redirect: "error",
@@ -40,14 +40,14 @@ async function request(stage: "authorization" | "report", path: string, authoriz
 
 export async function downloadQuinStreetReport(input: {
   clientId: string; clientSecret: string; reportKey: string; periodStart: string; periodEnd: string;
-}) {
+}, send: typeof fetch = fetch) {
   const token = await request("authorization", "/oauth/generatetoken?grant_type=client_credentials",
-    `Basic ${btoa(`${input.clientId}:${input.clientSecret}`)}`);
+    `Basic ${btoa(`${input.clientId}:${input.clientSecret}`)}`, send);
   if (!token || typeof token !== "object" || !("access_token" in token)
     || typeof token.access_token !== "string" || !token.access_token.trim()) {
     throw new QuinStreetRequestError("QuinStreet QMP did not return an access token");
   }
   const params = new URLSearchParams({ startDate: input.periodStart, endDate: input.periodEnd });
   return request("report", `/api/pub/download/${encodeURIComponent(input.reportKey)}?${params}`,
-    `Bearer ${token.access_token.trim()}`);
+    `Bearer ${token.access_token.trim()}`, send);
 }

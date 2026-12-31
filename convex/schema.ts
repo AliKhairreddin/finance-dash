@@ -103,6 +103,7 @@ export default defineSchema({
     key: v.string(), leaseId: v.string(), leaseExpiresAt: v.number(), nextAllowedAt: v.number(),
     lastAttemptAt: v.string(), lastSuccessAt: v.optional(v.string()), error: v.optional(v.string()),
     quinstreet: v.optional(v.array(cachedReport)),
+    prospectReports: v.optional(v.array(v.object({through: v.string(), fetched: v.number(), totals: v.string()}))),
     cognitive: v.optional(v.object({
       version: v.string(), extraTabs: v.number(), etag: v.optional(v.string()), lastModified: v.optional(v.string())
     }))
