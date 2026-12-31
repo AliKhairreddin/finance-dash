@@ -6,7 +6,7 @@ import { action } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { summary } from "./quinstreetSchema";
 import { downloadQuinStreetReport, QuinStreetRequestError } from "../shared/quinstreetApi";
-import { hasDailyReport, summarizeQuinStreetReport, type QuinStreetReportSummary } from "../shared/quinstreet";
+import { dailyReportIssue, summarizeQuinStreetReport, type QuinStreetReportSummary } from "../shared/quinstreet";
 
 type Result = { summary: QuinStreetReportSummary; fetchedAt: number } | { error: string };
 
@@ -43,10 +43,12 @@ export const pull = action({
     let summaries: QuinStreetReportSummary[];
     try {
       const payload = await downloadQuinStreetReport(args);
-      summaries = categories.map(categoryValue => ({
-        ...summarizeQuinStreetReport(payload, revenueField, { categoryField, categoryValue }),
-        dailyComplete: hasDailyReport(payload, { categoryField, categoryValue }, periodStart, periodEnd)
-      }));
+      summaries = categories.map(categoryValue => {
+        const filter = { categoryField, categoryValue };
+        const summary = summarizeQuinStreetReport(payload, revenueField, filter);
+        const issue = dailyReportIssue(payload, filter, periodStart, periodEnd);
+        return { ...summary, dailyComplete: !issue, ...(issue ? { dailyIssue: issue } : {}) };
+      });
     } catch (cause) {
       const error = cause instanceof Error && cause.message.startsWith("QuinStreet ") ? cause.message : "QuinStreet report failed";
       const retryAt = cause instanceof QuinStreetRequestError ? cause.retryAt : 0;

@@ -5,6 +5,7 @@ import {
   readProsper,
   localQuin,
   pullConfiguredQuin,
+  quinPreviewMessage,
 } from "./projectReports";
 import {
   buyerLines,
@@ -473,4 +474,13 @@ test("Lead Prosper leases isolate dates, enforce retry delays and retain verifie
     if (old === undefined) delete process.env.CONVEX_SERVICE_TOKEN;
     else process.env.CONVEX_SERVICE_TOKEN = old;
   }
+});
+
+test("QMP preview isolates configuration, service and earnings errors without exposing raw values", () => {
+  for (const text of ["Missing private-key", "QuinStreet QMP authorization failed private-key", "unexpected private-key"]) {
+    assert.ok(!quinPreviewMessage(new Error(text)).includes("private-key"));
+  }
+  const mismatch = "HCP · leads and clicks do not match total revenue.";
+  assert.equal(quinPreviewMessage(new Error(mismatch)), mismatch);
+  assert.match(quinPreviewMessage(new Error("QuinStreet QMP report timed out")), /download/);
 });

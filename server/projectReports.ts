@@ -11,8 +11,9 @@ import {
 import { downloadQuinStreetReport } from "../shared/quinstreetApi";
 import {
   summarizeQuinStreetReport,
-  hasDailyReport,
+  dailyReportIssue,
 } from "../shared/quinstreet";
+import { QuinStreetCoverageError } from "../shared/quinstreetRevenue";
 import type { RevenuePartner, RevenueRun } from "../shared/types";
 
 export class ReportFailure extends Error {
@@ -224,6 +225,19 @@ export function quinReport(
   };
 }
 type Rule = Extract<RevenuePartner, { source: "quinstreet" }>;
+// Never forward arbitrary remote errors or credential names to the browser.
+export function quinPreviewMessage(cause: unknown): string {
+  if (cause instanceof QuinStreetCoverageError || cause instanceof ReportFailure) return cause.message;
+  const message = cause instanceof Error ? cause.message : "";
+  if (/^(ACP|HCP) · leads and clicks do not match total revenue\.$/.test(message)) return message;
+  if (/^Missing /.test(message)) return "Check the server connection for QuinStreet.";
+  if (/^QuinStreet QMP authorization/.test(message)) return "QuinStreet authorization failed. Check the reporting connection.";
+  if (/^QuinStreet QMP report/.test(message)) return "QuinStreet could not download the requested report. Check QMP availability.";
+  if (/^QuinStreet is already downloading/.test(message)) return "QuinStreet is busy. Wait for the current download to finish.";
+  if (/^QuinStreet report /.test(message)) return "Check the saved QMP report columns and row count.";
+  return "QuinStreet reporting service unavailable. Try again later.";
+}
+
 export async function pullConfiguredQuin(
   through: string,
   partners: RevenuePartner[],
@@ -279,8 +293,8 @@ export async function localQuin(
         categoryValue: productLabels[project] + " Insurance",
       };
       const summary = summarizeQuinStreetReport(raw, "total_earn", filter);
-      if (!hasDailyReport(raw, filter, periodStart, through))
-        invalid(project + " · check QMP daily coverage.");
+      const issue = dailyReportIssue(raw, filter, periodStart, through);
+      if (issue) invalid(project + " · " + issue);
       return {
         ...summary,
         periodStart,

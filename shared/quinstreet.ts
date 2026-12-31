@@ -5,6 +5,7 @@ export interface QuinStreetReportSummary {
   revenue: number;
   rowCount: number;
   dailyComplete?: boolean;
+  dailyIssue?: string;
   clicks: number;
   leads: number;
   payableLeads: number;
@@ -117,21 +118,54 @@ export function summarizeQuinStreetReport(
   };
 }
 
-// Project worksheets require one complete daily row per product, including zero days.
-export function hasDailyReport(payload: unknown, filter: QuinStreetReportOptions, start: string, end: string) {
-  if (!isRecord(payload) || !isRecord(payload.data)) return false;
+// Use the provider's calendar day. Never shift a timestamp via the server's timezone.
+function qmpDay(value: unknown): string | undefined {
+  const raw = typeof value === "string" ? value.trim() :
+    typeof value === "number" && Number.isInteger(value) ? String(value) : "";
+  // Separators must match, and only an explicit midnight is allowed in a daily label.
+  const iso = /^(\d{4})([-/])(\d\d)\2(\d\d)(?:[ T]00:00:00(?:\.0+)?Z?)?$/.exec(raw);
+  const compact = /^(\d{4})(\d\d)(\d\d)$/.exec(raw);
+  const us = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(raw);
+  let day = "";
+  if (iso) day = [iso[1], iso[3], iso[4]].join("-");
+  else if (compact) day = compact.slice(1).join("-");
+  else if (us) day = [us[3], us[1].padStart(2, "0"), us[2].padStart(2, "0")].join("-");
+  return day && Number.isFinite(Date.parse(day)) && new Date(day).toISOString().slice(0,10) === day ? day : undefined;
+}
+
+// Project worksheets need exactly one complete row per product and day, including zero days.
+// Only controlled messages and validated dates may leave the reporting service.
+export function dailyReportIssue(payload: unknown, filter: QuinStreetReportOptions, start: string, end: string): string | undefined {
+  if (!isRecord(payload) || !isRecord(payload.data)) return "Missing report.";
   const { columns, records } = payload.data;
-  if (!Array.isArray(columns) || !Array.isArray(records)) return false;
-  const date = columns.indexOf("date"), category = columns.indexOf(filter.categoryField);
-  if (date < 0 || category < 0) return false;
+  if (!Array.isArray(columns) || !Array.isArray(records)) return "Missing report rows.";
+  const days = columns.flatMap((name, i) =>
+    typeof name === "string" && /^(date|day|date[ _-]daily|daily_date|report_date|date_day)$/i.test(name.trim()) ? [i] : []);
+  if (days.length !== 1) return "Choose a single Date-Daily column in the saved QMP report.";
+  const category = columns.indexOf(filter.categoryField);
+  if (category < 0) return "Missing category column.";
+  if (qmpDay(start) !== start || qmpDay(end) !== end || start > end) return "Invalid period.";
   const dates = new Set<string>();
   for (const row of records) {
-    if (!isRecord(row) || String(row[category]).trim().toLowerCase() !== filter.categoryValue.trim().toLowerCase()) continue;
-    const d = row[date];
-    if (typeof d !== "string" || !/^\d{4}-\d\d-\d\d$/.test(d) || !Number.isFinite(Date.parse(d)) ||
-        new Date(d).toISOString().slice(0,10) !== d || d < start || d > end || dates.has(d) ||
-        ["lead_earn","click_earn","total_earn"].some(field => row[columns.indexOf(field)] == null)) return false;
+    if (!isRecord(row) || typeof row[category] !== "string") return "Invalid category.";
+    if (String(row[category]).trim().toLowerCase() !== filter.categoryValue.trim().toLowerCase()) continue;
+    const d = qmpDay(row[days[0]]);
+    if (!d) return "Unrecognized daily date. Check Date-Daily in QMP.";
+    if (d < start || d > end) return "Day outside requested period: " + d + ".";
+    if (dates.has(d)) return "Duplicate day: " + d + ". Check grouping by product.";
+    for (const field of ["lead_earn","click_earn","total_earn"]) {
+      if (row[columns.indexOf(field)] == null) return "Missing " + field + " on " + d + ".";
+    }
     dates.add(d);
   }
-  return dates.size === 1 + (Date.parse(end)-Date.parse(start))/86400000;
+  const first = Date.parse(start), last = Date.parse(end);
+  for (let time = first; time <= last; time += 86400000) {
+    const d = new Date(time).toISOString().slice(0,10);
+    if (!dates.has(d)) return "Missing " + d + " (" + dates.size + " of " + (1 + (last-first)/86400000) + " days received).";
+  }
+  return undefined;
+}
+
+export function hasDailyReport(payload: unknown, filter: QuinStreetReportOptions, start: string, end: string) {
+  return dailyReportIssue(payload, filter, start, end) === undefined;
 }

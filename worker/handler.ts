@@ -166,7 +166,7 @@ import {
 } from "../shared/categories";
 import { decodeMeritInvoicePdf, invoicePdfFileName } from "../shared/invoiceFiles";
 import { financeOperatingDate } from "../shared/operatingDate";
-import { pullProsper, pullConfiguredQuin, ReportFailure } from "../server/projectReports";
+import { pullProsper, pullConfiguredQuin, quinPreviewMessage, ReportFailure } from "../server/projectReports";
 import { readLeadPierUsers } from "../server/leadPierUsers";
 import { checkPeriod } from "../shared/projectReports";
 import { fetchQuinStreetRevenue } from "../shared/quinstreetRevenue";
@@ -7473,8 +7473,8 @@ async function handleApi(
             fetchQuinStreetRevenue(client,serviceToken,key=>envString(env,key),rule,
               {preset:"custom",periodStart,periodEnd,timezone:rule.billingTimezone},revenuePartners,true));
           return json(data,settings);
-        } catch {
-          throw new ApiError(409,"Check both QuinStreet reporting rules, daily coverage and lead/click totals.");
+        } catch (cause) {
+          throw new ApiError(409,quinPreviewMessage(cause));
         }
       }
       if(source!=="Lead Prosper") throw new ApiError(400,"Unknown reporting connection.");

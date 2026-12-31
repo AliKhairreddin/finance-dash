@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { quinStreetMaximumReportRecords, summarizeQuinStreetReport } from "./quinstreet";
+import { dailyReportIssue, quinStreetMaximumReportRecords, summarizeQuinStreetReport } from "./quinstreet";
 
 test("summarizeQuinStreetReport totals the configured revenue column", () => {
   assert.deepEqual(
@@ -64,4 +64,23 @@ test("zero unit counts leave average rates unavailable and missing metric column
  const summary=summarizeQuinStreetReport(payload,"total_earn",{categoryField:"category",categoryValue:"Auto"});
  assert.equal(summary.earningsPerClick,undefined); assert.equal(summary.earningsPerLead,undefined);
  payload.data.columns.pop(); assert.throws(()=>summarizeQuinStreetReport(payload,"total_earn",{categoryField:"category",categoryValue:"Auto"}),/missing column "lead_earn"/);
+});
+
+test("QMP dates use a single exact row per product and calendar day with no silent blanks", () => {
+  const check = (rows: unknown[], field = "date") => dailyReportIssue({
+    data: { columns: [field, "category", "click_earn", "lead_earn", "total_earn"], records: rows }
+  }, { categoryField: "category", categoryValue: "Auto Insurance" }, "2026-12-01", "2026-12-02");
+  const row = (date: unknown) => ({ 0: date, 1: "Auto Insurance", 2: 0, 3: 3, 4: 3 });
+  const first = row("2026-12-01"), last = row("2026-12-02");
+  assert.equal(check([first, last, {...last, 1:"Home Insurance"}]), undefined);
+  assert.equal(check([row(20261201), row("2026-12-02 00:00:00")], "date_daily"), undefined);
+  assert.equal(check([row("12/1/2026"), row("12/02/2026")], "Date"), undefined);
+  assert.match(check([first], "period")!, /Date-Daily/);
+  assert.match(check([first])!, /Missing 2026-12-02.*1 of 2/);
+  assert.match(check([first, {...last,2:null}])!, /Missing click_earn/);
+  assert.match(check([first, first])!, /Duplicate day/);
+  assert.match(check([first, row("2026-12-03")])!, /outside/);
+  for (const invalid of ["2026-12-02T20:00:00Z","2026-12/02","2026-11-32","secret"]) {
+    assert.equal(check([first, row(invalid)]), "Unrecognized daily date. Check Date-Daily in QMP.");
+  }
 });

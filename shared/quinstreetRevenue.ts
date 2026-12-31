@@ -6,6 +6,8 @@ import type { RevenuePartner, RevenueRun } from "./types";
 
 type Pull = typeof api.quinstreetSync.pull;
 
+export class QuinStreetCoverageError extends Error {}
+
 export async function fetchQuinStreetRevenue(
   client: { action(ref: Pull, args: FunctionArgs<Pull>): Promise<FunctionReturnType<Pull>> },
   serviceToken: string,
@@ -39,7 +41,10 @@ export async function fetchQuinStreetRevenue(
   }).catch(() => { throw new Error("QuinStreet reporting service unavailable. Try again shortly."); });
   if ("error" in result) throw new Error(result.error);
   const { summary } = result;
-  if (requireDaily && !summary.dailyComplete) throw new Error("QuinStreet daily coverage is incomplete");
+  if (requireDaily && !summary.dailyComplete) {
+    const product = partner.categoryValue.trim().toLowerCase() === "auto insurance" ? "Auto" : "Home";
+    throw new QuinStreetCoverageError("QuinStreet " + product + " · " + (summary.dailyIssue ?? "Incomplete daily report. Check the requested period."));
+  }
   return {
     id: `revenue-${partner.id}-${period.periodStart}-${period.periodEnd}`,
     partnerId: partner.id,
