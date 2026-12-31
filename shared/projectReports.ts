@@ -10,11 +10,13 @@ import {
   sourceLabels,
   sourceTotals,
 } from "./projectWorksheet";
+import { leadPierChannel } from "./leadPier";
 export const sources = [
   "Lead Prosper",
   "QuinStreet",
   "MediaAlpha",
   "Data Grande",
+  "LeadPier",
 ] as const;
 export type Source = (typeof sources)[number];
 export type Coverage = "ACP" | "HCP" | "Data Grande";
@@ -324,11 +326,17 @@ export function prepareProjects(
       : report.lines;
   if (!lines.length) throw Error("No eligible revenue rows.");
   for (const line of lines) {
+    if (
+      report.source === "LeadPier" &&
+      (report.method !== "Report" || !leadPierChannel(line.project, line.label))
+    )
+      throw Error("Invalid LeadPier project or channel.");
     if (projects.filter((p) => p.project === line.project).length !== 1)
       throw Error("Expected exactly one worksheet for " + line.project);
   }
   if (
     report.source !== "Data Grande" &&
+    report.source !== "LeadPier" &&
     ["ACP", "HCP"].some((name) => !lines.some((x) => x.project === name))
   )
     throw Error(
@@ -339,6 +347,28 @@ export function prepareProjects(
     lines.some((x) => x.project !== "Data Grande")
   )
     throw Error("Use the Data Grande worksheet only.");
+  if (report.source === "LeadPier") {
+    for (const p of projects) {
+      const previous = p.worksheet?.checks?.find(
+        (c) => c.source === "LeadPier",
+      );
+      if (!previous) continue;
+      if (previous.through > report.through)
+        throw Error("A later LeadPier report already exists.");
+      const labels = sourceLabels(p.project);
+      if (
+        previous.fields.some(
+          (i) =>
+            !lines.some(
+              (l) => l.project === p.project && l.label === labels[i],
+            ),
+        )
+      )
+        throw Error(
+          "A previously imported LeadPier channel is missing. Verify the report before replacing amounts.",
+        );
+    }
+  }
   return projects.map((p) => {
     const patch = lines.filter((l) => l.project === p.project);
     if (!patch.length) return p;

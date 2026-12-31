@@ -6,7 +6,7 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .pr-sources {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 .pr-work {
   container-type: inline-size;
@@ -123,6 +123,12 @@
 .pr-review .op-table th {
   white-space: nowrap;
 }
+@media (max-width: 720px) {
+  .pr-review .op-table thead th {
+    min-width: max-content;
+    padding-inline: 10px;
+  }
+}
 .pr-review .op-field input[type="file"] {
   padding: 5px;
 }
@@ -130,7 +136,12 @@
   accent-color: var(--ledger-accent);
   vertical-align: middle;
 }
-@container (max-width:1040px) {
+@container (max-width:1210px) {
+  .pr-sources {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container (max-width:850px) {
   .pr-sources {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

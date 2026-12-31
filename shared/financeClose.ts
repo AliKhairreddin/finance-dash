@@ -1,4 +1,9 @@
-import { openReportingDay, sourceTotals } from "./projectWorksheet";
+import {
+  openReportingDay,
+  sourceLabels,
+  sourceTotals,
+} from "./projectWorksheet";
+import { leadPierChannel } from "./leadPier";
 import { v, type Infer } from "convex/values";
 
 export const partners = ["Ishan", "Ben", "Sanjin", "Amin"] as const;
@@ -558,6 +563,7 @@ export function validateEntry(e: Entry) {
                     "QuinStreet",
                     "MediaAlpha",
                     "Data Grande",
+                    "LeadPier",
                   ].includes(c.source) &&
                   (c.source === "Data Grande") ===
                     (p.project === "Data Grande") &&
@@ -578,7 +584,15 @@ export function validateEntry(e: Entry) {
                   new Set(c.fields).size === c.fields.length &&
                   c.fields.length <= w.values.length &&
                   c.fields.every(
-                    (i) => Number.isInteger(i) && i >= 0 && i < w.values.length,
+                    (i) =>
+                      Number.isInteger(i) &&
+                      i >= 0 &&
+                      i < w.values.length &&
+                      (c.source !== "LeadPier" ||
+                        !!leadPierChannel(
+                          p.project,
+                          sourceLabels(p.project)[i],
+                        )),
                   ) &&
                   c.amounts.every((n) => amount(n) && n >= 0),
               ),

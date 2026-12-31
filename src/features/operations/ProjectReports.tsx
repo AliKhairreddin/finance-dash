@@ -10,6 +10,12 @@ import {
 import { activePreview, dashboardApiBase } from "@/lib/dashboard-preview";
 import { type Project } from "../../../shared/financeClose";
 import {
+  leadPierChannels,
+  leadPierChannel,
+  leadPierUsersHeader,
+  leadPierUsersUrl,
+} from "../../../shared/leadPier";
+import {
   sourceLabels,
   coverageProjects,
   worksheetResult,
@@ -53,6 +59,11 @@ const detail: Record<Source, { title: string; href: string; help: string }> = {
     href: "https://ops.datagrande.io/optics/report/view",
     help: "Use Campaign and Revenue, including paused campaigns. Optional Date column in YYYY-MM-DD. Omit totals. Postback, profit and spend are ignored.",
   },
+  LeadPier: {
+    title: "Amin · Email & SMS",
+    href: leadPierUsersUrl,
+    help: "Open Amin’s Organization Statistics → Leads → Users. Check the dates and remove extra filters. Use Copy above the table, then paste here. Only the four verified P. Keys can update project revenue.",
+  },
 };
 const local =
   location.hostname === "127.0.0.1" || location.hostname === "localhost";
@@ -78,8 +89,12 @@ function lastCheck(source: Source, projects: Project[], through: string) {
       (p) => p.worksheet?.checks?.filter((c) => c.source === source) ?? [],
     );
   if (!receipts.length) return "Not imported";
-  if (receipts.length !== expected.length) return "Partial";
   if (receipts.some((c) => c.through !== through)) return "Check period";
+  if (source === "LeadPier") {
+    const seen = receipts.reduce((n, c) => n + c.fields.length, 0);
+    if (seen < leadPierChannels.length) return seen + " of 4 · review";
+  }
+  if (receipts.length !== expected.length) return "Partial";
   return "In worksheet";
 }
 function WorksheetSummary({
@@ -174,6 +189,9 @@ function WorksheetSummary({
           {c.fields.map((i, j) => (
             <small key={i}>
               {sourceLabels(p.project)[i]} · {usd(c.amounts[j])}
+              {c.source === "LeadPier" &&
+                " · P. Key " +
+                  leadPierChannel(p.project, sourceLabels(p.project)[i])?.key}
               {w.values[i] !== c.amounts[j] ? " → " + usd(w.values[i]) : ""}
             </small>
           ))}
@@ -259,7 +277,15 @@ export function ProjectReports(props: Props) {
                           : "Import report"}
                     </button>
                     <a
-                      href={info.href}
+                      href={
+                        s === "LeadPier"
+                          ? info.href +
+                            "?period=" +
+                            firstDay(through) +
+                            ":" +
+                            through
+                          : info.href
+                      }
                       className="op-link"
                       target="_blank"
                       rel="noreferrer"
@@ -311,6 +337,7 @@ function Connection({
   const [text, paste] = useState(""),
     [actual, total] = useState("");
   const api = fromApi(source);
+  const pier = source === "LeadPier";
   const { admin } = useBook();
   const canPull = admin && !activePreview && (!local || test);
   function reset() {
@@ -333,25 +360,39 @@ function Connection({
       }
       if (!canPull) throw Error("Reporting access is unavailable here.");
       const form = e.currentTarget;
-      const credentials = test ? Object.fromEntries(new FormData(form)) : {};
-      form.reset();
+      if (
+        pier &&
+        text.replace(/^\uFEFF/, "").split(/\r?\n/, 1)[0] !== leadPierUsersHeader
+      )
+        throw Error(
+          "Use Copy above the Users table, including the P. Key header and total.",
+        );
+      const payload = pier
+        ? { from: firstDay(through), usersTsv: text }
+        : test
+          ? Object.fromEntries(new FormData(form))
+          : {};
+      if (!pier) form.reset();
       wait(true);
-      const res = await fetch(dashboardApiBase + "/project-reports", {
-        method: "POST",
-        cache: "no-store",
-        redirect: "error",
-        headers: {
-          "Content-Type": "application/json",
-          ...(test ? { "X-Finance-Review": "local" } : {}),
+      const res = await fetch(
+        dashboardApiBase + "/project-reports" + (pier ? "/leadpier" : ""),
+        {
+          method: "POST",
+          cache: "no-store",
+          redirect: "error",
+          headers: {
+            "Content-Type": "application/json",
+            ...(test ? { "X-Finance-Review": "local" } : {}),
+          },
+          body: JSON.stringify({ source, through, ...payload }),
         },
-        body: JSON.stringify({ source, through, ...credentials }),
-      });
+      );
       const data = await res.json();
       if (!res.ok) throw Error(data.message || "Report unavailable.");
       if (
         data.source !== source ||
         data.through !== through ||
-        data.method !== "API"
+        data.method !== (pier ? "Report" : "API")
       )
         throw Error("Unexpected report period or source.");
       setReport(data);
@@ -386,10 +427,10 @@ function Connection({
         </span>
       </header>
       <p>{detail[source].help}</p>
-      {api && !canPull ? (
+      {(api || pier) && !canPull ? (
         <p role="status">
           {local
-            ? "Open the local Projects test server to check an API."
+            ? "Open the local Projects test server to check this source."
             : "An administrator can run the report."}
         </p>
       ) : (
@@ -427,9 +468,10 @@ function Connection({
           {!api && (
             <>
               <label className="op-field">
-                Paste aggregate rows
+                {pier ? "Paste LeadPier Users table" : "Paste aggregate rows"}
                 <textarea
                   required
+                  disabled={waiting}
                   value={text}
                   onChange={(e) => {
                     reset();
@@ -437,50 +479,54 @@ function Connection({
                   }}
                   rows={4}
                   placeholder={
-                    source === "MediaAlpha"
-                      ? "Product\tClk Rev\tLead Rev\tRevenue\nAuto\t…\t…\t…\nHome\t…\t…\t…"
-                      : "Campaign\tRevenue\nCID0001\t…\nCID0002\t…"
+                    pier
+                      ? leadPierUsersHeader + "\n…"
+                      : source === "MediaAlpha"
+                        ? "Product\tClk Rev\tLead Rev\tRevenue\nAuto\t…\t…\t…\nHome\t…\t…\t…"
+                        : "Campaign\tRevenue\nCID0001\t…\nCID0002\t…"
                   }
                 />
               </label>
-              <div className="op-actions">
-                <label className="op-field">
-                  CSV or TSV
-                  <input
-                    type="file"
-                    accept=".csv,.tsv,.txt"
-                    onChange={async (e) => {
-                      const file = e.currentTarget.files?.[0];
-                      if (!file) return;
-                      reset();
-                      paste("");
-                      if (file.size > 250000) {
-                        fail("Select a smaller aggregate report.");
-                        return;
-                      }
-                      try {
-                        paste(await file.text());
-                      } catch {
-                        fail("Unable to read the file.");
-                      }
-                    }}
-                  />
-                </label>
-                {source === "Data Grande" && (
+              {!pier && (
+                <div className="op-actions">
                   <label className="op-field">
-                    Actual Revenue · USD
+                    CSV or TSV
                     <input
-                      required
-                      inputMode="decimal"
-                      value={actual}
-                      onChange={(e) => {
+                      type="file"
+                      accept=".csv,.tsv,.txt"
+                      onChange={async (e) => {
+                        const file = e.currentTarget.files?.[0];
+                        if (!file) return;
                         reset();
-                        total(e.target.value);
+                        paste("");
+                        if (file.size > 250000) {
+                          fail("Select a smaller aggregate report.");
+                          return;
+                        }
+                        try {
+                          paste(await file.text());
+                        } catch {
+                          fail("Unable to read the file.");
+                        }
                       }}
                     />
                   </label>
-                )}
-              </div>
+                  {source === "Data Grande" && (
+                    <label className="op-field">
+                      Actual Revenue · USD
+                      <input
+                        required
+                        inputMode="decimal"
+                        value={actual}
+                        onChange={(e) => {
+                          reset();
+                          total(e.target.value);
+                        }}
+                      />
+                    </label>
+                  )}
+                </div>
+              )}
             </>
           )}
           <div className="op-actions">
@@ -565,6 +611,33 @@ function Connection({
           {report.campaigns && (
             <p>{report.campaigns} campaigns · actual revenue only</p>
           )}
+          {pier && (
+            <div className="pr-heading">
+              <b>{lines.length} of 4 channels matched</b>
+              {lines.length < 4 && (
+                <small role="status">
+                  No row · unchanged —{" "}
+                  {leadPierChannels
+                    .filter(
+                      (c) =>
+                        !lines.some(
+                          (l) => l.project === c.project && l.label === c.label,
+                        ),
+                    )
+                    .map(
+                      (c) =>
+                        c.project +
+                        " " +
+                        c.label.replace("LeadPier ", "") +
+                        " (" +
+                        c.key +
+                        ")",
+                    )
+                    .join(", ")}
+                </small>
+              )}
+            </div>
+          )}
           {!!lines.length && (
             <Grid<Item>
               name="projectDifferences"
@@ -573,7 +646,26 @@ function Connection({
               id={(r) => r.project + r.label}
               cols={[
                 { label: "Project", value: (r) => r.project },
-                { label: "Source", value: (r) => r.label },
+                {
+                  label: "Source",
+                  value: (r) =>
+                    pier
+                      ? (leadPierChannel(r.project, r.label)?.user ?? r.label)
+                      : r.label,
+                  show: (r) => {
+                    const channel = pier
+                      ? leadPierChannel(r.project, r.label)
+                      : null;
+                    return channel ? (
+                      <>
+                        {channel.user}
+                        <small>P. Key {channel.key}</small>
+                      </>
+                    ) : (
+                      r.label
+                    );
+                  },
+                },
                 Money<Item>("Current", current),
                 Money<Item>("New USD", (r) => r.amount),
               ]}
@@ -593,11 +685,13 @@ function Connection({
                   onChange={(e) => verify(e.target.checked)}
                 />{" "}
                 I verified the period,{" "}
-                {source === "Data Grande"
-                  ? "all active and paused campaigns, review status,"
-                  : source === "Lead Prosper"
-                    ? "Direct Post counts, buyer mapping,"
-                    : "accounts,"}{" "}
+                {pier
+                  ? "Amin’s unfiltered Users table, missing channels,"
+                  : source === "Data Grande"
+                    ? "all active and paused campaigns, review status,"
+                    : source === "Lead Prosper"
+                      ? "Direct Post counts, buyer mapping,"
+                      : "accounts,"}{" "}
                 and amounts to replace.
               </label>
               <button

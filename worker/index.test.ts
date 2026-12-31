@@ -1416,3 +1416,31 @@ test("Alaa's explicit administrator grant reaches Finance APIs without weakening
     assert.equal(restricted.status, 403, path);
   }
 });
+
+test("LeadPier Users preview requires same-origin admin access and never calls a provider or writes to the ledger", async t => {
+  const env = authenticatedEnv({
+    ASSETS: { fetch: async () => new Response("asset") },
+    TELEGRAM_TRANSACTION_REVIEWER_USERS_JSON: JSON.stringify({ Meet: "7070707070" }),
+    DASHBOARD_FINANCE_OPERATOR_USERS: "Meet"
+  });
+  const url = "https://finance.example/api/project-reports/leadpier";
+  const { leadPierUsersHeader } = await import("../shared/leadPier");
+  const usersTsv = [leadPierUsersHeader,
+    "23928\tInch Dig LMR SMS\t10\t1\t10%\t1\t100%\t$6.17\t$6.17\t$0.62",
+    "\tTotal:\t10\t1\t10%\t1\t100%\t$6.17\t$6.17\t$0.62"].join("\n");
+  const body = JSON.stringify({ source:"LeadPier", from:"2024-01-01", through:"2024-01-07", usersTsv });
+  const outbound = t.mock.method(globalThis, "fetch", async () => { throw Error("Unexpected outbound request"); });
+  const send = async (subject = "finance-test", origin = "https://finance.example", data = body) =>
+    worker.fetch(await authenticatedRequest(url, {method:"POST", headers:{Origin:origin,"Content-Type":"application/json"},body:data}, subject),env);
+  assert.equal((await send("meet")).status,403);
+  assert.equal((await send("finance-test","https://other.example")).status,403);
+  assert.equal((await send(undefined,undefined,"{")).status,400);
+  assert.equal((await send(undefined,undefined,body.replace("23928","23927"))).status,400);
+  const res = await send();
+  assert.equal(res.status,200);
+  assert.match(res.headers.get("cache-control") ?? "",/no-store/);
+  const report = await res.json() as {lines:unknown[]};
+  assert.deepEqual(report.lines,[{project:"ACP",label:"LeadPier SMS",amount:6.17}]);
+  assert.doesNotMatch(JSON.stringify(report),/Inch Dig|usersTsv|23928/);
+  assert.equal(outbound.mock.calls.length,0);
+});

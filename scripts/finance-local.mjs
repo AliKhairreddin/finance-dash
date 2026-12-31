@@ -5,6 +5,7 @@ import {
   mediaSpendReviewerCanAccess,
 } from "../shared/dashboardAccess";
 import {localQuin,pullProsper,ReportFailure} from "../server/projectReports";
+import {readLeadPierUsers} from "../server/leadPierUsers";
 import { LocalPublisherChecks } from "./local-publisher-checks";
 // Isolated sample ledger. Only explicit review servers can contact their reporting APIs.
 import { convexTest } from "convex-test";
@@ -642,7 +643,7 @@ app.use((req, res, next) => {
 
 // Explicit, loopback-only preview. Do not retain user credentials in this server.
 const projectWait=new Map(), projectBusy=new Set();
-app.post("/api/project-reports", (req,res,next)=>{
+app.post(["/api/project-reports","/api/project-reports/leadpier"], (req,res,next)=>{
   res.set("Cache-Control", "private, no-store");
   if (!projectAccess || req.get("sec-fetch-site")!=="same-origin" ||
     req.get("host")!=="127.0.0.1:"+port || req.get("origin")!=="http://127.0.0.1:"+port ||
@@ -650,7 +651,12 @@ app.post("/api/project-reports", (req,res,next)=>{
     return res.status(403).json({message:"Use the local project review server for API checks."});
   }
   next();
-},express.json({limit:"6kb"}),async(req,res)=>{
+});
+app.post("/api/project-reports/leadpier", express.json({limit:"128kb"}),(req,res)=>{
+  try {return res.json(readLeadPierUsers(req.body));}
+  catch(e) {return res.status(400).json({message:e instanceof Error?e.message:"Invalid Users report."});}
+},(_err,_req,res,_next)=>res.status(400).json({message:"Invalid Users report."}));
+app.post("/api/project-reports",express.json({limit:"6kb"}),async(req,res)=>{
   const {source,through,token,clientId,clientSecret,reportKey}=req.body??{};
   if(!["Lead Prosper","QuinStreet"].includes(source)||typeof through!=="string")return res.sendStatus(400);
   if(projectBusy.has(source)||projectWait.get(source)>Date.now())

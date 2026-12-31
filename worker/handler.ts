@@ -167,6 +167,7 @@ import {
 import { decodeMeritInvoicePdf, invoicePdfFileName } from "../shared/invoiceFiles";
 import { financeOperatingDate } from "../shared/operatingDate";
 import { pullProsper, pullConfiguredQuin, ReportFailure } from "../server/projectReports";
+import { readLeadPierUsers } from "../server/leadPierUsers";
 import { checkPeriod } from "../shared/projectReports";
 import { fetchQuinStreetRevenue } from "../shared/quinstreetRevenue";
 import {
@@ -7448,11 +7449,18 @@ async function handleApi(
 
     if (url.pathname === "/api/telegram/status" && request.method === "GET") return json(await getTelegramWebhookInfo(env));
     if (url.pathname === "/api/telegram/configure" && request.method === "POST") { await env.TELEGRAM_OTP_STATE.getByName("telegram-onboarding").pollOnboarding(); return json(await getTelegramWebhookInfo(env)); }
-    if (url.pathname === "/api/project-reports") {
+    if (url.pathname === "/api/project-reports" || url.pathname === "/api/project-reports/leadpier") {
       if (session.role !== "administrator" || request.headers.get("origin") !== url.origin)
         throw new ApiError(403,"Administrator and same origin required");
       if (request.method !== "POST" || !request.headers.get("content-type")?.startsWith("application/json"))
         throw new ApiError(400,"Use a JSON report request");
+      if(url.pathname === "/api/project-reports/leadpier") {
+        let input:unknown;
+        try { input=JSON.parse(new TextDecoder().decode(await boundedBytes(request.body,128*1024))); }
+        catch {throw new ApiError(400,"Use a single Users report under 128 KB.");}
+        try { return json(readLeadPierUsers(input),{headers:{"Cache-Control":"private, no-store"}}); }
+        catch (e) {throw new ApiError(400,e instanceof Error?e.message:"Invalid Users report.");}
+      }
       const {source, through} = await request.json() as {source:string; through:string};
       try { if(typeof through!=="string") throw Error(); checkPeriod(through); }
       catch { throw new ApiError(400,"Choose a completed day."); }
