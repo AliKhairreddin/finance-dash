@@ -38,6 +38,7 @@ export type Report = {
   buyers?: Buyer[];
   counts?: number[];
   campaigns?: number;
+  reconciledZeros?: string[];
   pending?: boolean;
 };
 export const firstDay = (through: string) => through.slice(0, 7) + "-01";

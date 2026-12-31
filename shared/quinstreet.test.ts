@@ -77,7 +77,13 @@ test("QMP dates use a single exact row per product and calendar day with no sile
   assert.equal(check([row("12/1/2026"), row("12/02/2026")], "Date"), undefined);
   assert.match(check([first], "period")!, /Date-Daily/);
   assert.match(check([first])!, /Missing 2026-12-02.*1 of 2/);
-  assert.match(check([first, {...last,2:null}])!, /Missing click_earn/);
+  assert.equal(check([first, {...last,2:null}]), undefined);
+  assert.match(check([first, {...last,2:null,4:3.0001}])!, /Missing click_earn/);
+  assert.match(check([first, {...last,2:null,3:null,4:0}])!, /Missing/);
+  assert.match(check([first, {...last,2:undefined}])!, /Missing/);
+  assert.match(check([first, {...last,2:null,4:null}])!, /total_earn/);
+  assert.match(check([first, {...last,2:null,3:"3.00000000000000000001"}])!, /Missing/);
+  assert.equal(check([first, {...last,2:"3.00",3:null}]), undefined);
   assert.match(check([first, first])!, /Duplicate day/);
   assert.match(check([first, row("2026-12-03")])!, /outside/);
   for (const invalid of ["2026-12-02T20:00:00Z","2026-12/02","2026-11-32","secret"]) {

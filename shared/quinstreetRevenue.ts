@@ -16,7 +16,7 @@ export async function fetchQuinStreetRevenue(
   period: RevenuePeriod,
   partners: RevenuePartner[],
   requireDaily = false
-): Promise<RevenueRun> {
+): Promise<RevenueRun & { reconciledZeros?: string[] }> {
   const clientId = secret(partner.clientIdEnv);
   const clientSecret = secret(partner.clientSecretEnv);
   const reportKey = secret(partner.reportKeyEnv);
@@ -56,6 +56,7 @@ export async function fetchQuinStreetRevenue(
     periodStart: period.periodStart,
     periodEnd: period.periodEnd,
     timezone: period.timezone,
+    ...(requireDaily && summary.reconciledZeros?.length ? { reconciledZeros: summary.reconciledZeros } : {}),
     revenue: summary.revenue,
     currency: partner.currency,
     clicks: summary.clicks,

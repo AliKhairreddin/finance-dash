@@ -544,6 +544,16 @@ function Connection({
       )}
       {report && (
         <>
+          {report.source === "QuinStreet" && !!report.reconciledZeros?.length && (
+            <p role="status">
+              <strong>Daily totals checked</strong>
+              <small>
+                QMP left these amounts blank. Each works out to $0.00 because
+                the other component exactly equals the reported daily total.
+              </small>
+              <small>{report.reconciledZeros.join(" · ")}</small>
+            </p>
+          )}
           {report.buyers && (
             <>
               <p>

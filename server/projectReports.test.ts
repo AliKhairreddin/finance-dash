@@ -203,6 +203,17 @@ test("QMP uses one OAuth exchange and a single download per period for both prod
     report.lines.map((l) => l.amount),
     [12, 8, 12, 10],
   );
+  const missingClick = { ...payload.data.records[3], 6: null, 7: "11.00" };
+  const checkSplit = async (row: unknown) => localQuin(
+    cutoff, { clientId: "test", clientSecret: "test", reportKey: "test" },
+    async (url) => Response.json(String(url).includes("generatetoken")
+      ? { access_token: "temporary" }
+      : { data: { ...payload.data, records: [...payload.data.records.slice(0, 3), row] } }),
+  );
+  const split = await checkSplit(missingClick);
+  assert.deepEqual(split.reconciledZeros, ["Home " + cutoff + " clicks"]);
+  assert.deepEqual(split.lines.map(line => line.amount), [12, 8, 17, 5]);
+  await assert.rejects(checkSplit({ ...missingClick, 7: 10.99 }), /Missing click_earn/);
   const filter = { categoryField: "category", categoryValue: "Auto Insurance" };
   payload.data.records[1][0] = periodStart;
   assert.equal(hasDailyReport(payload, filter, periodStart, cutoff), false);

@@ -180,7 +180,7 @@ export async function pullProsper(
 }
 export function quinReport(
   through: string,
-  runs: Pick<
+  runs: (Pick<
     RevenueRun,
     | "leadRevenue"
     | "clickRevenue"
@@ -190,7 +190,7 @@ export function quinReport(
     | "periodEnd"
     | "currency"
     | "status"
-  >[],
+  > & { reconciledZeros?: string[] })[],
 ): Report {
   const start = checkPeriod(through);
   if (
@@ -216,9 +216,13 @@ export function quinReport(
       r.revenue,
     ),
   );
+  const reconciledZeros = runs.flatMap((run, i) =>
+    (run.reconciledZeros ?? []).map(day => productLabels[coverage[i]] + " " + day),
+  );
   return {
     source: "QuinStreet",
     method: "API",
+    ...(reconciledZeros.length ? { reconciledZeros } : {}),
     lines,
     through,
     at: runs.map((r) => r.createdAt).sort()[0],
@@ -241,7 +245,7 @@ export function quinPreviewMessage(cause: unknown): string {
 export async function pullConfiguredQuin(
   through: string,
   partners: RevenuePartner[],
-  read: (p: Rule, start: string, end: string) => Promise<RevenueRun>,
+  read: (p: Rule, start: string, end: string) => Promise<RevenueRun & { reconciledZeros?: string[] }>,
 ) {
   const start = checkPeriod(through);
   const rules = coverage.map((project) => {
@@ -293,10 +297,12 @@ export async function localQuin(
         categoryValue: productLabels[project] + " Insurance",
       };
       const summary = summarizeQuinStreetReport(raw, "total_earn", filter);
-      const issue = dailyReportIssue(raw, filter, periodStart, through);
+      const reconciledZeros: string[] = [];
+      const issue = dailyReportIssue(raw, filter, periodStart, through, reconciledZeros);
       if (issue) invalid(project + " · " + issue);
       return {
         ...summary,
+        reconciledZeros,
         periodStart,
         periodEnd: through,
         createdAt: at,

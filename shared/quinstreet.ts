@@ -6,6 +6,7 @@ export interface QuinStreetReportSummary {
   rowCount: number;
   dailyComplete?: boolean;
   dailyIssue?: string;
+  reconciledZeros?: string[];
   clicks: number;
   leads: number;
   payableLeads: number;
@@ -133,9 +134,19 @@ function qmpDay(value: unknown): string | undefined {
   return day && Number.isFinite(Date.parse(day)) && new Date(day).toISOString().slice(0,10) === day ? day : undefined;
 }
 
+// A single explicit null can be proved zero only if the other reported component
+// equals the day's total exactly, before rounding. Never infer an amount from counts.
+function exactAmount(value: unknown): string | undefined {
+  if (typeof value !== "string" && typeof value !== "number") return;
+  const raw = String(value).trim();
+  if (!/^\d+(?:\.\d+)?$/.test(raw) || !Number.isFinite(Number(raw))) return;
+  const [whole, fraction = ""] = raw.split(".");
+  return whole.replace(/^0+(?=\d)/, "") + "." + fraction.replace(/0+$/, "");
+}
+
 // Project worksheets need exactly one complete row per product and day, including zero days.
 // Only controlled messages and validated dates may leave the reporting service.
-export function dailyReportIssue(payload: unknown, filter: QuinStreetReportOptions, start: string, end: string): string | undefined {
+export function dailyReportIssue(payload: unknown, filter: QuinStreetReportOptions, start: string, end: string, reconciledZeros: string[] = []): string | undefined {
   if (!isRecord(payload) || !isRecord(payload.data)) return "Missing report.";
   const { columns, records } = payload.data;
   if (!Array.isArray(columns) || !Array.isArray(records)) return "Missing report rows.";
@@ -153,8 +164,14 @@ export function dailyReportIssue(payload: unknown, filter: QuinStreetReportOptio
     if (!d) return "Unrecognized daily date. Check Date-Daily in QMP.";
     if (d < start || d > end) return "Day outside requested period: " + d + ".";
     if (dates.has(d)) return "Duplicate day: " + d + ". Check grouping by product.";
-    for (const field of ["lead_earn","click_earn","total_earn"]) {
-      if (row[columns.indexOf(field)] == null) return "Missing " + field + " on " + d + ".";
+    const total = exactAmount(row[columns.indexOf("total_earn")]);
+    if (total === undefined) return "Missing or invalid total_earn on " + d + ".";
+    const lead = row[columns.indexOf("lead_earn")], click = row[columns.indexOf("click_earn")];
+    if (lead == null || click == null) {
+      const missing = lead == null ? "lead_earn" : "click_earn";
+      if (lead === undefined || click === undefined || exactAmount(lead ?? click) !== total)
+        return "Missing " + missing + " on " + d + ".";
+      reconciledZeros.push(d + (lead === null ? " leads" : " clicks"));
     }
     dates.add(d);
   }

@@ -46,8 +46,9 @@ export const pull = action({
       summaries = categories.map(categoryValue => {
         const filter = { categoryField, categoryValue };
         const summary = summarizeQuinStreetReport(payload, revenueField, filter);
-        const issue = dailyReportIssue(payload, filter, periodStart, periodEnd);
-        return { ...summary, dailyComplete: !issue, ...(issue ? { dailyIssue: issue } : {}) };
+        const reconciledZeros: string[] = [];
+        const issue = dailyReportIssue(payload, filter, periodStart, periodEnd, reconciledZeros);
+        return { ...summary, dailyComplete: !issue, ...(issue ? { dailyIssue: issue } : { reconciledZeros }) };
       });
     } catch (cause) {
       const error = cause instanceof Error && cause.message.startsWith("QuinStreet ") ? cause.message : "QuinStreet report failed";
